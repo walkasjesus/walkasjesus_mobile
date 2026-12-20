@@ -1,5 +1,7 @@
 from urllib.parse import urlsplit
 
+EDITIONS = {'openvertaling', 'openvertaling-parafrase', 'statenvertaling', 'asv'}
+
 
 def _url(value):
     if not isinstance(value, str):
@@ -50,6 +52,24 @@ def validate_catalog(document):
                     or not reference['kind'].strip() or not isinstance(reference.get('display'), dict)
                     or not all(_translated_text(reference['display'].get(lang)) for lang in ('en', 'nl'))):
                 raise ValueError(f'Step {step["id"]} has an invalid reference.')
+            if 'passages' in reference:
+                passages = reference['passages']
+                if (not isinstance(passages, dict) or set(passages) != EDITIONS
+                        or any(value is not None and (not isinstance(value, str) or not value.strip())
+                               for value in passages.values())):
+                    raise ValueError(f'Step {step["id"]} has invalid Bible passages.')
+            if 'source' in reference:
+                source = reference['source']
+                fields = ('start_chapter', 'start_verse', 'end_chapter', 'end_verse')
+                if (not isinstance(source, dict) or not isinstance(source.get('book'), str)
+                        or not source['book'].isalpha() or not all(
+                            type(source.get(field)) is int and source[field] > 0 for field in fields
+                        ) or (source['end_chapter'], source['end_verse']) <
+                        (source['start_chapter'], source['start_verse'])
+                        or ('book_number' in source and (
+                            type(source['book_number']) is not int or not 1 <= source['book_number'] <= 66
+                        ))):
+                    raise ValueError(f'Step {step["id"]} has invalid Bible reference coordinates.')
         for question in step['questions']:
             if not isinstance(question, dict) or not all(
                 _translated_text(question.get(lang)) for lang in ('en', 'nl')
@@ -60,6 +80,12 @@ def validate_catalog(document):
                     or not all(isinstance(medium.get(key), str) and medium[key].strip()
                                for key in ('title', 'type', 'language'))):
                 raise ValueError(f'Step {step["id"]} has invalid media.')
+        drawing = step.get('drawing')
+        if drawing is not None and (
+            not isinstance(drawing, dict) or not _url(drawing.get('url'))
+            or not isinstance(drawing.get('author'), str) or not drawing['author'].strip()
+        ):
+            raise ValueError(f'Step {step["id"]} has an invalid drawing.')
         urls = step.get('urls')
         if not isinstance(urls, dict) or not {'en', 'nl'} <= urls.keys():
             raise ValueError(f'Step {step["id"]} must have English and Dutch URLs.')

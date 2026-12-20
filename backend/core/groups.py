@@ -1,0 +1,274 @@
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import serializers, status
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from core.models import ActiveCatalog, GroupTreatment, Invitation, JoinRequest, Membership, StepVersion, StudyGroup
+
+
+class GroupSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StudyGroup
+        fields = (
+            'id', 'name', 'city', 'language', 'description', 'meeting_time',
+            'discoverable', 'open_for_members', 'created_at',
+        )
+        read_only_fields = ('id', 'created_at')
+
+
+class TreatmentSerializer(serializers.ModelSerializer):
+    step_id = serializers.IntegerField(source='version.step_id', read_only=True)
+    catalog_revision = serializers.CharField(source='version.catalog_revision', read_only=True)
+    content = serializers.JSONField(source='version.content', read_only=True)
+
+    class Meta:
+        model = GroupTreatment
+        fields = ('id', 'step_id', 'catalog_revision', 'content', 'selected_at', 'completed_at')
+
+
+class StepSelectionSerializer(serializers.Serializer):
+    step_id = serializers.IntegerField(min_value=1, max_value=77)
+
+
+class InvitationTokenSerializer(serializers.Serializer):
+    token = serializers.UUIDField()
+
+
+def active_membership(group, user, *, leader=False):
+    membership = get_object_or_404(
+        Membership, group=group, user=user, ended_at__isnull=True,
+    )
+    if leader and not membership.leader:
+        raise PermissionDenied('A group leader is required.')
+    return membership
+
+
+def submit_join_request(group, user):
+    if not group.open_for_members:
+        return Response({'detail': 'This group is not accepting requests.'}, status=400)
+    if Membership.objects.filter(group=group, user=user, ended_at__isnull=True).exists():
+        return Response({'detail': 'Already a member.'}, status=400)
+    join_request, created = JoinRequest.objects.get_or_create(
+        group=group, user=user, resolved_at__isnull=True,
+        defaults={'resolved_at': None},
+    )
+    return Response({'id': join_request.id}, status=201 if created else 200)
+
+
+class GroupListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        public = StudyGroup.objects.filter(discoverable=True).order_by('name', 'id')
+        mine = StudyGroup.objects.filter(
+            memberships__user=request.user, memberships__ended_at__isnull=True,
+        ).distinct().order_by('name', 'id')
+        return Response({
+            'discoverable': GroupSerializer(public, many=True).data,
+            'mine': GroupSerializer(mine, many=True).data,
+        })
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = GroupSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        group = serializer.save()
+        Membership.objects.create(group=group, user=request.user, leader=True)
+        return Response(GroupSerializer(group).data, status=status.HTTP_201_CREATED)
+
+
+class GroupDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, group_id):
+        group = get_object_or_404(StudyGroup, pk=group_id)
+        membership = active_membership(group, request.user)
+        return Response({
+            'group': GroupSerializer(group).data,
+            'leader': membership.leader,
+            'members': [
+                {
+                    'id': member.user_id,
+                    'leader': member.leader,
+                    **({'email': member.user.email} if membership.leader or member.user_id == request.user.id else {}),
+                }
+                for member in group.memberships.filter(ended_at__isnull=True).select_related('user').order_by('id')
+            ],
+        })
+
+    @transaction.atomic
+    def patch(self, request, group_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user, leader=True)
+        serializer = GroupSerializer(group, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+
+class JoinRequestView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, group_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id, discoverable=True)
+        return submit_join_request(group, request.user)
+
+    def get(self, request, group_id):
+        group = get_object_or_404(StudyGroup, pk=group_id)
+        active_membership(group, request.user, leader=True)
+        requests = group.join_requests.filter(resolved_at__isnull=True).select_related('user').order_by('id')
+        return Response([
+            {'id': item.id, 'user_id': item.user_id, 'email': item.user.email, 'created_at': item.created_at}
+            for item in requests
+        ])
+
+
+class ResolveJoinRequestView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, group_id, request_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user, leader=True)
+        join_request = get_object_or_404(JoinRequest, pk=request_id, group=group, resolved_at__isnull=True)
+        approved = request.data.get('approved')
+        if not isinstance(approved, bool):
+            return Response({'detail': 'approved must be a boolean.'}, status=400)
+        if approved and not Membership.objects.filter(
+            group=group, user=join_request.user, ended_at__isnull=True,
+        ).exists():
+            Membership.objects.create(group=group, user=join_request.user)
+        join_request.approved = approved
+        join_request.resolved_at = timezone.now()
+        join_request.save(update_fields=['approved', 'resolved_at'])
+        return Response(status=204)
+
+
+class InvitationListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, group_id):
+        group = get_object_or_404(StudyGroup, pk=group_id)
+        active_membership(group, request.user, leader=True)
+        return Response([
+            {'id': item.id, 'token': str(item.token), 'created_at': item.created_at}
+            for item in group.invitations.filter(revoked_at__isnull=True).order_by('id')
+        ])
+
+    @transaction.atomic
+    def post(self, request, group_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user, leader=True)
+        if not group.open_for_members:
+            return Response({'detail': 'This group is not accepting requests.'}, status=400)
+        invitation = Invitation.objects.create(group=group)
+        return Response({'id': invitation.id, 'token': str(invitation.token)}, status=201)
+
+
+class InvitationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = InvitationTokenSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        invitation = get_object_or_404(Invitation, token=serializer.validated_data['token'])
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=invitation.group_id)
+        if not group.invitations.filter(pk=invitation.pk, revoked_at__isnull=True).exists():
+            return Response({'detail': 'Invitation not found.'}, status=404)
+        return submit_join_request(group, request.user)
+
+
+class RevokeInvitationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def delete(self, request, group_id, invitation_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user, leader=True)
+        invitation = get_object_or_404(Invitation, pk=invitation_id, group=group)
+        if invitation.revoked_at is None:
+            invitation.revoked_at = timezone.now()
+            invitation.save(update_fields=['revoked_at'])
+        return Response(status=204)
+
+
+class MembershipView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def patch(self, request, group_id, user_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user, leader=True)
+        membership = get_object_or_404(Membership, group=group, user_id=user_id, ended_at__isnull=True)
+        leader = request.data.get('leader')
+        if not isinstance(leader, bool):
+            return Response({'detail': 'leader must be a boolean.'}, status=400)
+        if membership.leader and not leader and group.memberships.filter(
+            leader=True, ended_at__isnull=True,
+        ).count() == 1:
+            return Response({'detail': 'The group must retain a leader.'}, status=400)
+        membership.leader = leader
+        membership.save(update_fields=['leader'])
+        return Response(status=204)
+
+    @transaction.atomic
+    def delete(self, request, group_id, user_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        actor = active_membership(group, request.user)
+        if actor.user_id != user_id:
+            active_membership(group, request.user, leader=True)
+        membership = get_object_or_404(Membership, group=group, user_id=user_id, ended_at__isnull=True)
+        if membership.leader and group.memberships.filter(leader=True, ended_at__isnull=True).count() == 1:
+            return Response({'detail': 'The group must retain a leader.'}, status=400)
+        membership.ended_at = timezone.now()
+        membership.save(update_fields=['ended_at'])
+        return Response(status=204)
+
+
+class TreatmentListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, group_id):
+        group = get_object_or_404(StudyGroup, pk=group_id)
+        active_membership(group, request.user)
+        treatments = group.treatments.select_related('version').order_by('id')
+        return Response(TreatmentSerializer(treatments, many=True).data)
+
+    @transaction.atomic
+    def post(self, request, group_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user, leader=True)
+        serializer = StepSelectionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        catalog = ActiveCatalog.objects.filter(pk=1).first()
+        if catalog is None:
+            return Response({'detail': 'No catalog has been imported.'}, status=503)
+        step_id = serializer.validated_data['step_id']
+        step = next((item for item in catalog.document['steps'] if item['id'] == step_id), None)
+        if step is None:
+            return Response({'detail': 'Step not found in the active catalog.'}, status=503)
+        version = StepVersion.objects.create(
+            step_id=step_id, catalog_revision=catalog.revision, content=step,
+        )
+        treatment = GroupTreatment.objects.create(group=group, version=version)
+        return Response(TreatmentSerializer(treatment).data, status=201)
+
+
+class CompleteTreatmentView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, group_id, treatment_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user, leader=True)
+        treatment = get_object_or_404(GroupTreatment, pk=treatment_id, group=group)
+        if treatment.completed_at is None:
+            treatment.completed_at = timezone.now()
+            treatment.save(update_fields=['completed_at'])
+        return Response(TreatmentSerializer(treatment).data)

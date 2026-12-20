@@ -27,12 +27,21 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
+if not DEBUG:
+    raise ImproperlyConfigured('This mobile backend is development-only and must not run in production.')
 if not SECRET_KEY:
-    if not DEBUG:
-        raise ImproperlyConfigured('DJANGO_SECRET_KEY must be configured outside development.')
     SECRET_KEY = 'development-only-key-do-not-use-in-production'
 
 ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]').split(',')
+DEV_WEB_ORIGINS = os.environ.get(
+    'DEV_WEB_ORIGINS', 'http://localhost:8081,http://127.0.0.1:8081',
+).split(',')
+YOUTUBE_DATA_API_KEY = os.environ.get('YOUTUBE_DATA_API_KEY', '')
+KJV_BIBLE_PATH = os.environ.get('KJV_BIBLE_PATH', '')
+KJV_GEOIP_DATABASE = os.environ.get('KJV_GEOIP_DATABASE', '')
+KJV_TRUSTED_PROXIES = tuple(filter(None, os.environ.get('KJV_TRUSTED_PROXIES', '').split(',')))
+if '*' in DEV_WEB_ORIGINS:
+    raise ImproperlyConfigured('DEV_WEB_ORIGINS must contain explicit origins, not a wildcard.')
 
 
 # Application definition
@@ -45,10 +54,19 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'rest_framework.authtoken',
     'core',
 ]
 
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+}
+
 MIDDLEWARE = [
+    'core.dev_cors.DevelopmentCorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',

@@ -1,9 +1,11 @@
-# Taak 00: inhoud en toegang
+# Inhoud en toegang — beoordeling en huidige status
 
 ## Bronnen en drie voorbeelden
 
-Controle uitgevoerd op de lokale bronbestanden; geen gegevens geïmporteerd en
-geen volledigheid van de live database verondersteld. De CSV bevat 77 unieke
+De oorspronkelijke vergelijking voor taak 00 is uitgevoerd op lokale
+bronbestanden, zonder toen gegevens te importeren of de volledigheid van een
+live database te veronderstellen. Deze tellingen zijn een momentopname en
+moeten bij inhoudelijke wijzigingen opnieuw worden gecontroleerd. De CSV bevatte 77 unieke
 stapnummers. De Nederlandse catalogus bevat voor alle 77 brontitels een
 vertaling, maar dit controleert niet alle andere velden of menselijke review.
 
@@ -31,31 +33,85 @@ lokaal onder `walkasjesus_website/media/images`.
   filtering in `views/detail_view.py`. Voorbeelden zijn links, geen toestemming
   om de gekoppelde media te downloaden, embedden of preview-afbeeldingen te
   kopiëren.
-- URL's en labels: gebruik de bestaande benoemde website-URL en actieve
-  taalmechanismen. Bijbelverwijzingen bevatten geen gekopieerde Bijbeltekst.
+- URL's en labels: de export gebruikt de bestaande benoemde website-URL en
+  actieve taalmechanismen. De huidige export bevat naast de verwijzingen ook
+  passages uit de hieronder beschreven lokale Bijbelbestanden.
 
 De gebruiker bevestigde gebruik van eigen stapteksten, vragen, citaten en
-verwijzingen en de illustraties voor de app. Toon externe media als links.
-Een preview van materiaal van derden vereist afzonderlijke rechten en wordt
-niet automatisch opgehaald of gedistribueerd. Bij een ontbrekende Nederlandse
-vertaling is zichtbare, als Engels gemarkeerde terugval toegestaan en wordt de
-ontbrekende vertaling gemeld. Naamsvermelding en cachevoorwaarden voor tekeningen
-en overige illustraties moeten vóór publicatie worden vastgesteld.
+verwijzingen. Voor tekeningen van Jenske Visser bevestigde de gebruiker
+appgebruik en tijdelijke toestelcache met zichtbare naamsvermelding als
+illustrator. Andere illustraties zijn daarmee niet automatisch toegestaan.
+YouTube-previews volgen de afzonderlijke YouTube-voorwaarden; voor andere
+aanbieders is nog geen previewrecht vastgesteld. Bij een ontbrekende Nederlandse
+vertaling is zichtbare, als Engels gemarkeerde terugval toegestaan. De export
+geeft per veld een terugvalstatus mee; deze markering is geen bewijs van
+menselijke review of een afzonderlijk volledigheidsrapport.
 
-## Cataloguscontract voor uitvoering
+De website biedt nu `/api/mobile/v1/catalog/` aan. De export gebruikt de
+websitegegevens en bestaande vertalingen, neemt alleen publieke media voor
+volwassenen of alle leeftijden op als links en exporteert een optionele stabiele
+URL en auteur voor toegestane publieke tekeningen, plus passages uit de vier
+lokale Bijbeledities. De website controleert de tekening bij de mobiele
+tekenroute en genereert zo nodig een thumbnail vanuit het origineel.
+De catalogus bevat geen citaten of algemene begeleidende tekst: een deel heeft een
+derde als auteur of komt uit films en de rechten voor appgebruik zijn nog
+niet afzonderlijk vastgesteld. De appserver importeert een volledige
+gevalideerde momentopname; verversen is nog handmatig.
+Een eerder gecontroleerde lokale momentopname bevatte 77 stappen, 112 vragen, 1.789 verwijzingen en
+476 openbare medialinks. Voor Nederlandse titels, vragen en verwijzingen zijn
+toen geen ontbrekende vertalingen gemarkeerd; dit bewijst geen menselijke review
+en is geen garantie voor een volgende export.
+
+## Huidig cataloguscontract
 
 Een catalogus is een versieerbaar JSON-object met `schema_version`, `revision`
 en `steps`. Elke stap heeft een uniek stabiel numeriek `id`, gelokaliseerde
 waarden met expliciete taal en terugvalstatus, gestructureerde verwijzingen,
-vragen, toegestane medialinks en een canonieke URL per taal. Optionele velden
-zoals een citaat of vraaglijst mogen ontbreken of leeg zijn; ontbrekende
-verplichte velden of dubbele nummers veroorzaken een fout. Een volledige
-productiecatalogus bevat exact de stappen 1–77. De server valideert het hele
-document voordat de actieve versie atomair verandert. De exacte publiceerroute,
-bron van aanvullende uitleg en eventuele ontbrekende vertalingen worden bij
-implementatie vastgesteld en expliciet gerapporteerd.
+vragen, toegestane medialinks en een website-URL per taal. Vragen en andere
+lijsten mogen leeg zijn; de tekening en de uitbreiding met passagegegevens zijn
+optioneel voor oudere catalogi. Een citaatveld wordt niet geëxporteerd.
+Ontbrekende verplichte velden of dubbele nummers veroorzaken een fout. De
+server vereist exact de stappen 1–77 en valideert het hele document voordat
+de actieve versie atomair verandert. Gegevens voor een groepsbehandeling worden
+apart vastgelegd en niet door een nieuwe import overschreven.
 
-## Rechtenmatrix
+## Bijbelteksten, mediavoorbeelden en fonts
+
+- De website-export leest `openvertaling/open-vertaling-bijbel.json`,
+  `openvertaling/openvertaling-parafrase-bijbel.json`,
+  `statenvertaling/stv.json` en `asv/asv.json` uit `data/local_bibles/`.
+  De OpenVertaling-bron vermeldt CC0 1.0; de metadata van de gebruikte SV-
+  en ASV-bestanden vermelden publiek domein. Controleer vóór publicatie de
+  herkomst en rechten van juist deze edities en hun afgeleide bestanden;
+  de website-README voor de andere Statenvertaling-adapter is niet op zichzelf
+  bewijs voor `stv.json`.
+- Verwijzingen worden met de nummers uit de bron direct in iedere editie
+  opgezocht, zonder versnummerconversie. Bij ontbrekende of onvolledige
+  passages toont de app een melding. Bij de eerdere lokale export ontbraken
+  respectievelijk 3, 3, 16 en 17 van 1.789 passages voor deze edities; dit zijn
+  momentopnamen, geen actuele volledigheidsgarantie.
+- KJV zit niet in de algemene catalogus: een afzonderlijke serverroute biedt
+  passages alleen bij geslaagde landcontrole. Het lokale KJV-bestand vermeldt
+  Crown-rechten in het VK. Controleer de exacte editie, geografische beperking,
+  proxyconfiguratie en rechten vóór publicatie; zie [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md).
+- YouTube-previewmetadata komt via de YouTube Data API van de appserver;
+  thumbnails laden rechtstreeks vanaf YouTube en video's openen extern. Andere
+  media zijn gewone links. Toets voorwaarden, privacy, merkgebruik en cache
+  vóór release.
+- Great Vibes en Kalam Regular komen uit respectievelijk
+  [Google Fonts: Great Vibes](https://github.com/google/fonts/tree/main/ofl/greatvibes)
+  en [Google Fonts: Kalam](https://github.com/google/fonts/tree/main/ofl/kalam).
+  OpenDyslexic komt uit de [bron van de maker](https://forge.hackers.town/antijingoist/opendyslexic/src/commit/48218028cc8bd9f4f244cd4ce4049e6c879d4d1a).
+  De app bevat de oorspronkelijke SIL OFL 1.1-licenties en vermeldingen; de
+  gebruiker kan de volledige teksten uitklappen. Website en app gebruiken
+  Kalam Regular voor staptitels.
+
+## Beoogde rechtenmatrix
+
+Dit is het productdoel, geen beschrijving van reeds werkende gesprekken of
+archieven. De ontwikkelbackend vereist momenteel authenticatie voor de
+groepslijst; de groeps- en historiefuncties zijn nog niet volledig in de app
+gebouwd of voor productie geschikt.
 
 | Actor | Groepsinfo | Stap kiezen/afronden | Lidmaatschap beheren | Groepsgesprekken |
 |---|---|---|---|---|
@@ -74,5 +130,6 @@ voor zoeken, reacties, bijlagen en synchronisatie.
 
 Open vóór release: exacte bevoegdheid voor historietoekenning en intrekking,
 bewaartermijnen en privacygrondslag, gevolgen van groepsopheffing, toegestane
-beeld- en citaatrechten en vereiste naamsvermelding. De uitnodigingskeuze is
-gemaakt: een uitnodiging leidt tot een aanvraag die de groepsleider goedkeurt.
+beeld- en citaatrechten voor overige bronnen en vereiste naamsvermelding.
+De uitnodigingskeuze is gemaakt: een uitnodiging leidt tot een aanvraag die de
+groepsleider goedkeurt; gesloten groepen accepteren geen aanvragen.
