@@ -70,8 +70,8 @@ Gebruik gerichte API- en clienttests voor nieuw gedrag, MariaDB-integratietests 
 
 | Vóór | Te bevestigen |
 |---|---|
-| **01** | Welke begeleidende tekst en illustraties mogen worden gepubliceerd en lokaal bewaard? Wanneer is gemarkeerde Engelse terugval toegestaan? |
-| **02** | Geeft een geldige, intrekbare uitnodigingslink na e-mailbevestiging direct toegang of is nog goedkeuring nodig? Een gewone aanvraag vereist goedkeuring. |
+| **01** | De gebruiker staat eigen stapteksten, vragen, citaten, verwijzingen en illustraties toe; media van derden als links. Bij ontbrekend Nederlands is gemarkeerde Engelse terugval toegestaan. Stel herkomst en rechten van eventuele previews, eventuele aanvullende uitleg, naamsvermelding en cachevoorwaarden vóór gebruik vast. |
+| **02** | Besloten: een uitnodigingslink leidt tot een aanvraag; een groepsleider moet deze goedkeuren. Ook een gewone aanvraag vereist goedkeuring. |
 | **Vóór 03 en 05a — historietoegang** | Bepaal vóór het toegangsmodel van taak 03 welke beheerrol voor een teruggekeerd account toegang tot een tussenliggende periode mag herstellen. Modelleer de expliciete toekenning los van de oorspronkelijke lidmaatschapsperioden; bouw de herstelactie pas in taak 05a. |
 | **03** | Kunnen leden zonder gedeelde actieve groep nieuwe privéberichten sturen? Hoe werken voorgeschiedenis bij herintreding en zichtbaarheid van bewerkte berichten? Leg archief- en verwijderregels vast vóór het berichtmodel. Welke soorten stapmedia, velden, zichtbaarheid en deelrechten gelden; hoe worden indiener, reviewuitkomst en verwijderverzoeken over app en website afgehandeld met afzonderlijke accounts? |
 | **05** | Hoe lang blijven oude gesprekken, foto's, meldingen en back-ups bestaan? Wat gebeurt er bij groepsopheffing? Welke inhoud wordt bij een melding gedeeld, en hoe werkt verplichte verwijdering voor het archief? |
