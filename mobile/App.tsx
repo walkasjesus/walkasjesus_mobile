@@ -140,7 +140,8 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(
     () => Platform.OS === 'web' ? historyStep(window.history.state) : null,
   );
-  const selectedStep = steps.find((step) => step.id === selected);
+  const [selectedSnapshot, setSelectedSnapshot] = useState<Record<Language, Step> | null>(null);
+  const selectedStep = selectedSnapshot?.[language] ?? steps.find((step) => step.id === selected);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const [failedImages, setFailedImages] = useState<number[]>([]);
@@ -202,19 +203,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (selected === null || Platform.OS !== 'android') return;
+    if ((selected === null && !selectedSnapshot) || Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       setSelected(null);
+      setSelectedSnapshot(null);
       setLinkError(false);
       return true;
     });
     return () => subscription.remove();
-  }, [selected]);
+  }, [selected, selectedSnapshot]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const handleBack = (event: PopStateEvent) => {
       setSelected(historyStep(event.state));
+      setSelectedSnapshot(null);
       setLinkError(false);
     };
     window.addEventListener('popstate', handleBack);
@@ -253,7 +256,7 @@ export default function App() {
     setKjvPassagesError(false);
     const controller = new AbortController();
     const step = steps.find((item) => item.id === selected);
-    if (!foreground || bible !== 'kjv' || !step) return () => controller.abort();
+    if (!foreground || bible !== 'kjv' || !step || selectedSnapshot) return () => controller.abort();
     const base = process.env.EXPO_PUBLIC_API_URL;
     if (!base) {
       setKjvPassagesError(true);
@@ -273,7 +276,7 @@ export default function App() {
         }
       });
     return () => controller.abort();
-  }, [bible, selected, steps, foreground]);
+  }, [bible, selected, selectedSnapshot, steps, foreground]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -352,12 +355,21 @@ export default function App() {
     setSelected(id);
   }
 
+  function openSnapshot(step: Record<Language, Step>) {
+    if (Platform.OS === 'web') {
+      window.history.pushState({ ...window.history.state, walkAsJesusGroupStep: true }, '');
+    }
+    setLinkError(false);
+    setSelectedSnapshot(step);
+  }
+
   function goHome() {
-    if (Platform.OS === 'web' && historyStep(window.history.state) !== null) {
+    if (Platform.OS === 'web' && (historyStep(window.history.state) !== null || selectedSnapshot)) {
       window.history.back();
     } else {
       setLinkError(false);
       setSelected(null);
+      setSelectedSnapshot(null);
     }
   }
 
@@ -392,7 +404,7 @@ export default function App() {
         keyExtractor={(item) => String(item.id)}
         ListHeaderComponent={(
           <View style={styles.header}>
-            <AccountPanel language={language} />
+            <AccountPanel language={language} steps={steps} onOpenSnapshot={openSnapshot} />
             <View style={styles.toolbar}>
               <Pressable onPress={() => setShowSettings((value) => !value)} accessibilityRole="button"
                 accessibilityLabel={showSettings ? messages.hideSettings : messages.settings}
@@ -530,9 +542,9 @@ export default function App() {
           bibleCredit={`${bibleNames[bible]} — ${bibleCredits[bible]}`}
           fontsLoaded={fontsLoaded} linkError={linkError} onHome={goHome} openLink={openLink}
           settingsReady={settingsReady} settingsError={settingsError} onChooseBible={chooseBible}
-          kjvAvailable={kjvAvailable}
-          kjvError={kjvPassagesError}
-          kjvPassages={foreground && kjvPassages?.stepId === selectedStep.id ? kjvPassages.passages : null} />
+          kjvAvailable={selectedSnapshot ? false : kjvAvailable}
+          kjvError={kjvPassagesError || !!selectedSnapshot}
+          kjvPassages={foreground && !selectedSnapshot && kjvPassages?.stepId === selectedStep.id ? kjvPassages.passages : null} />
       ) : null}
     </SafeAreaView>
     </ReadableFontContext.Provider>

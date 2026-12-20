@@ -10,7 +10,7 @@ Dit bestand stuurt de uitvoering. [PROMPT.md](PROMPT.md) is achtergrond. Begin a
 
 - **00 — inhoud en rechten:** de drie voorbeelden en de beoogde rechtenmatrix zijn vastgelegd in [CONTENT_REVIEW.md](CONTENT_REVIEW.md). Rechten en inhoudelijke controle voor alle bronnen blijven vóór publicatie open.
 - **01 — basis:** de app, ontwikkelbackend, versieerbare website-export en gevalideerde catalogusimport zijn gebouwd. De app is in de browser bekeken en iOS- en Android-JavaScriptbundels zijn gebouwd; geïnstalleerde builds op echte toestellen zijn nog niet gecontroleerd. De oplevercriteria zijn daarom nog niet volledig aangetoond.
-- **02 — eerste groepsroute: gedeeltelijk gebouwd, niet afgerond.** Accountscherm en account- en groeps-API zijn aanwezig; de backendroute met fictieve gebruikers is getest. Groepsschermen en de tweepersoonsroute in de app ontbreken. Deze ontwikkelronde afronden betekent niet dat taak 02 of de app klaar is voor productie.
+- **02 — eerste groepsroute: gebouwd voor ontwikkeling, niet volledig afgerond.** Account- en groepsschermen en de bijbehorende API zijn aanwezig. Twee fictieve gebruikers doorliepen in de browser registratie, uitnodiging, goedkeuring en een afgeronde groepsstap met vastgelegde inhoud. De route op echte iOS- en Android-toestellen en MariaDB-controles staan nog open; dit is geen productieversie.
 - **03–06:** nog toekomstig werk. Chat, historieherstel, agenda, offline gebruik en openbare release zijn geen gerealiseerde functies.
 
 Lokale startinstructies, checks en de eerstvolgende werkzaamheden staan in [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md).
@@ -109,4 +109,4 @@ geslaagde JavaScriptbundel vervangt geen toesteltest.
 2. Gebruik **Auto** voor normaal werk. Kies een sterker model gericht voor rechten, archief, verwijdering en releasecontrole. Kijk naar werkelijk gebruik voordat je een duurder abonnement overweegt.
 3. Splits grote mijlpalen in kleine wijzigingen met eigen acceptatietest. Laat Copilot stoppen bij een open productkeuze of na de afgesproken oplevering. Vraag om resultaat, uitgevoerde checks en blokkades; herhaal niet de hele prompt.
 
-**Eerstvolgende opdracht:** rond taak 02 af met de ontbrekende groepsschermen en de tweepersoonsroute. Begin met een afgebakende taak en toets de bestaande API en openstaande keuzes; gebruik [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) voor de actuele volgorde en resterende controles.
+**Eerstvolgende opdracht:** verifieer taak 02 op echte toestellen en met MariaDB en werk eventuele bevindingen af. Gebruik [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) voor de actuele volgorde en resterende controles.

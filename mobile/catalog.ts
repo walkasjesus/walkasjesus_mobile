@@ -44,60 +44,62 @@ export function searchSteps(steps: Step[], query: string): Step[] {
   return search ? steps.filter((step) => step.title.toLocaleLowerCase().includes(search)) : steps;
 }
 
+export function parseStep(item: unknown, language: Language): Step {
+  if (!object(item) || !Number.isInteger(item.id) || typeof item.id !== 'number' || item.id < 1 || item.id > 77 ||
+      !object(item.translations) || !object(item.translations[language]) ||
+      !Array.isArray(item.references) || !Array.isArray(item.questions) ||
+      !Array.isArray(item.media) || !object(item.urls)) {
+    throw new Error('Invalid step');
+  }
+  const title = item.translations[language];
+  if (typeof title.title !== 'string' || !title.title.trim() || typeof title.fallback !== 'boolean') {
+    throw new Error('Invalid step title');
+  }
+  const references = item.references.map((reference: unknown): Reference => {
+    if (!object(reference) || typeof reference.kind !== 'string' || !reference.kind.trim()) {
+      throw new Error('Invalid reference');
+    }
+    let passages: Record<BibleId, string | null> | null = null;
+    if (reference.passages !== undefined) {
+      if (!object(reference.passages) || Object.keys(reference.passages).length !== bibleIds.length) {
+        throw new Error('Invalid Bible passages');
+      }
+      passages = {
+        openvertaling: passage(reference.passages.openvertaling),
+        'openvertaling-parafrase': passage(reference.passages['openvertaling-parafrase']),
+        statenvertaling: passage(reference.passages.statenvertaling),
+        asv: passage(reference.passages.asv),
+      };
+    }
+    return { kind: reference.kind, ...localized(reference.display, language), passages };
+  });
+  const questions = item.questions.map((question: unknown) => localized(question, language));
+  const media = item.media.map((medium: unknown): Medium => {
+    if (!object(medium) || typeof medium.title !== 'string' || !medium.title.trim() ||
+        typeof medium.type !== 'string' || !medium.type.trim() ||
+        typeof medium.language !== 'string' || !medium.language.trim()) {
+      throw new Error('Invalid media');
+    }
+    return { title: medium.title, type: medium.type, language: medium.language, url: webUrl(medium.url) };
+  }).filter((medium: Medium) => ['any', 'unknown', 'en', language].includes(medium.language.toLowerCase()));
+  let drawing: Drawing | null = null;
+  if (item.drawing != null) {
+    if (!object(item.drawing) || typeof item.drawing.author !== 'string' || !item.drawing.author.trim()) {
+      throw new Error('Invalid drawing');
+    }
+    drawing = { url: webUrl(item.drawing.url), author: item.drawing.author };
+  }
+  return {
+    id: item.id, title: title.title, fallback: title.fallback, references, questions, media, drawing,
+    url: webUrl(item.urls[language]),
+  };
+}
+
 export function parseCatalog(value: unknown, language: Language): Step[] {
   if (!object(value) || !Array.isArray(value.steps) || value.steps.length !== 77) {
     throw new Error('Invalid catalog');
   }
-  const steps = value.steps.map((item: unknown): Step => {
-    if (!object(item) || !Number.isInteger(item.id) || typeof item.id !== 'number' ||
-        !object(item.translations) || !object(item.translations[language]) ||
-        !Array.isArray(item.references) || !Array.isArray(item.questions) ||
-        !Array.isArray(item.media) || !object(item.urls)) {
-      throw new Error('Invalid step');
-    }
-    const title = item.translations[language];
-    if (typeof title.title !== 'string' || !title.title.trim() || typeof title.fallback !== 'boolean') {
-      throw new Error('Invalid step title');
-    }
-    const references = item.references.map((reference: unknown): Reference => {
-      if (!object(reference) || typeof reference.kind !== 'string' || !reference.kind.trim()) {
-        throw new Error('Invalid reference');
-      }
-      let passages: Record<BibleId, string | null> | null = null;
-      if (reference.passages !== undefined) {
-        if (!object(reference.passages) || Object.keys(reference.passages).length !== bibleIds.length) {
-          throw new Error('Invalid Bible passages');
-        }
-        passages = {
-          openvertaling: passage(reference.passages.openvertaling),
-          'openvertaling-parafrase': passage(reference.passages['openvertaling-parafrase']),
-          statenvertaling: passage(reference.passages.statenvertaling),
-          asv: passage(reference.passages.asv),
-        };
-      }
-      return { kind: reference.kind, ...localized(reference.display, language), passages };
-    });
-    const questions = item.questions.map((question: unknown) => localized(question, language));
-    const media = item.media.map((medium: unknown): Medium => {
-      if (!object(medium) || typeof medium.title !== 'string' || !medium.title.trim() ||
-          typeof medium.type !== 'string' || !medium.type.trim() ||
-          typeof medium.language !== 'string' || !medium.language.trim()) {
-        throw new Error('Invalid media');
-      }
-      return { title: medium.title, type: medium.type, language: medium.language, url: webUrl(medium.url) };
-    }).filter((medium: Medium) => ['any', 'unknown', 'en', language].includes(medium.language.toLowerCase()));
-    let drawing: Drawing | null = null;
-    if (item.drawing != null) {
-      if (!object(item.drawing) || typeof item.drawing.author !== 'string' || !item.drawing.author.trim()) {
-        throw new Error('Invalid drawing');
-      }
-      drawing = { url: webUrl(item.drawing.url), author: item.drawing.author };
-    }
-    return {
-      id: item.id, title: title.title, fallback: title.fallback, references, questions, media, drawing,
-      url: webUrl(item.urls[language]),
-    };
-  });
+  const steps = value.steps.map((item: unknown) => parseStep(item, language));
   if (new Set(steps.map((step) => step.id)).size !== 77 ||
       steps.some((step) => step.id < 1 || step.id > 77)) {
     throw new Error('Invalid step numbers');

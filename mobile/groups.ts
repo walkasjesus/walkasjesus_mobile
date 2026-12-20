@@ -1,0 +1,121 @@
+import { parseStep } from './catalog.ts';
+import type { Language, Step } from './catalog';
+
+export type Group = {
+  id: number;
+  name: string;
+  city: string;
+  language: string;
+  description: string;
+  meeting_time: string;
+  discoverable: boolean;
+  open_for_members: boolean;
+  created_at: string;
+};
+export type Member = { id: number; leader: boolean; email?: string };
+export type GroupDetail = { group: Group; leader: boolean; members: Member[] };
+export type JoinRequest = { id: number; user_id: number; email: string; created_at: string };
+export type Invitation = { id: number; token: string; created_at: string };
+export type Treatment = {
+  id: number;
+  step_id: number;
+  completed_at: string | null;
+  content: Record<Language, Step>;
+};
+
+function object(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function integer(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function group(value: unknown): Group {
+  if (!object(value) || !integer(value.id) || typeof value.name !== 'string' ||
+      typeof value.city !== 'string' || typeof value.language !== 'string' ||
+      typeof value.description !== 'string' || typeof value.meeting_time !== 'string' ||
+      typeof value.discoverable !== 'boolean' || typeof value.open_for_members !== 'boolean' ||
+      typeof value.created_at !== 'string') throw new Error('Invalid group');
+  return {
+    id: value.id, name: value.name, city: value.city, language: value.language,
+    description: value.description, meeting_time: value.meeting_time,
+    discoverable: value.discoverable, open_for_members: value.open_for_members, created_at: value.created_at,
+  };
+}
+
+function list<T>(value: unknown, parse: (item: unknown) => T): T[] {
+  if (!Array.isArray(value)) throw new Error('Invalid list');
+  return value.map(parse);
+}
+
+export function parseGroups(value: unknown): { mine: Group[]; discoverable: Group[] } {
+  if (!object(value)) throw new Error('Invalid groups');
+  return { mine: list(value.mine, group), discoverable: list(value.discoverable, group) };
+}
+
+export function parseGroupDetail(value: unknown): GroupDetail {
+  if (!object(value) || typeof value.leader !== 'boolean') throw new Error('Invalid group detail');
+  return {
+    group: group(value.group),
+    leader: value.leader,
+    members: list(value.members, (item) => {
+      if (!object(item) || !integer(item.id) || typeof item.leader !== 'boolean' ||
+          (item.email !== undefined && typeof item.email !== 'string')) throw new Error('Invalid member');
+      return { id: item.id, leader: item.leader, ...(typeof item.email === 'string' ? { email: item.email } : {}) };
+    }),
+  };
+}
+
+export function parseRequests(value: unknown): JoinRequest[] {
+  return list(value, (item) => {
+    if (!object(item) || !integer(item.id) || !integer(item.user_id) || typeof item.email !== 'string' ||
+        typeof item.created_at !== 'string') throw new Error('Invalid join request');
+    return { id: item.id, user_id: item.user_id, email: item.email, created_at: item.created_at };
+  });
+}
+
+export function parseInvitations(value: unknown): Invitation[] {
+  return list(value, (item) => {
+    if (!object(item) || !integer(item.id) || typeof item.token !== 'string' ||
+        !invitationToken(item.token) || typeof item.created_at !== 'string') throw new Error('Invalid invitation');
+    return { id: item.id, token: item.token, created_at: item.created_at };
+  });
+}
+
+export function parseTreatments(value: unknown): Treatment[] {
+  return list(value, (item) => {
+    if (!object(item) || !integer(item.id) || !integer(item.step_id) ||
+        (item.completed_at !== null && typeof item.completed_at !== 'string')) throw new Error('Invalid treatment');
+    const en = parseStep(item.content, 'en');
+    const nl = parseStep(item.content, 'nl');
+    if (en.id !== item.step_id || nl.id !== item.step_id) throw new Error('Invalid treatment step');
+    return { id: item.id, step_id: item.step_id, completed_at: item.completed_at, content: { en, nl } };
+  });
+}
+
+export function invitationToken(value: string): string | null {
+  const input = value.trim();
+  const match = /^(?:walkasjesus:\/\/invite\?token=)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(input);
+  return match ? match[1].toLowerCase() : null;
+}
+
+export class GroupRequestError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super(`Group request failed: ${status}`);
+    this.status = status;
+  }
+}
+
+export async function groupRequest(token: string, path: string, method = 'GET', data?: object): Promise<unknown> {
+  const base = process.env.EXPO_PUBLIC_API_URL;
+  if (!base) throw new Error('API URL missing');
+  const response = await fetch(`${base.replace(/\/$/, '')}/api/v1/${path}`, {
+    method,
+    headers: { Authorization: `Token ${token}`, ...(data ? { 'Content-Type': 'application/json' } : {}) },
+    ...(data ? { body: JSON.stringify(data) } : {}),
+  });
+  if (!response.ok) throw new GroupRequestError(response.status);
+  return response.status === 204 ? null : response.json();
+}

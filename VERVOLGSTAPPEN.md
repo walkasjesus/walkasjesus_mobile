@@ -11,6 +11,11 @@ release. Stap 02 is **nog niet klaar**.
   wachtwoordherstel. De groeps-API ondersteunt onder meer aanvragen,
   uitnodigingen, leiders en het selecteren en afronden van stappen. De API is
   met fictieve gebruikers getest, inclusief uitnodiging en goedkeuring.
+- De app heeft groepsschermen voor aanmaken, uitnodigen, goedkeuren,
+  ledenbeheer en stapselectie en -afronding. Groepsleden kunnen de vastgelegde
+  stapinhoud bekijken. In een geïsoleerde browserproef doorliepen twee fictieve
+  accounts de uitnodiging, goedkeuring en afronding; de laatste leider kon
+  niet vertrekken. Nederlandse en Engelse weergave zijn bekeken.
 - De website levert een versieerbare export van 77 stappen. De appserver
   importeert die handmatig na validatie; een ongeldige import vervangt de
   actieve catalogus niet. Bestaande groepsmomentopnamen blijven ongewijzigd.
@@ -30,9 +35,10 @@ release. Stap 02 is **nog niet klaar**.
 
 ### Nog nodig
 
-- Bouw de groepsschermen en koppel ze aan de mobiele sessie. Doorloop daarna
-  de uitnodiging, goedkeuring, stapselectie en afronding met twee gebruikers in
-  de app. De huidige API-test vervangt die route niet.
+- Doorloop de groepsroute met twee gebruikers ook op echte iOS- en
+  Android-toestellen, inclusief openen en delen van uitnodigingslinks.
+  Een oudere opgeslagen leidersessie zonder gebruikers-ID moet eerst opnieuw
+  inloggen om leden te beheren.
 - Controleer op echte iOS- en Android-toestellen de app, veilige opslag,
   schaalbare tekst, navigatie, accountlinks, externe links en mediavoorbeelden.
   Browsercontrole en JavaScriptbundels zijn geen geïnstalleerde toesteltests.
@@ -199,14 +205,15 @@ De Django-tests gebruiken een aparte tijdelijke testdatabase. Een Expo-export
 controleert alleen het bundelen; test de uiteindelijke ontwikkelbuilds ook op
 echte iOS- en Android-toestellen. Kies bij de export een eigen leeg
 uitvoerpad: Expo kan bestaande inhoud van die uitvoermap vervangen. Tijdens
-deze ontwikkelronde slaagden de tien mobiele tests en de TypeScript-controle;
-eerder zijn iOS- en Android-bundels gemaakt en zijn app en website in de
-browser bekeken. Dit bewijst geen werking op fysieke toestellen.
+deze ontwikkelronde slaagden 13 mobiele tests, de TypeScript-controle en
+10 gerichte backendtests voor accounts en groepen. iOS- en
+Android-JavaScriptbundels zijn gemaakt en de groepsroute is in de browser
+bekeken. Dit bewijst geen werking op fysieke toestellen.
 
 ## Voor verdere bouw en publicatie
 
-Maak eerst de groepsschermen en de tweepersoonsroute in de app af. Controleer
-daarna onder meer sessiebeheer en intrekking, snelheidslimieten
+Verifieer eerst de groepsroute op echte toestellen en met MariaDB. Controleer
+daarnaast onder meer sessiebeheer en intrekking, snelheidslimieten
 voor account- en mailverzoeken, veilige distributie van account- en
 uitnodigingslinks met platformgebonden HTTPS-links, productie-instellingen,
 HTTPS, e-mailaflevering en toegangscontrole. De huidige backend weigert

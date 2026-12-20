@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import type { Language, Step } from './catalog';
+import GroupPanel from './GroupPanel';
+import { invitationToken } from './groups';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
 
-type Props = { language: 'en' | 'nl' };
+type Props = {
+  language: Language;
+  steps: Step[];
+  onOpenSnapshot: (step: Record<Language, Step>) => void;
+};
 type Mode = 'login' | 'register' | 'forgot' | 'resend' | 'link';
 type Link = { action: 'verify' | 'reset'; uid: string; token: string };
+type Session = { token: string; userId: number | null };
 type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'connectionError';
 
 const storageKey = 'walkasjesus-session';
@@ -52,6 +60,11 @@ const messages = {
 } as const;
 
 class ConnectionError extends Error {}
+class AccountRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`Account request failed: ${status}`);
+  }
+}
 
 function parseLink(value: string): Link | null {
   const match = /^walkasjesus:\/\/(verify|reset)\?([^#]+)$/.exec(value.trim());
@@ -88,17 +101,28 @@ async function request(path: string, data: object, language: string, token?: str
     if (error instanceof TypeError) throw new ConnectionError('App server unavailable');
     throw error;
   }
-  if (!response.ok) throw new Error(`Account request failed: ${response.status}`);
+  if (!response.ok) throw new AccountRequestError(response.status);
   return response.status === 204 ? null : response.json();
 }
 
-export default function AccountPanel({ language }: Props) {
+function storedSession(value: string): Session {
+  if (!value.startsWith('{')) return { token: value, userId: null };
+  const parsed: unknown = JSON.parse(value);
+  if (!parsed || typeof parsed !== 'object' || !('token' in parsed) || typeof parsed.token !== 'string' ||
+      !('userId' in parsed) || typeof parsed.userId !== 'number' || !Number.isInteger(parsed.userId) || parsed.userId < 1) {
+    throw new Error('Invalid stored session');
+  }
+  return { token: parsed.token, userId: parsed.userId };
+}
+
+export default function AccountPanel({ language, steps, onOpenSnapshot }: Props) {
   const t = messages[language];
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [linkText, setLinkText] = useState('');
-  const [session, setSession] = useState('');
+  const [session, setSession] = useState<Session | null>(null);
+  const [incomingInvitation, setIncomingInvitation] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>('');
   const [busy, setBusy] = useState(Platform.OS !== 'web');
 
@@ -106,7 +130,7 @@ export default function AccountPanel({ language }: Props) {
     let active = true;
     if (Platform.OS !== 'web') {
       SecureStore.getItemAsync(storageKey).then((value) => {
-        if (active && value) setSession(value);
+        if (active && value) setSession(storedSession(value));
       }).catch(() => {
         if (active) setMessage('storageError');
       }).finally(() => {
@@ -117,6 +141,8 @@ export default function AccountPanel({ language }: Props) {
       if (active && url && parseLink(url)) {
         setLinkText(url);
         setMode('link');
+      } else if (active && url?.startsWith('walkasjesus://invite?') && invitationToken(url)) {
+        setIncomingInvitation(url);
       }
     };
     Linking.getInitialURL().then(handleUrl).catch(() => {
@@ -139,18 +165,21 @@ export default function AccountPanel({ language }: Props) {
         setMessage(link.action === 'verify' ? 'confirmed' : 'reset');
         if (link.action === 'reset' && session) {
           if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(storageKey);
-          setSession('');
+          setSession(null);
         }
         setLinkText('');
         setPassword('');
         setMode('login');
       } else if (mode === 'login') {
         const result = await request('login', { email, password }, language);
-        if (!result || typeof result !== 'object' || !('token' in result) || typeof result.token !== 'string') {
+        if (!result || typeof result !== 'object' || !('token' in result) || typeof result.token !== 'string' ||
+            !('user_id' in result) || typeof result.user_id !== 'number' ||
+            !Number.isInteger(result.user_id) || result.user_id < 1) {
           throw new Error('Invalid login response');
         }
-        if (Platform.OS !== 'web') await SecureStore.setItemAsync(storageKey, result.token);
-        setSession(result.token);
+        const nextSession = { token: result.token, userId: result.user_id };
+        if (Platform.OS !== 'web') await SecureStore.setItemAsync(storageKey, JSON.stringify(nextSession));
+        setSession(nextSession);
         setPassword('');
       } else {
         const path = mode === 'register' ? 'register' : mode === 'forgot' ? 'forgot-password' : 'resend-confirmation';
@@ -169,9 +198,14 @@ export default function AccountPanel({ language }: Props) {
     setBusy(true);
     setMessage('');
     try {
-      await request('logout', {}, language, session);
+      if (!session) return;
+      try {
+        await request('logout', {}, language, session.token);
+      } catch (error) {
+        if (!(error instanceof AccountRequestError) || error.status !== 401) throw error;
+      }
       if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(storageKey);
-      setSession('');
+      setSession(null);
     } catch (error) {
       setMessage(error instanceof ConnectionError ? 'connectionError' : 'error');
     } finally {
@@ -206,7 +240,13 @@ export default function AccountPanel({ language }: Props) {
       {__DEV__ && message === 'sent' ? <Text style={styles.description}>{t.devMail}</Text> : null}
       {busy ? <Text>{t.waiting}</Text> : null}
       {session && mode !== 'link' ? (
-        <View><Text style={styles.description}>{t.signedIn}</Text>{button(t.logout, logout)}</View>
+        <View style={styles.form}>
+          <Text style={styles.description}>{t.signedIn}</Text>
+          {button(t.logout, logout)}
+          <GroupPanel key={session.token} language={language} token={session.token} userId={session.userId}
+            steps={steps} incomingInvitation={incomingInvitation} onInvitationHandled={() => setIncomingInvitation(null)}
+            onOpenSnapshot={onOpenSnapshot} />
+        </View>
       ) : (
         <View style={styles.form}>
           <Text style={styles.description}>{t[`${mode}Description`]}</Text>
