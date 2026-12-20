@@ -11,13 +11,47 @@ from core.models import ActiveCatalog, GroupTreatment, Invitation, JoinRequest, 
 
 
 class GroupSerializer(serializers.ModelSerializer):
+    favorite_step = serializers.IntegerField(min_value=1, max_value=77, allow_null=True, required=False)
+    meeting_frequency = serializers.IntegerField(min_value=1, max_value=6, allow_null=True, required=False)
+    meeting_day = serializers.IntegerField(min_value=0, max_value=6, allow_null=True, required=False)
+
     class Meta:
         model = StudyGroup
         fields = (
             'id', 'name', 'city', 'language', 'description', 'meeting_time',
+            'audience', 'participant_count', 'goal', 'favorite_step',
+            'meeting_frequency', 'meeting_day', 'meeting_period',
             'discoverable', 'open_for_members', 'created_at',
         )
         read_only_fields = ('id', 'created_at')
+
+    def validate(self, attrs):
+        instance = self.instance
+        schedule_fields = ('meeting_frequency', 'meeting_day', 'meeting_period')
+        if instance and 'meeting_time' in attrs and attrs['meeting_time'] != instance.meeting_time and not any(
+            name in attrs for name in schedule_fields
+        ):
+            attrs.update(meeting_frequency=None, meeting_day=None, meeting_period='')
+
+        def get_value(name, default):
+            return attrs.get(name, getattr(instance, name, default))
+
+        frequency = get_value('meeting_frequency', None)
+        day = get_value('meeting_day', None)
+        period = get_value('meeting_period', '')
+        other = get_value('meeting_time', '')
+        structured = (frequency is not None, day is not None, bool(period))
+        if any(structured) and not all(structured):
+            raise serializers.ValidationError('Frequency, day and period must be selected together.')
+        if all(structured) and other:
+            raise serializers.ValidationError('Choose a structured meeting time or an alternative, not both.')
+        return attrs
+
+
+class GroupFilterSerializer(serializers.Serializer):
+    meeting_frequency = serializers.IntegerField(min_value=1, max_value=6, required=False)
+    meeting_day = serializers.IntegerField(min_value=0, max_value=6, required=False)
+    meeting_period = serializers.ChoiceField(choices=('morning', 'afternoon', 'evening'), required=False)
 
 
 class TreatmentSerializer(serializers.ModelSerializer):
@@ -63,7 +97,9 @@ class GroupListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        public = StudyGroup.objects.filter(discoverable=True).order_by('name', 'id')
+        filters = GroupFilterSerializer(data=request.query_params)
+        filters.is_valid(raise_exception=True)
+        public = StudyGroup.objects.filter(discoverable=True, **filters.validated_data).order_by('name', 'id')
         mine = StudyGroup.objects.filter(
             memberships__user=request.user, memberships__ended_at__isnull=True,
         ).distinct().order_by('name', 'id')

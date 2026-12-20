@@ -135,3 +135,44 @@ class GroupWorkflowTests(TestCase):
         self.assertEqual(self.client.post(
             '/api/v1/invitations/redeem/', {'token': invitation['token']}, format='json',
         ).status_code, 400)
+
+    def test_group_profile_and_structured_filters_respect_visibility(self):
+        response = self.client.patch(self.base, {
+            'description': 'In-depth', 'audience': 'Adults', 'participant_count': '7-10',
+            'goal': 'Grow together', 'favorite_step': 2, 'meeting_frequency': 2,
+            'meeting_day': 0, 'meeting_period': 'evening',
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.client.post('/api/v1/groups/', {
+            'name': 'Hidden', 'language': 'en', 'discoverable': False, 'meeting_frequency': 2,
+            'meeting_day': 0, 'meeting_period': 'evening',
+        }, format='json')
+        self.client.force_authenticate(self.outsider)
+        response = self.client.get('/api/v1/groups/', {
+            'meeting_frequency': 2, 'meeting_day': 0, 'meeting_period': 'evening',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item['id'] for item in response.data['discoverable']], [self.group_id])
+        group = response.data['discoverable'][0]
+        self.assertEqual((group['audience'], group['participant_count'], group['goal'], group['favorite_step']),
+                         ('Adults', '7-10', 'Grow together', 2))
+        self.assertNotIn('email', str(group))
+        self.assertEqual(self.client.get('/api/v1/groups/', {'meeting_day': 1}).data['discoverable'], [])
+        self.assertEqual(self.client.get('/api/v1/groups/', {'meeting_day': 7}).status_code, 400)
+
+    def test_meeting_options_and_legacy_free_text_are_preserved(self):
+        self.assertEqual(self.client.patch(self.base, {'meeting_frequency': 2}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(self.base, {
+            'meeting_frequency': 2, 'meeting_day': 2, 'meeting_period': 'evening',
+            'meeting_time': 'Other',
+        }, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(self.base, {'favorite_step': 78}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(self.base, {
+            'meeting_frequency': 2, 'meeting_day': 2, 'meeting_period': 'evening',
+        }, format='json').status_code, 200)
+        result = self.client.patch(self.base, {'meeting_time': 'Every other Wednesday'}, format='json')
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data['meeting_time'], 'Every other Wednesday')
+        self.assertIsNone(result.data['meeting_frequency'])
+        self.assertIsNone(result.data['meeting_day'])
+        self.assertEqual(result.data['meeting_period'], '')

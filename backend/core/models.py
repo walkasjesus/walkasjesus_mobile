@@ -20,7 +20,16 @@ class StudyGroup(models.Model):
     city = models.CharField(max_length=150, blank=True)
     language = models.CharField(max_length=20)
     description = models.TextField(blank=True)
+    audience = models.CharField(max_length=150, blank=True)
+    participant_count = models.CharField(max_length=150, blank=True)
+    goal = models.TextField(blank=True)
+    favorite_step = models.PositiveSmallIntegerField(null=True, blank=True)
     meeting_time = models.CharField(max_length=150, blank=True)
+    meeting_frequency = models.PositiveSmallIntegerField(null=True, blank=True)
+    meeting_day = models.PositiveSmallIntegerField(null=True, blank=True)
+    meeting_period = models.CharField(max_length=10, blank=True, choices=[
+        ('morning', 'Morning'), ('afternoon', 'Afternoon'), ('evening', 'Evening'),
+    ])
     discoverable = models.BooleanField(default=False)
     open_for_members = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

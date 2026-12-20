@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { invitationToken, parseGroupDetail, parseGroups, parseTreatments } from './groups.ts';
+import { groupFilterQuery, invitationToken, parseGroupDetail, parseGroups, parseTreatments } from './groups.ts';
 
 const group = {
   id: 1, name: 'Group', city: '', language: 'nl', description: '', meeting_time: '',
+  audience: '', participant_count: '', goal: '', favorite_step: null,
+  meeting_frequency: null, meeting_day: null, meeting_period: '',
   discoverable: true, open_for_members: true, created_at: '2026-01-01T00:00:00Z',
 };
 const step = {
@@ -20,6 +22,12 @@ test('accepts only a valid invitation code or app link', () => {
   assert.equal(invitationToken(`https://example.org/?token=${code}`), null);
   assert.equal(invitationToken(`walkasjesus://invite?token=${code}&extra=1`), null);
   assert.equal(invitationToken('invalid'), null);
+});
+
+test('builds filters including Monday and omits unset values', () => {
+  assert.equal(groupFilterQuery({ meeting_frequency: 2, meeting_day: 0, meeting_period: 'evening' }),
+    '?meeting_frequency=2&meeting_day=0&meeting_period=evening');
+  assert.equal(groupFilterQuery({ meeting_frequency: null, meeting_day: null, meeting_period: '' }), '');
 });
 
 test('validates group membership information', () => {

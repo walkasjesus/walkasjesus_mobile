@@ -7,7 +7,14 @@ export type Group = {
   city: string;
   language: string;
   description: string;
+  audience: string;
+  participant_count: string;
+  goal: string;
+  favorite_step: number | null;
   meeting_time: string;
+  meeting_frequency: number | null;
+  meeting_day: number | null;
+  meeting_period: '' | 'morning' | 'afternoon' | 'evening';
   discoverable: boolean;
   open_for_members: boolean;
   created_at: string;
@@ -35,13 +42,37 @@ function group(value: unknown): Group {
   if (!object(value) || !integer(value.id) || typeof value.name !== 'string' ||
       typeof value.city !== 'string' || typeof value.language !== 'string' ||
       typeof value.description !== 'string' || typeof value.meeting_time !== 'string' ||
+      typeof value.audience !== 'string' || typeof value.participant_count !== 'string' ||
+      typeof value.goal !== 'string' ||
+      !(value.favorite_step === null || (integer(value.favorite_step) && value.favorite_step <= 77)) ||
+      !(value.meeting_frequency === null || (integer(value.meeting_frequency) && value.meeting_frequency <= 6)) ||
+      !(value.meeting_day === null || (typeof value.meeting_day === 'number' && Number.isInteger(value.meeting_day) && value.meeting_day >= 0 && value.meeting_day <= 6)) ||
+      !(value.meeting_period === '' || value.meeting_period === 'morning' || value.meeting_period === 'afternoon' || value.meeting_period === 'evening') ||
       typeof value.discoverable !== 'boolean' || typeof value.open_for_members !== 'boolean' ||
       typeof value.created_at !== 'string') throw new Error('Invalid group');
   return {
     id: value.id, name: value.name, city: value.city, language: value.language,
     description: value.description, meeting_time: value.meeting_time,
+    audience: value.audience, participant_count: value.participant_count, goal: value.goal,
+    favorite_step: value.favorite_step, meeting_frequency: value.meeting_frequency,
+    meeting_day: value.meeting_day, meeting_period: value.meeting_period,
     discoverable: value.discoverable, open_for_members: value.open_for_members, created_at: value.created_at,
   };
+}
+
+export type GroupFilters = {
+  meeting_frequency: number | null;
+  meeting_day: number | null;
+  meeting_period: Group['meeting_period'];
+};
+
+export function groupFilterQuery(filters: GroupFilters): string {
+  const params = new URLSearchParams();
+  if (filters.meeting_frequency !== null) params.set('meeting_frequency', String(filters.meeting_frequency));
+  if (filters.meeting_day !== null) params.set('meeting_day', String(filters.meeting_day));
+  if (filters.meeting_period) params.set('meeting_period', filters.meeting_period);
+  const query = params.toString();
+  return query ? `?${query}` : '';
 }
 
 function list<T>(value: unknown, parse: (item: unknown) => T): T[] {

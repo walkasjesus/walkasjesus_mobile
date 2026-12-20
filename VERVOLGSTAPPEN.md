@@ -16,6 +16,12 @@ release. Stap 02 is **nog niet klaar**.
   stapinhoud bekijken. In een geïsoleerde browserproef doorliepen twee fictieve
   accounts de uitnodiging, goedkeuring en afronding; de laatste leider kon
   niet vertrekken. Nederlandse en Engelse weergave zijn bekeken.
+- Groepen kunnen kenmerken, doelgroep, aantal deelnemers, doel en een
+  favoriete stap met illustratie instellen. Vindbare groepen zijn te filteren
+  op frequentie, dag en dagdeel; een vrij ontmoetingsmoment is een alternatief
+  en verschijnt niet in die filters. Deze gegevens zijn bij vindbare groepen
+  zichtbaar voor ingelogde gebruikers. Leidersnamen tonen is uitgesteld;
+  e-mailadressen blijven afgeschermd voor buitenstaanders.
 - De website levert een versieerbare export van 77 stappen. De appserver
   importeert die handmatig na validatie; een ongeldige import vervangt de
   actieve catalogus niet. Bestaande groepsmomentopnamen blijven ongewijzigd.
@@ -70,7 +76,8 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
 
 2. Controleer eerst of `db.sqlite3` uitsluitend ontwikkeldata bevat. De volgende
    migraties wijzigen die database. Bekijk het plan en voer ze alleen uit als
-   dit de bedoelde ontwikkelomgeving is:
+   dit de bedoelde ontwikkelomgeving is. De nieuwe groepsvelden vereisen de
+   aanvullende migratie; bestaande vrije ontmoetingsmomenten blijven behouden:
 
    ```sh
    .venv/bin/python manage.py migrate --plan
@@ -205,8 +212,8 @@ De Django-tests gebruiken een aparte tijdelijke testdatabase. Een Expo-export
 controleert alleen het bundelen; test de uiteindelijke ontwikkelbuilds ook op
 echte iOS- en Android-toestellen. Kies bij de export een eigen leeg
 uitvoerpad: Expo kan bestaande inhoud van die uitvoermap vervangen. Tijdens
-deze ontwikkelronde slaagden 13 mobiele tests, de TypeScript-controle en
-10 gerichte backendtests voor accounts en groepen. iOS- en
+deze ontwikkelronde slaagden 14 mobiele tests, de TypeScript-controle en
+12 gerichte backendtests voor accounts en groepen. iOS- en
 Android-JavaScriptbundels zijn gemaakt en de groepsroute is in de browser
 bekeken. Dit bewijst geen werking op fysieke toestellen.
 
