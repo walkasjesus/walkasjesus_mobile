@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Image, ImageBackground, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { groupReferences } from './catalog';
 import type { Language, Step } from './catalog';
 import BibleSelector from './BibleSelector';
 import type { BiblePreference } from './BibleSelector';
@@ -8,6 +9,15 @@ import { groupMedia } from './mediaGroups';
 import { sectionIcons } from './mediaIcons';
 import type { SectionIcon } from './mediaIcons';
 import MediaPreview from './MediaPreview';
+import PreparationPanel from './PreparationPanel';
+import MediaDiscussion from './MediaDiscussion';
+import { getProgress, setProgress as saveProgress } from './mediaInteractions';
+import type { InteractionContext, Progress } from './mediaInteractions';
+import FeedbackDialog from './FeedbackDialog';
+import FittedText from './FittedText';
+import { fitTextScale } from './fitText';
+import { interactionStyles } from './interactionStyles';
+import CompletionControls from './CompletionControls';
 import { Text } from './ReadableText';
 import { theme } from './theme';
 import { youtubeVideoId } from './youtubePreview';
@@ -17,39 +27,55 @@ const copy = {
     home: 'Back to the 77 steps',
     references: 'Bible references',
     questions: 'Questions for reflection',
+    preparation: 'Private preparation',
     jump: 'Go to: {section}',
     fallback: 'English text',
     unavailable: 'This passage is unavailable in this translation.',
     outdated: 'Bible texts are unavailable: the app catalog needs to be refreshed.',
     kjvLoading: 'Loading KJV passages…',
     kjvError: 'KJV passages could not be loaded or are unavailable in your location.',
-    showReferences: 'Show all {count} Bible references',
-    hideReferences: 'Show fewer Bible references',
+    referenceGroups: { direct: 'Direct Bible references', indirect: 'Indirect Bible references',
+      otlaw: 'Old Testament law', example: 'Examples', wisdom: 'Wisdom',
+      duplicate: 'Parallel references', study: 'Further study', other: 'Other references' },
     selectBible: 'Change Bible translation',
     settingsError: 'The settings could not be saved or loaded.',
     mediaPrivacy: 'YouTube previews contact YouTube and may share your IP address.',
-    website: 'Explore further on\nwalkasjesus.org',
+    website: 'Explore this stepfurther on\nwalkasjesus.org',
     linkError: 'The link could not be opened.',
     illustrationUnavailable: 'Illustration unavailable',
+    progressLoading: 'Loading your progress…',
+    progressError: 'Your progress could not be loaded or saved. Please try again.',
+    retry: 'Try again', viewed: 'Viewed', listened: 'Listened', read: 'Read', skipped: 'Skipped',
+    allViewed: 'All viewed', allListened: 'All listened', allSkipped: 'All skipped',
+    unavailableInteraction: 'Interactions are unavailable for this older media item.',
+    pending: '{count} remaining',
   },
   nl: {
     home: 'Terug naar de 77 stappen',
     references: 'Bijbelverwijzingen',
     questions: 'Vragen om over na te denken',
+    preparation: 'Privévoorbereiding',
     jump: 'Ga naar: {section}',
     fallback: 'Engelstalige tekst',
     unavailable: 'Deze tekst is niet beschikbaar in deze vertaling.',
     outdated: 'Bijbelteksten zijn niet beschikbaar: de appcatalogus moet worden vernieuwd.',
     kjvLoading: 'KJV-teksten laden…',
     kjvError: 'KJV-teksten konden niet worden geladen of zijn niet beschikbaar op jouw locatie.',
-    showReferences: 'Toon alle {count} Bijbelverwijzingen',
-    hideReferences: 'Toon minder Bijbelverwijzingen',
+    referenceGroups: { direct: 'Directe Bijbelverwijzingen', indirect: 'Indirecte Bijbelverwijzingen',
+      otlaw: 'Oudtestamentische wet', example: 'Voorbeelden', wisdom: 'Wijsheid',
+      duplicate: 'Parallelle verwijzingen', study: 'Verdere studie', other: 'Overige verwijzingen' },
     selectBible: 'Bijbelvertaling wijzigen',
     settingsError: 'De instellingen konden niet worden opgeslagen of geladen.',
     mediaPrivacy: 'YouTube-voorbeelden maken verbinding met YouTube en kunnen je IP-adres delen.',
-    website: 'Onderzoek dieper op\nwandelalsjezus.nl',
+    website: 'Onderzoek deze stap dieper op\nwandelalsjezus.nl',
     linkError: 'De link kon niet worden geopend.',
     illustrationUnavailable: 'Illustratie niet beschikbaar',
+    progressLoading: 'Je voortgang laden…',
+    progressError: 'Je voortgang kon niet worden geladen of opgeslagen. Probeer opnieuw.',
+    retry: 'Opnieuw proberen', viewed: 'Bekeken', listened: 'Geluisterd', read: 'Gelezen', skipped: 'Skipped',
+    allViewed: 'Alles bekeken', allListened: 'Alles geluisterd', allSkipped: 'Alles geskipped',
+    unavailableInteraction: 'Interacties zijn niet beschikbaar voor dit oudere media-item.',
+    pending: '{count} nog te doen',
   },
 };
 
@@ -68,28 +94,115 @@ type Props = {
   linkError: boolean;
   onHome: () => void;
   openLink: (url: string) => void;
+  preparation: InteractionContext | null;
+  contextNotice?: string;
+  contextActionLabel: string;
+  onContextAction: () => void;
 };
 
 export default function StepDetail({
   step, language, bible, bibleCredit, settingsReady, settingsError, kjvAvailable, onChooseBible,
-  kjvPassages, kjvError, fontsLoaded, linkError, onHome, openLink,
+  kjvPassages, kjvError, fontsLoaded, linkError, onHome, openLink, preparation,
+  contextNotice, contextActionLabel, onContextAction,
 }: Props) {
   const t = copy[language];
   const groups = groupMedia(step.media);
-  const [expandedReferences, setExpandedReferences] = useState(false);
+  const [expandedReferences, setExpandedReferences] = useState<Record<string, boolean>>({});
   const [showBibleSelector, setShowBibleSelector] = useState(false);
+  const [showPreparation, setShowPreparation] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [progressError, setProgressError] = useState(false);
+  const [progressFeedback, setProgressFeedback] = useState(false);
+  const [progressBusy, setProgressBusy] = useState(false);
+  const [progressAttempt, setProgressAttempt] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
   const [websiteTextHeight, setWebsiteTextHeight] = useState(48);
+  const [websiteWidth, setWebsiteWidth] = useState(0);
+  const [websiteNaturalSize, setWebsiteNaturalSize] = useState({ width: 0, height: 0 });
   const content = useRef<ComponentRef<typeof ScrollView>>(null);
   const menu = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef<Record<string, number>>({});
   const pendingJump = useRef<string | null>(null);
+  const summaryRevision = useRef(0);
 
-  const sections: { id: SectionIcon; label: string }[] = [
-    ...(step.references.length ? [{ id: 'references' as const, label: t.references }] : []),
-    ...(step.questions.length ? [{ id: 'questions' as const, label: t.questions }] : []),
-    ...groups.map(({ type }) => ({ id: type.id, label: type[language] })),
+  const token = preparation?.token;
+  const groupId = preparation?.groupId;
+  const treatmentId = preparation?.treatmentId;
+  useEffect(() => {
+    let active = true;
+    setProgress(null);
+    setProgressError(false);
+    if (!token || !groupId || !treatmentId) return () => { active = false; };
+    getProgress({ token, groupId, treatmentId }).then((value) => {
+      if (active) setProgress(value);
+    }).catch(() => {
+      if (active) {
+        console.warn('Treatment progress could not be loaded');
+        setProgressError(true);
+      }
+    });
+    return () => { active = false; };
+  }, [token, groupId, treatmentId, progressAttempt]);
+
+  useEffect(() => {
+    if (!token || !groupId || !treatmentId) return;
+    let active = true;
+    let running = false;
+    const timer = setInterval(() => {
+      if (running) return;
+      running = true;
+      const revision = summaryRevision.current;
+      getProgress({ token, groupId, treatmentId }).then((value) => {
+        if (active && revision === summaryRevision.current) {
+          setProgress((current) => current ? { ...current, summaries: value.summaries } : current);
+        }
+      }).catch(() => {
+        if (active) {
+          console.warn('Media notifications could not be refreshed');
+          setProgressError(true);
+        }
+      }).finally(() => { running = false; });
+    }, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, [token, groupId, treatmentId]);
+
+  async function changeProgress(keys: string[], status: 'viewed' | 'skipped' | 'pending') {
+    if (!preparation || progressBusy || !keys.length) return;
+    setProgressBusy(true);
+    setProgressError(false);
+    try {
+      summaryRevision.current += 1;
+      const revision = summaryRevision.current;
+      const next = await saveProgress(preparation, keys, status);
+      setProgress((current) => current && revision !== summaryRevision.current
+        ? { ...next, summaries: current.summaries } : next);
+    } catch {
+      console.warn('Treatment progress could not be saved');
+      setProgressError(true);
+      setProgressFeedback(true);
+    } finally {
+      setProgressBusy(false);
+    }
+  }
+
+  const mediaKey = (index: number) => progress?.media[index]?.id ?? null;
+  const isDone = (key: string) => !!progress?.completed.includes(key);
+  const sections: { id: SectionIcon; label: string; remaining: number }[] = [
+    ...(step.references.length ? [{ id: 'references' as const, label: t.references,
+      remaining: progress && !isDone('bible') ? 1 : 0 }] : []),
+    ...(step.questions.length || preparation ? [{ id: 'questions' as const, label: t.questions, remaining: 0 }] : []),
+    ...groups.map(({ type, items }) => ({ id: type.id, label: type[language],
+      remaining: items.filter((item) => {
+        const key = mediaKey(item.sourceIndex);
+        return key && !isDone(key);
+      }).length })),
   ];
+
+  function completion(keys: string[], label: string, all = false) {
+    return progress ? <CompletionControls progress={progress} keys={keys} busy={progressBusy}
+      viewedLabel={label} skippedLabel={all ? t.allSkipped : t.skipped}
+      onChange={(selectedKeys, status) => void changeProgress(selectedKeys, status)} /> : null;
+  }
 
   function jump(id: string) {
     const position = positions.current[id];
@@ -110,6 +223,8 @@ export default function StepDetail({
 
   return (
     <View style={styles.screen}>
+      <FeedbackDialog language={language} message={progressFeedback ? t.progressError : ''}
+        onClose={() => setProgressFeedback(false)} />
       <View style={styles.toolbar}>
         <Pressable onPress={onHome} accessibilityRole="button" accessibilityLabel={t.home} style={styles.home}>
           <Image source={require('./assets/waj-logo.png')} style={styles.logo} resizeMode="contain" />
@@ -122,8 +237,10 @@ export default function StepDetail({
         >
           {sections.map((section) => (
             <Pressable key={section.id} onPress={() => jump(section.id)} accessibilityRole="button"
-              accessibilityLabel={t.jump.replace('{section}', section.label)} style={styles.menuButton}>
+              accessibilityLabel={`${t.jump.replace('{section}', section.label)}${section.remaining
+                ? `, ${t.pending.replace('{count}', String(section.remaining))}` : ''}`} style={styles.menuButton}>
               <Image source={sectionIcons[section.id]} style={styles.menuIcon} accessible={false} resizeMode="contain" />
+              {section.remaining ? <Text style={styles.menuBadge} accessible={false}>{section.remaining}</Text> : null}
             </Pressable>
           ))}
         </ScrollView>
@@ -144,6 +261,34 @@ export default function StepDetail({
           ) : null}
         </ImageBackground>
 
+        {contextNotice ? <View style={styles.section}>
+          <Text accessibilityRole="alert" style={styles.bodyText}>{contextNotice}</Text>
+          <Pressable accessibilityRole="button" onPress={onContextAction} style={interactionStyles.bar}>
+            <Text style={interactionStyles.barLabel}>{contextActionLabel}</Text>
+          </Pressable>
+        </View> : null}
+
+        {preparation && (!progress || progressError) ? (
+          <View style={styles.section}>
+            <Text accessibilityRole={progressError ? 'alert' : undefined} style={progressError ? styles.error : styles.bodyText}>
+                {progressError ? t.progressError : t.progressLoading}
+            </Text>
+            {progressError ? <Pressable accessibilityRole="button" onPress={() => setProgressAttempt((value) => value + 1)}
+              style={styles.link}><Text style={styles.linkText}>{t.retry}</Text></Pressable> : null}
+          </View>
+        ) : null}
+        {preparation && progress?.can_write ? (
+          <View style={styles.section}>
+            <Pressable onPress={() => setShowPreparation((value) => !value)} accessibilityRole="button"
+              accessibilityState={{ expanded: showPreparation }} aria-expanded={showPreparation} style={interactionStyles.bar}>
+              <Text style={interactionStyles.barLabel}>{t.preparation}</Text>
+              <Text accessible={false} style={interactionStyles.barIcon}>{showPreparation ? '−' : '+'}</Text>
+            </Pressable>
+            {showPreparation ? <PreparationPanel language={language} {...preparation}
+              hasReferences={step.references.length > 0} progress={progress} progressBusy={progressBusy}
+              onChangeProgress={(keys, status) => void changeProgress(keys, status)} /> : null}
+          </View>
+        ) : null}
         {step.references.length ? (
           <View style={styles.section} onLayout={(event) => recordPosition('references', event.nativeEvent.layout.y)}>
             <View style={styles.referencesHeading}>
@@ -155,6 +300,7 @@ export default function StepDetail({
               </Pressable>
             </View>
             <Text style={styles.bibleCredit}>{bibleCredit}</Text>
+            {progress ? completion(['bible'], t.read) : null}
             {showBibleSelector ? (
               <View>
                 <BibleSelector bible={bible} language={language} settingsReady={settingsReady}
@@ -162,27 +308,39 @@ export default function StepDetail({
                 {settingsError ? <Text accessibilityRole="alert" style={styles.error}>{t.settingsError}</Text> : null}
               </View>
             ) : null}
-            {step.references.slice(0, expandedReferences ? undefined : 5).map((reference, index) => (
-              <View key={`${reference.kind}-${index}`} style={styles.passage}>
-                <Text style={styles.sectionTitle}>{reference.text}{reference.fallback ? ` (${t.fallback})` : ''}</Text>
-                <Text style={styles.bodyText}>
-                  {bible === 'kjv' ? (
-                    kjvError ? t.kjvError : !kjvPassages ? t.kjvLoading :
-                      kjvPassages[index] || t.unavailable
-                  ) : reference.passages ? reference.passages[bible] || t.unavailable : t.outdated}
-                </Text>
-              </View>
-            ))}
-            {step.references.length > 5 ? (
-              <Pressable onPress={() => setExpandedReferences((value) => !value)} accessibilityRole="button"
-                accessibilityState={{ expanded: expandedReferences }} style={styles.link}>
-                <Text style={styles.linkText}>{expandedReferences ? t.hideReferences :
-                  t.showReferences.replace('{count}', String(step.references.length))}</Text>
-              </Pressable>
-            ) : null}
+            {groupReferences(step.references).map(({ kind, items }) => {
+              const primary = kind === 'primary';
+              const expanded = primary || (expandedReferences[kind] ?? kind === 'direct');
+              const label = Object.prototype.hasOwnProperty.call(t.referenceGroups, kind)
+                ? t.referenceGroups[kind as keyof typeof t.referenceGroups] : t.referenceGroups.other;
+              return (
+                <View key={kind}>
+                  {!primary ? (
+                    <Pressable onPress={() => setExpandedReferences((value) => ({ ...value, [kind]: !expanded }))}
+                      accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded} style={interactionStyles.bar}>
+                      <Text style={interactionStyles.barLabel}>{label}</Text>
+                      <Text accessible={false} style={interactionStyles.barIcon}>{expanded ? '−' : '+'}</Text>
+                    </Pressable>
+                  ) : null}
+                  {expanded ? items.map(({ reference, index }) => (
+                    <View key={index} style={styles.passage}>
+                      <Text style={primary ? styles.sectionTitle : styles.referenceTitle}>
+                        {reference.text}{reference.fallback ? ` (${t.fallback})` : ''}
+                      </Text>
+                      <Text style={[styles.bodyText, primary && styles.primaryText]}>
+                        {bible === 'kjv' ? (
+                          kjvError ? t.kjvError : !kjvPassages ? t.kjvLoading :
+                            kjvPassages[index] || t.unavailable
+                        ) : reference.passages ? reference.passages[bible] || t.unavailable : t.outdated}
+                      </Text>
+                    </View>
+                  )) : null}
+                </View>
+              );
+            })}
           </View>
         ) : null}
-        {step.questions.length ? (
+        {step.questions.length || (preparation && progress) ? (
           <View style={styles.section} onLayout={(event) => recordPosition('questions', event.nativeEvent.layout.y)}>
             <Text style={styles.sectionTitle} accessibilityRole="header">{t.questions}</Text>
             {step.questions.map((question, index) => (
@@ -190,26 +348,61 @@ export default function StepDetail({
                 • {question.text}{question.fallback ? ` (${t.fallback})` : ''}
               </Text>
             ))}
+            {preparation && progress ? <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:questions`}
+              context={preparation} index={null} language={language} canWrite={progress.can_write} /> : null}
           </View>
         ) : null}
-        {groups.map(({ type, items }) => (
+        {groups.map(({ type, items }) => {
+          const keys = items.flatMap((item) => {
+            const key = mediaKey(item.sourceIndex);
+            return key ? [key] : [];
+          });
+          const listened = type.id === 'song' || type.id === 'podcast';
+          return (
           <View key={type.id} style={styles.section}
             onLayout={(event) => recordPosition(type.id, event.nativeEvent.layout.y)}>
             <View style={styles.mediaHeading}>
               <Image source={sectionIcons[type.id]} style={styles.sectionIcon} accessible={false} resizeMode="contain" />
               <Text style={styles.sectionTitle} accessibilityRole="header">{type[language]}</Text>
             </View>
+            {progress?.can_write && keys.length ? (
+              completion(keys, listened ? t.allListened : t.allViewed, true)
+            ) : null}
             {items.map((item, index) => (
-              <MediaPreview key={`${item.url}-${index}`} {...item} language={language} openLink={openLink} />
+              <View key={`${item.url}-${index}`} style={styles.mediaItem}>
+                <MediaPreview {...item} language={language} openLink={openLink} />
+                {progress && preparation ? mediaKey(item.sourceIndex) ? (
+                  <>
+                    <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:${item.sourceIndex}`}
+                      context={preparation} index={item.sourceIndex}
+                      language={language} canWrite={progress.can_write} summary={progress.summaries[mediaKey(item.sourceIndex)!]}
+                      onSummary={(update) => {
+                        const key = mediaKey(item.sourceIndex);
+                        if (!key) return;
+                        summaryRevision.current += 1;
+                        setProgress((current) => current && current.summaries[key] ? {
+                          ...current, summaries: { ...current.summaries, [key]: { ...current.summaries[key], ...update } },
+                        } : current);
+                      }} />
+                    {completion([mediaKey(item.sourceIndex)!], listened ? t.listened : t.viewed)}
+                  </>
+                ) : <Text style={styles.unavailable}>{t.unavailableInteraction}</Text> : null}
+              </View>
             ))}
           </View>
-        ))}
+          );
+        })}
         <Pressable onPress={() => openLink(step.url)} accessibilityRole="link"
-          accessibilityLabel={`${t.website.replace('\n', ' ')} ↗`} style={styles.websiteLink}>
+          accessibilityLabel={t.website.replace('\n', ' ')} style={styles.websiteLink}
+          onLayout={(event) => setWebsiteWidth(event.nativeEvent.layout.width)}>
           <Image source={require('./assets/waj-logo.png')}
             style={{ width: websiteTextHeight, height: websiteTextHeight }} resizeMode="contain" accessible={false} />
-          <Text style={[styles.websiteText, fontsLoaded && styles.websiteFont]}
-            onLayout={(event) => setWebsiteTextHeight(event.nativeEvent.layout.height)}>{t.website} ↗</Text>
+          <FittedText text={t.website} lines={2} style={[styles.websiteText, fontsLoaded && styles.websiteFont]}
+            widthLimit={websiteNaturalSize.width > 0 && websiteWidth > 2
+              ? websiteNaturalSize.width * fitTextScale(websiteWidth - 2, websiteNaturalSize.width + websiteNaturalSize.height)
+              : undefined}
+            onNaturalSizeChange={(width, height) => setWebsiteNaturalSize({ width, height })}
+            onHeightChange={setWebsiteTextHeight} />
         </Pressable>
         {linkError ? <Text accessibilityRole="alert" style={styles.error}>{t.linkError}</Text> : null}
         {step.media.some((item) => youtubeVideoId(item.url)) ? <Text style={styles.privacy}>{t.mediaPrivacy}</Text> : null}
@@ -226,6 +419,8 @@ const styles = StyleSheet.create({
   menu: { flexDirection: 'row-reverse', alignItems: 'center', flexGrow: 1 },
   menuButton: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
   menuIcon: { width: 32, height: 32 },
+  menuBadge: { position: 'absolute', top: 0, right: 0, minWidth: 18, borderRadius: 9, overflow: 'hidden',
+    backgroundColor: theme.error, color: theme.surface, textAlign: 'center', fontSize: 11, fontWeight: '700', paddingHorizontal: 3 },
   page: { flex: 1, backgroundColor: theme.background },
   content: { padding: 18, paddingBottom: 36, width: '100%', maxWidth: 850, alignSelf: 'center', gap: 18 },
   illustration: { width: '100%', maxWidth: 450, aspectRatio: 620 / 877, alignSelf: 'center', justifyContent: 'center',
@@ -240,12 +435,16 @@ const styles = StyleSheet.create({
   referencesHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   bibleButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   mediaHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  mediaItem: { gap: 6 },
+  unavailable: { color: theme.muted, fontSize: 13, lineHeight: 19 },
   sectionIcon: { width: 32, height: 32 },
   bibleCredit: { color: theme.muted, fontSize: 13, lineHeight: 19 },
   passage: { gap: 5, paddingVertical: 6 },
+  referenceTitle: { color: theme.heading, fontSize: 16 },
   bodyText: { color: theme.ink, fontSize: 15, lineHeight: 23 },
+  primaryText: { fontWeight: '700' },
   link: { minHeight: 44, justifyContent: 'center' },
-  linkText: { color: theme.goldDark, fontSize: 15, fontWeight: '600', textDecorationLine: 'underline' },
+  linkText: { color: theme.goldDark, fontSize: 15, letterSpacing: 1, textDecorationLine: 'underline' },
   websiteLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2 },
   websiteText: { color: theme.goldDark, fontSize: 18, textAlign: 'left', flexShrink: 1 },
   websiteFont: { fontFamily: 'Kalam', fontSize: 24, fontWeight: '400' },

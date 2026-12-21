@@ -20,10 +20,11 @@ from django.urls import path
 from core.views import CatalogView
 from core.youtube import YouTubePreviewView
 from core.kjv import KJVAvailabilityView, KJVStepView
-from core.accounts import ConfirmEmailView, LoginView, LogoutView, RegisterView, ResetPasswordView, SendAccountLinkView
+from core.media_interactions import MediaDiscussionView, MediaReadView, TreatmentProgressView
+from core.accounts import AccountProfileView, ConfirmEmailView, LoginView, LogoutView, RegisterView, ResetPasswordView, SendAccountLinkView
 from core.groups import (
-    CompleteTreatmentView, GroupDetailView, GroupListView, InvitationListView,
-    InvitationView, JoinRequestView, MembershipView, ResolveJoinRequestView, RevokeInvitationView, TreatmentListView,
+    ArchivedGroupListView, ArchivedTreatmentListView, CompleteTreatmentView, GroupDetailView, GroupListView, GroupNavigationView, InvitationListView,
+    InvitationView, JoinRequestView, MembershipView, PersonalPreparationView, ResolveJoinRequestView, RevokeInvitationView, TreatmentListView,
 )
 
 urlpatterns = [
@@ -36,10 +37,14 @@ urlpatterns = [
     path('api/v1/accounts/confirm/', ConfirmEmailView.as_view(), name='confirm-email'),
     path('api/v1/accounts/login/', LoginView.as_view(), name='login'),
     path('api/v1/accounts/logout/', LogoutView.as_view(), name='logout'),
+    path('api/v1/accounts/profile/', AccountProfileView.as_view(), name='account-profile'),
     path('api/v1/accounts/resend-confirmation/', SendAccountLinkView.as_view(action='verify'), name='resend-confirmation'),
     path('api/v1/accounts/forgot-password/', SendAccountLinkView.as_view(action='reset'), name='forgot-password'),
     path('api/v1/accounts/reset-password/', ResetPasswordView.as_view(), name='reset-password'),
     path('api/v1/groups/', GroupListView.as_view(), name='groups'),
+    path('api/v1/groups/archive/', ArchivedGroupListView.as_view(), name='archived-groups'),
+    path('api/v1/groups/archive/<int:group_id>/treatments/', ArchivedTreatmentListView.as_view(), name='archived-treatments'),
+    path('api/v1/groups/navigation/', GroupNavigationView.as_view(), name='group-navigation'),
     path('api/v1/groups/<int:group_id>/', GroupDetailView.as_view(), name='group'),
     path('api/v1/groups/<int:group_id>/requests/', JoinRequestView.as_view(), name='join-requests'),
     path('api/v1/groups/<int:group_id>/requests/<int:request_id>/', ResolveJoinRequestView.as_view(), name='resolve-request'),
@@ -49,4 +54,9 @@ urlpatterns = [
     path('api/v1/groups/<int:group_id>/members/<int:user_id>/', MembershipView.as_view(), name='membership'),
     path('api/v1/groups/<int:group_id>/treatments/', TreatmentListView.as_view(), name='treatments'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/complete/', CompleteTreatmentView.as_view(), name='complete-treatment'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/preparation/', PersonalPreparationView.as_view(), name='personal-preparation'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/progress/', TreatmentProgressView.as_view(), name='treatment-progress'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/media/<int:index>/discussion/', MediaDiscussionView.as_view(), name='media-discussion'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/media/<int:index>/read/', MediaReadView.as_view(), name='media-read'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/', MediaDiscussionView.as_view(), name='step-questions'),
 ]

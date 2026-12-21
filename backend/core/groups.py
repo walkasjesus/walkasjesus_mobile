@@ -1,13 +1,15 @@
 from django.db import transaction
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.models import ActiveCatalog, GroupTreatment, Invitation, JoinRequest, Membership, StepVersion, StudyGroup
+from core.media_interactions import no_store, treatment_visibility
+from core.models import ActiveCatalog, GroupNavigation, GroupTreatment, Invitation, JoinRequest, Membership, PersonalPreparation, StepVersion, StudyGroup
 
 
 class GroupSerializer(serializers.ModelSerializer):
@@ -94,15 +96,18 @@ def submit_join_request(group, user):
 
 
 class GroupListView(APIView):
-    permission_classes = [IsAuthenticated]
+    def get_permissions(self):
+        return [AllowAny()] if self.request.method == 'GET' else [IsAuthenticated()]
 
     def get(self, request):
         filters = GroupFilterSerializer(data=request.query_params)
         filters.is_valid(raise_exception=True)
         public = StudyGroup.objects.filter(discoverable=True, **filters.validated_data).order_by('name', 'id')
-        mine = StudyGroup.objects.filter(
-            memberships__user=request.user, memberships__ended_at__isnull=True,
-        ).distinct().order_by('name', 'id')
+        mine = StudyGroup.objects.none()
+        if request.user.is_authenticated:
+            mine = StudyGroup.objects.filter(
+                memberships__user=request.user, memberships__ended_at__isnull=True,
+            ).distinct().order_by('name', 'id')
         return Response({
             'discoverable': GroupSerializer(public, many=True).data,
             'mine': GroupSerializer(mine, many=True).data,
@@ -115,6 +120,70 @@ class GroupListView(APIView):
         group = serializer.save()
         Membership.objects.create(group=group, user=request.user, leader=True)
         return Response(GroupSerializer(group).data, status=status.HTTP_201_CREATED)
+
+
+class ArchivedGroupListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        periods = Membership.objects.filter(user=request.user)
+        active = periods.filter(ended_at__isnull=True).values('group_id')
+        groups = StudyGroup.objects.filter(
+            memberships__user=request.user, memberships__ended_at__isnull=False,
+        ).exclude(pk__in=active).distinct().order_by('name', 'id')
+        return no_store(Response(list(groups.values('id', 'name'))))
+
+
+class ArchivedTreatmentListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, group_id):
+        periods = list(Membership.objects.filter(group_id=group_id, user=request.user))
+        if not periods or any(period.ended_at is None for period in periods):
+            raise PermissionDenied('A former group membership is required.')
+        treatments = GroupTreatment.objects.filter(
+            treatment_visibility(periods), group_id=group_id,
+        ).select_related('version').order_by('id')
+        data = TreatmentSerializer(treatments, many=True).data
+        for treatment in data:
+            treatment['completed_at'] = None
+        return no_store(Response(data))
+
+
+class GroupNavigationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        last_group_id = GroupNavigation.objects.filter(
+            user=request.user, last_group__memberships__user=request.user,
+            last_group__memberships__ended_at__isnull=True,
+        ).values_list('last_group_id', flat=True).first()
+        pending_groups = list(JoinRequest.objects.filter(
+            resolved_at__isnull=True, group__memberships__user=request.user,
+            group__memberships__leader=True, group__memberships__ended_at__isnull=True,
+        ).values('group_id', 'group__name').annotate(count=Count('id', distinct=True)).order_by('group__name', 'group_id'))
+        response = Response({
+            'last_group_id': last_group_id,
+            'pending_count': sum(group['count'] for group in pending_groups),
+            'pending_groups': [
+                {'id': group['group_id'], 'name': group['group__name'], 'count': group['count']}
+                for group in pending_groups
+            ],
+        })
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    @transaction.atomic
+    def put(self, request):
+        group_id = request.data.get('group_id')
+        if not isinstance(group_id, int) or isinstance(group_id, bool) or group_id < 1:
+            return Response({'detail': 'group_id must be a positive integer.'}, status=400)
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user)
+        GroupNavigation.objects.update_or_create(user=request.user, defaults={'last_group': group})
+        response = Response(status=204)
+        response['Cache-Control'] = 'private, no-store'
+        return response
 
 
 class GroupDetailView(APIView):
@@ -274,7 +343,11 @@ class TreatmentListView(APIView):
         group = get_object_or_404(StudyGroup, pk=group_id)
         active_membership(group, request.user)
         treatments = group.treatments.select_related('version').order_by('id')
-        return Response(TreatmentSerializer(treatments, many=True).data)
+        if 'step_id' in request.query_params:
+            serializer = StepSelectionSerializer(data=request.query_params)
+            serializer.is_valid(raise_exception=True)
+            treatments = treatments.filter(version__step_id=serializer.validated_data['step_id'])
+        return no_store(Response(TreatmentSerializer(treatments, many=True).data))
 
     @transaction.atomic
     def post(self, request, group_id):
@@ -308,3 +381,38 @@ class CompleteTreatmentView(APIView):
             treatment.completed_at = timezone.now()
             treatment.save(update_fields=['completed_at'])
         return Response(TreatmentSerializer(treatment).data)
+
+
+class PersonalPreparationSerializer(serializers.Serializer):
+    notes = serializers.CharField(allow_blank=True, max_length=20000, trim_whitespace=False)
+    prepared = serializers.BooleanField()
+
+
+class PersonalPreparationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_treatment(self, request, group_id, treatment_id):
+        group = get_object_or_404(StudyGroup, pk=group_id)
+        active_membership(group, request.user)
+        return get_object_or_404(GroupTreatment, pk=treatment_id, group=group)
+
+    def get(self, request, group_id, treatment_id):
+        treatment = self.get_treatment(request, group_id, treatment_id)
+        preparation = PersonalPreparation.objects.filter(treatment=treatment, user=request.user).first()
+        response = Response(PersonalPreparationSerializer(preparation).data if preparation else {'notes': '', 'prepared': False})
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    @transaction.atomic
+    def put(self, request, group_id, treatment_id):
+        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+        active_membership(group, request.user)
+        treatment = get_object_or_404(GroupTreatment, pk=treatment_id, group=group)
+        serializer = PersonalPreparationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        preparation, _ = PersonalPreparation.objects.update_or_create(
+            treatment=treatment, user=request.user, defaults=serializer.validated_data,
+        )
+        response = Response(PersonalPreparationSerializer(preparation).data)
+        response['Cache-Control'] = 'private, no-store'
+        return response

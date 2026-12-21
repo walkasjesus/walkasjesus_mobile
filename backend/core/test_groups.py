@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import ActiveCatalog, Membership
+from core.models import ActiveCatalog, Membership, PersonalPreparation
 from core.tests import catalog
 
 
@@ -40,6 +40,70 @@ class GroupWorkflowTests(TestCase):
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(self.base).status_code, 404)
         self.assertEqual(self.client.get(self.base + 'treatments/').status_code, 404)
+
+    def test_public_discovery_never_exposes_hidden_groups_or_members(self):
+        self.client.post('/api/v1/groups/', {
+            'name': 'Hidden', 'language': 'en', 'discoverable': False,
+        }, format='json')
+        self.client.force_authenticate(user=None)
+        response = self.client.get('/api/v1/groups/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([group['id'] for group in response.data['discoverable']], [self.group_id])
+        self.assertEqual(response.data['mine'], [])
+        self.assertNotIn('members', response.data['discoverable'][0])
+        self.assertNotIn('email', response.data['discoverable'][0])
+        self.assertIn(self.client.get(self.base).status_code, (401, 403))
+        self.assertIn(self.client.post('/api/v1/groups/', {}, format='json').status_code, (401, 403))
+        self.assertIn(self.client.post(self.base + 'requests/', {}, format='json').status_code, (401, 403))
+
+    def test_group_navigation_is_per_user_and_counts_only_active_led_groups(self):
+        self.client.force_authenticate(self.member)
+        request = self.client.post(self.base + 'requests/', format='json')
+        self.assertEqual(request.status_code, 201)
+        self.assertEqual(self.client.get('/api/v1/groups/navigation/').data,
+                         {'last_group_id': None, 'pending_count': 0, 'pending_groups': []})
+        self.assertEqual(self.client.put('/api/v1/groups/navigation/', {'group_id': self.group_id},
+                                         format='json').status_code, 404)
+        self.client.force_authenticate(self.leader)
+        response = self.client.get('/api/v1/groups/navigation/')
+        self.assertEqual(response.data, {
+            'last_group_id': None, 'pending_count': 1,
+            'pending_groups': [{'id': self.group_id, 'name': 'Example', 'count': 1}],
+        })
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertEqual(self.client.put('/api/v1/groups/navigation/', {'group_id': True},
+                                         format='json').status_code, 400)
+        self.assertEqual(self.client.put('/api/v1/groups/navigation/', {'group_id': self.group_id},
+                                         format='json').status_code, 204)
+        self.assertEqual(self.client.get('/api/v1/groups/navigation/').data['last_group_id'], self.group_id)
+        self.client.post(self.base + f'requests/{request.data["id"]}/', {'approved': True}, format='json')
+        self.assertEqual(self.client.get('/api/v1/groups/navigation/').data['pending_count'], 0)
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.put('/api/v1/groups/navigation/', {'group_id': self.group_id},
+                                         format='json').status_code, 204)
+        self.assertEqual(self.client.delete(self.base + f'members/{self.member.pk}/').status_code, 204)
+        self.assertEqual(self.client.get('/api/v1/groups/navigation/').data,
+                         {'last_group_id': None, 'pending_count': 0, 'pending_groups': []})
+        self.client.force_authenticate(user=None)
+        self.assertIn(self.client.get('/api/v1/groups/navigation/').status_code, (401, 403))
+
+    def test_leader_notification_counts_each_group_without_other_groups(self):
+        second = self.client.post('/api/v1/groups/', {
+            'name': 'Second', 'language': 'en', 'discoverable': True,
+        }, format='json').data['id']
+        self.client.force_authenticate(self.outsider)
+        third = self.client.post('/api/v1/groups/', {
+            'name': 'Other', 'language': 'en', 'discoverable': True,
+        }, format='json').data['id']
+        self.client.force_authenticate(self.member)
+        for group_id in (self.group_id, second, third):
+            self.assertEqual(self.client.post(f'/api/v1/groups/{group_id}/requests/', format='json').status_code, 201)
+        self.client.force_authenticate(self.leader)
+        data = self.client.get('/api/v1/groups/navigation/').data
+        self.assertEqual(data['pending_count'], 2)
+        self.assertEqual({group['id'] for group in data['pending_groups']}, {self.group_id, second})
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get('/api/v1/groups/navigation/').data['pending_count'], 1)
 
     def test_last_leader_and_membership_periods(self):
         self.join()
@@ -83,6 +147,11 @@ class GroupWorkflowTests(TestCase):
             self.base + f'treatments/{first.data["id"]}/complete/', format='json',
         ).status_code, 403)
         treatments = self.client.get(self.base + 'treatments/').data
+        filtered = self.client.get(self.base + 'treatments/?step_id=1')
+        self.assertEqual([item['id'] for item in filtered.data], [first.data['id'], repeated.data['id']])
+        self.assertEqual(filtered['Cache-Control'], 'private, no-store')
+        self.assertEqual(self.client.get(self.base + 'treatments/?step_id=0').status_code, 400)
+        self.assertEqual(self.client.get(self.base + 'treatments/?step_id=invalid').status_code, 400)
         self.assertEqual(treatments[0]['content']['translations']['en']['title'], 'Step 1')
         self.assertEqual(treatments[2]['content']['translations']['en']['title'], 'Changed')
         self.assertEqual(treatments[0]['content']['references'][0]['passages']['asv'], 'Original passage')
@@ -176,3 +245,26 @@ class GroupWorkflowTests(TestCase):
         self.assertIsNone(result.data['meeting_frequency'])
         self.assertIsNone(result.data['meeting_day'])
         self.assertEqual(result.data['meeting_period'], '')
+
+    def test_preparation_is_personal_and_requires_current_membership(self):
+        self.join()
+        ActiveCatalog.objects.create(pk=1, revision='first', document=catalog())
+        treatment = self.client.post(self.base + 'treatments/', {'step_id': 1}, format='json').data
+        url = self.base + f'treatments/{treatment["id"]}/preparation/'
+        self.client.force_authenticate(self.member)
+        response = self.client.put(url, {'notes': 'Private test note', 'prepared': True}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertEqual(self.client.get(url).data, {'notes': 'Private test note', 'prepared': True})
+        self.client.force_authenticate(self.leader)
+        self.assertEqual(self.client.get(url).data, {'notes': '', 'prepared': False})
+        self.assertEqual(self.client.put(url, {'notes': 'Leader note', 'prepared': False}, format='json').status_code, 200)
+        self.assertEqual(PersonalPreparation.objects.filter(treatment_id=treatment['id']).count(), 2)
+        self.assertEqual(self.client.put(url, {'notes': 'Invalid', 'prepared': 'maybe'}, format='json').status_code, 400)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.put(url, {'notes': 'No access', 'prepared': True}, format='json').status_code, 404)
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.delete(self.base + f'members/{self.member.pk}/').status_code, 204)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.put(url, {'notes': 'No access', 'prepared': True}, format='json').status_code, 404)

@@ -1,29 +1,38 @@
-import { useEffect, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import type { Language, Step } from './catalog';
 import GroupPanel from './GroupPanel';
-import { invitationToken } from './groups';
+import { groupRequest, invitationToken, parseGroupNavigation } from './groups';
+import type { GroupNavigation } from './groups';
+import FeedbackDialog from './FeedbackDialog';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
 
 type Props = {
   language: Language;
   steps: Step[];
-  onOpenSnapshot: (step: Record<Language, Step>) => void;
+  onOpenSnapshot: (step: Record<Language, Step>, context: { token: string; groupId: number; treatmentId: number }) => void;
+  onGroupDrawingChange: (url: string | null) => void;
+  section: 'steps' | 'groups' | 'account';
+  onNavigate: (section: 'steps' | 'groups' | 'account') => void;
+  onStatusChange: (signedIn: boolean, pending: number | null) => void;
+  onSessionChange: (token: string | null, ready: boolean) => void;
+  requestJump: number;
 };
 type Mode = 'login' | 'register' | 'forgot' | 'resend' | 'link';
 type Link = { action: 'verify' | 'reset'; uid: string; token: string };
 type Session = { token: string; userId: number | null };
-type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'connectionError';
+type Profile = { name: string; email: string };
+type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'connectionError' | 'nameRequired' | 'profileSaveError';
 
 const storageKey = 'walkasjesus-session';
 const messages = {
   en: {
-    account: 'Your account', email: 'Email', password: 'Password', newPassword: 'New password',
+    account: 'Your account', name: 'Name', email: 'Email', password: 'Password', newPassword: 'New password',
     login: 'Sign in', register: 'Create account', forgot: 'Forgot password', resend: 'Resend confirmation',
     loginDescription: 'Sign in to prepare and walk together.',
-    registerDescription: 'Create an account with an email address and a password of at least 8 characters.',
+    registerDescription: 'Create an account with your name, email address and a password of at least 8 characters.',
     forgotDescription: 'Enter your email address to receive a password reset link.',
     resendDescription: 'Enter your email address to receive another confirmation link.',
     linkDescription: 'Paste the link from your confirmation or password reset email.',
@@ -36,13 +45,22 @@ const messages = {
     error: 'Could not complete the request. Check the information and try again.',
     connectionError: 'Could not reach the app server. Make sure the development backend is running.',
     storageError: 'Secure session storage is unavailable. Please try again.',
+    navigationError: 'Group notifications could not be refreshed. Please try again.',
+    nameRequired: 'Enter your name.',
+    noName: 'No name added yet.',
+    editName: 'Edit name', addName: 'Add name', saveName: 'Save name', cancel: 'Cancel',
+    profileLoading: 'Loading account details…',
+    profileError: 'Could not load your account details. Please try again.',
+    profileSaveError: 'Could not save your name. Please try again.',
+    retry: 'Try again',
+    invitationLogin: 'Sign in to use your group invitation.',
     waiting: 'Working…',
   },
   nl: {
-    account: 'Je account', email: 'E-mailadres', password: 'Wachtwoord', newPassword: 'Nieuw wachtwoord',
+    account: 'Je account', name: 'Naam', email: 'E-mailadres', password: 'Wachtwoord', newPassword: 'Nieuw wachtwoord',
     login: 'Inloggen', register: 'Account aanmaken', forgot: 'Wachtwoord vergeten', resend: 'Bevestiging opnieuw sturen',
     loginDescription: 'Log in om je samen voor te bereiden en samen op weg te gaan.',
-    registerDescription: 'Maak een account met je e-mailadres en een wachtwoord van minimaal 8 tekens.',
+    registerDescription: 'Maak een account met je naam, e-mailadres en een wachtwoord van minimaal 8 tekens.',
     forgotDescription: 'Vul je e-mailadres in om een link voor wachtwoordherstel te ontvangen.',
     resendDescription: 'Vul je e-mailadres in om opnieuw een bevestigingslink te ontvangen.',
     linkDescription: 'Plak de link uit je bevestigingsmail of wachtwoordherstelmail.',
@@ -55,6 +73,15 @@ const messages = {
     error: 'De aanvraag is niet gelukt. Controleer de gegevens en probeer opnieuw.',
     connectionError: 'De appserver is niet bereikbaar. Controleer of de ontwikkelbackend draait.',
     storageError: 'Beveiligde sessieopslag is niet beschikbaar. Probeer het opnieuw.',
+    navigationError: 'Groepsmeldingen konden niet worden bijgewerkt. Probeer opnieuw.',
+    nameRequired: 'Vul je naam in.',
+    noName: 'Nog geen naam ingevuld.',
+    editName: 'Naam wijzigen', addName: 'Naam toevoegen', saveName: 'Naam opslaan', cancel: 'Annuleren',
+    profileLoading: 'Accountgegevens laden…',
+    profileError: 'Je accountgegevens konden niet worden geladen. Probeer opnieuw.',
+    profileSaveError: 'Je naam kon niet worden opgeslagen. Probeer opnieuw.',
+    retry: 'Opnieuw proberen',
+    invitationLogin: 'Log in om je groepsuitnodiging te gebruiken.',
     waiting: 'Bezig…',
   },
 } as const;
@@ -83,19 +110,19 @@ function parseLink(value: string): Link | null {
   }
 }
 
-async function request(path: string, data: object, language: string, token?: string): Promise<unknown> {
+async function request(path: string, data: object | null, language: string, token?: string, method: 'GET' | 'POST' | 'PATCH' = 'POST'): Promise<unknown> {
   const base = process.env.EXPO_PUBLIC_API_URL;
   if (!base) throw new Error('API URL missing');
   let response: Response;
   try {
     response = await fetch(`${base.replace(/\/$/, '')}/api/v1/accounts/${path}/`, {
-      method: 'POST',
+      method,
       headers: {
         'Content-Type': 'application/json',
         'Accept-Language': language,
         ...(token ? { Authorization: `Token ${token}` } : {}),
       },
-      body: JSON.stringify(data),
+      ...(data === null ? {} : { body: JSON.stringify(data) }),
     });
   } catch (error) {
     if (error instanceof TypeError) throw new ConnectionError('App server unavailable');
@@ -103,6 +130,14 @@ async function request(path: string, data: object, language: string, token?: str
   }
   if (!response.ok) throw new AccountRequestError(response.status);
   return response.status === 204 ? null : response.json();
+}
+
+function parseProfile(value: unknown): Profile {
+  if (!value || typeof value !== 'object' || !('name' in value) || typeof value.name !== 'string' ||
+      !('email' in value) || typeof value.email !== 'string' || !value.email) {
+    throw new Error('Invalid account profile');
+  }
+  return { name: value.name, email: value.email };
 }
 
 function storedSession(value: string): Session {
@@ -115,16 +150,39 @@ function storedSession(value: string): Session {
   return { token: parsed.token, userId: parsed.userId };
 }
 
-export default function AccountPanel({ language, steps, onOpenSnapshot }: Props) {
+export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupDrawingChange, section, onNavigate, onStatusChange, onSessionChange, requestJump }: Props) {
   const t = messages[language];
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [linkText, setLinkText] = useState('');
   const [session, setSession] = useState<Session | null>(null);
+  const [sessionReady, setSessionReady] = useState(Platform.OS === 'web');
   const [incomingInvitation, setIncomingInvitation] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>('');
   const [busy, setBusy] = useState(Platform.OS !== 'web');
+  const [navigation, setNavigation] = useState<GroupNavigation | null>(null);
+  const [navigationError, setNavigationError] = useState(false);
+  const [navigationAttempt, setNavigationAttempt] = useState(0);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState(false);
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const [editingName, setEditingName] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const sessionToken = useRef<string | null>(null);
+  sessionToken.current = session?.token ?? null;
+  const previousSection = useRef(section);
+  const previousJump = useRef(requestJump);
+
+  useEffect(() => {
+    const openingGroups = section === 'groups' && previousSection.current !== 'groups';
+    const openingRequests = requestJump !== previousJump.current;
+    previousSection.current = section;
+    previousJump.current = requestJump;
+    if (session && (openingGroups || openingRequests)) setNavigationAttempt((value) => value + 1);
+  }, [section, requestJump, session]);
 
   useEffect(() => {
     let active = true;
@@ -134,15 +192,20 @@ export default function AccountPanel({ language, steps, onOpenSnapshot }: Props)
       }).catch(() => {
         if (active) setMessage('storageError');
       }).finally(() => {
-        if (active) setBusy(false);
+        if (active) {
+          setBusy(false);
+          setSessionReady(true);
+        }
       });
     }
     const handleUrl = (url: string | null | undefined) => {
       if (active && url && parseLink(url)) {
         setLinkText(url);
         setMode('link');
+        onNavigate('account');
       } else if (active && url?.startsWith('walkasjesus://invite?') && invitationToken(url)) {
         setIncomingInvitation(url);
+        onNavigate('groups');
       }
     };
     Linking.getInitialURL().then(handleUrl).catch(() => {
@@ -152,7 +215,69 @@ export default function AccountPanel({ language, steps, onOpenSnapshot }: Props)
     return () => { active = false; subscription.remove(); };
   }, []);
 
+  useEffect(() => {
+    onSessionChange(session?.token ?? null, sessionReady);
+  }, [session, sessionReady, onSessionChange]);
+
+  useEffect(() => {
+    let active = true;
+    setProfile(null);
+    setProfileError(false);
+    setEditingName(false);
+    if (!session || section !== 'account' || mode === 'link') {
+      setProfileLoading(false);
+      return () => { active = false; };
+    }
+    setProfileLoading(true);
+    request('profile', null, language, session.token, 'GET').then((value) => {
+      if (active) setProfile(parseProfile(value));
+    }).catch((error) => {
+      console.warn('Account details could not be loaded:', error);
+      if (active) setProfileError(true);
+    }).finally(() => {
+      if (active) setProfileLoading(false);
+    });
+    return () => { active = false; };
+  }, [session, section, mode, language, profileAttempt]);
+
+  useEffect(() => {
+    let active = true;
+    setNavigation(null);
+    setNavigationError(false);
+    onStatusChange(!!session, null);
+    if (!session) return () => { active = false; };
+    const token = session.token;
+    let latest = 0;
+    async function refresh() {
+      const requestId = ++latest;
+      try {
+        const next = parseGroupNavigation(await groupRequest(token, 'groups/navigation/'));
+        if (active && requestId === latest) {
+          setNavigation(next);
+          setNavigationError(false);
+          onStatusChange(true, next.pending_count);
+        }
+      } catch (error) {
+        console.warn('Group navigation could not be refreshed:', error);
+        if (active && requestId === latest) {
+          setNavigationError(true);
+          onStatusChange(true, null);
+        }
+      }
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), 60000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => { active = false; clearInterval(timer); subscription.remove(); };
+  }, [session, navigationAttempt, onStatusChange]);
+
   async function submit() {
+    if (mode === 'register' && !name.trim()) {
+      setMessage('nameRequired');
+      return;
+    }
     setBusy(true);
     setMessage('');
     try {
@@ -181,14 +306,37 @@ export default function AccountPanel({ language, steps, onOpenSnapshot }: Props)
         if (Platform.OS !== 'web') await SecureStore.setItemAsync(storageKey, JSON.stringify(nextSession));
         setSession(nextSession);
         setPassword('');
+        onNavigate('groups');
       } else {
         const path = mode === 'register' ? 'register' : mode === 'forgot' ? 'forgot-password' : 'resend-confirmation';
-        await request(path, { email, ...(mode === 'register' ? { password } : {}) }, language);
+        await request(path, { email, ...(mode === 'register' ? { password, name } : {}) }, language);
         setPassword('');
         setMessage('sent');
       }
     } catch (error) {
       setMessage(error instanceof ConnectionError ? 'connectionError' : 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveName() {
+    if (!session || !profileName.trim()) {
+      setMessage('nameRequired');
+      return;
+    }
+    const token = session.token;
+    setBusy(true);
+    setMessage('');
+    try {
+      const updated = parseProfile(await request('profile', { name: profileName }, language, token, 'PATCH'));
+      if (sessionToken.current === token) {
+        setProfile(updated);
+        setEditingName(false);
+      }
+    } catch (error) {
+      console.warn('Account name could not be saved:', error);
+      if (sessionToken.current === token) setMessage('profileSaveError');
     } finally {
       setBusy(false);
     }
@@ -232,24 +380,62 @@ export default function AccountPanel({ language, steps, onOpenSnapshot }: Props)
   );
 
   return (
-    <View style={styles.panel}>
+    <>
+    <View style={[styles.panel, section !== 'account' && styles.hidden]}>
       <Text accessibilityRole="header" style={styles.heading}>
         {session && mode !== 'link' ? t.account : t[mode]}
       </Text>
-      {message ? <Text accessibilityRole="alert" style={styles.message}>{t[message]}</Text> : null}
+      <FeedbackDialog language={language} message={message ? t[message] : ''} onClose={() => setMessage('')} />
       {__DEV__ && message === 'sent' ? <Text style={styles.description}>{t.devMail}</Text> : null}
       {busy ? <Text>{t.waiting}</Text> : null}
       {session && mode !== 'link' ? (
         <View style={styles.form}>
           <Text style={styles.description}>{t.signedIn}</Text>
+          {profileLoading ? <Text>{t.profileLoading}</Text> : null}
+          {profileError ? (
+            <View>
+              <Text accessibilityRole="alert" style={styles.message}>{t.profileError}</Text>
+              {button(t.retry, () => setProfileAttempt((value) => value + 1))}
+            </View>
+          ) : null}
+          {profile ? (
+            <>
+              {editingName ? (
+                <>
+                  <Text style={styles.label}>{t.name}</Text>
+                  <TextInput accessibilityLabel={t.name} value={profileName} onChangeText={setProfileName}
+                    autoCapitalize="words" maxLength={150} style={styles.input} />
+                  {button(t.saveName, saveName, true)}
+                  {button(t.cancel, () => setEditingName(false))}
+                </>
+              ) : (
+                <View>
+                  <Text style={styles.label}>{t.name}</Text>
+                  <Text style={styles.message}>{profile.name || t.noName}</Text>
+                  {button(profile.name ? t.editName : t.addName, () => {
+                    setProfileName(profile.name);
+                    setEditingName(true);
+                  })}
+                </View>
+              )}
+              <View>
+                <Text style={styles.label}>{t.email}</Text>
+                <Text style={styles.message}>{profile.email}</Text>
+              </View>
+            </>
+          ) : null}
           {button(t.logout, logout)}
-          <GroupPanel key={session.token} language={language} token={session.token} userId={session.userId}
-            steps={steps} incomingInvitation={incomingInvitation} onInvitationHandled={() => setIncomingInvitation(null)}
-            onOpenSnapshot={onOpenSnapshot} />
         </View>
       ) : (
         <View style={styles.form}>
           <Text style={styles.description}>{t[`${mode}Description`]}</Text>
+          {mode === 'register' ? (
+            <View>
+              <Text style={styles.label}>{t.name}</Text>
+              <TextInput accessibilityLabel={t.name} value={name} onChangeText={setName}
+                autoCapitalize="words" maxLength={150} style={styles.input} />
+            </View>
+          ) : null}
           {mode === 'link' ? input(t.linkLabel, linkText, setLinkText) : input(t.email, email, setEmail)}
           {(mode === 'login' || mode === 'register' || (mode === 'link' && parseLink(linkText)?.action === 'reset'))
             ? input(mode === 'link' ? t.newPassword : t.password, password, setPassword, true) : null}
@@ -260,11 +446,33 @@ export default function AccountPanel({ language, steps, onOpenSnapshot }: Props)
         </View>
       )}
     </View>
+    <View style={section !== 'groups' && styles.hidden}>
+      {incomingInvitation && !session ? (
+        <View style={styles.panel}>
+          <Text style={styles.description}>{t.invitationLogin}</Text>
+          {button(t.login, () => onNavigate('account'), true)}
+        </View>
+      ) : null}
+      {navigationError && session ? (
+        <View style={styles.panel}>
+          <Text accessibilityRole="alert" style={styles.message}>{t.navigationError}</Text>
+          {button(language === 'nl' ? 'Opnieuw proberen' : 'Try again', () => setNavigationAttempt((value) => value + 1))}
+        </View>
+      ) : null}
+      <GroupPanel key={session?.token ?? 'public'} language={language} token={session?.token ?? null}
+        userId={session?.userId ?? null} steps={steps} incomingInvitation={session ? incomingInvitation : null}
+        onInvitationHandled={() => setIncomingInvitation(null)} onOpenSnapshot={onOpenSnapshot}
+        onGroupDrawingChange={onGroupDrawingChange}
+        active={section === 'groups'} navigation={session ? navigation : null} onRequireLogin={() => onNavigate('account')}
+        onNavigationChanged={() => setNavigationAttempt((value) => value + 1)} requestJump={requestJump} />
+    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   panel: { backgroundColor: theme.surface, borderRadius: 12, borderWidth: 1, borderColor: theme.line, padding: 18, gap: 10 },
+  hidden: { display: 'none' },
   heading: { fontSize: 20, fontWeight: '700', color: theme.heading },
   description: { color: theme.muted, lineHeight: 21 },
   message: { color: theme.ink, lineHeight: 21 },
@@ -274,6 +482,6 @@ const styles = StyleSheet.create({
   button: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 7 },
   primaryButton: { backgroundColor: theme.gold, alignItems: 'center' },
   pressed: { opacity: 0.75 },
-  buttonText: { color: theme.goldDark, fontWeight: '600' },
-  primaryButtonText: { color: theme.charcoal, fontWeight: '700' },
+  buttonText: { color: theme.goldDark, letterSpacing: 1 },
+  primaryButtonText: { color: theme.charcoal, letterSpacing: 1 },
 });

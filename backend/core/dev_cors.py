@@ -15,7 +15,7 @@ class DevelopmentCorsMiddleware:
         allowed = api_request and origin in settings.DEV_WEB_ORIGINS
         if allowed and request.method == 'OPTIONS' and request.headers.get('Access-Control-Request-Method'):
             response = HttpResponse(status=204)
-            response['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, DELETE, OPTIONS'
+            response['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS'
             response['Access-Control-Allow-Headers'] = 'Authorization, Content-Type'
         else:
             response = self.get_response(request)

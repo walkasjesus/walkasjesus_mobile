@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCatalog, parseLocalizedCatalog, searchSteps } from './catalog.ts';
+import { groupReferences, parseCatalog, parseLocalizedCatalog, searchSteps } from './catalog.ts';
 
 function document() {
   return {
@@ -32,7 +32,9 @@ test('reads localized step content and filters resources by language', () => {
   assert.equal(dutch.references[0].text, 'Matteüs 1:1');
   assert.deepEqual(dutch.questions[0], { text: 'Question?', fallback: true });
   assert.equal(dutch.media.length, 2);
+  assert.deepEqual(dutch.media.map((item) => item.sourceIndex), [0, 1]);
   assert.deepEqual(parseCatalog(input, 'en')[0].media.map((item) => item.title), ['English']);
+  assert.deepEqual(parseCatalog(input, 'en')[0].media.map((item) => item.sourceIndex), [1]);
 });
 
 test('prepares both languages from the same catalog', () => {
@@ -87,4 +89,15 @@ test('reads available passages and rejects unapproved or malformed editions', ()
   delete ref.passages.kjv;
   ref.passages.asv = '';
   assert.throws(() => parseCatalog(input, 'en'));
+});
+
+test('groups Bible references in website order without losing original passage indices', () => {
+  const refs = parseCatalog(document(), 'en')[0].references;
+  const grouped = groupReferences([
+    { ...refs[0], kind: 'study' }, { ...refs[0], kind: 'direct' },
+    refs[0], { ...refs[0], kind: 'future' }, { ...refs[0], kind: 'direct' },
+  ]);
+  assert.deepEqual(grouped.map(({ kind }) => kind), ['primary', 'direct', 'study', 'future']);
+  assert.deepEqual(grouped.map(({ items }) => items.map(({ index }) => index)), [[2], [1, 4], [0], [3]]);
+  assert.deepEqual(groupReferences([]), []);
 });

@@ -1,0 +1,38 @@
+import { Pressable, StyleSheet, View } from 'react-native';
+import type { Progress } from './mediaInteractions';
+import { interactionStyles } from './interactionStyles';
+import { Text } from './ReadableText';
+
+type Props = {
+  progress: Progress;
+  keys: string[];
+  viewedLabel: string;
+  skippedLabel: string;
+  busy: boolean;
+  onChange: (keys: string[], status: 'viewed' | 'skipped' | 'pending') => void;
+};
+
+export default function CompletionControls({ progress, keys, viewedLabel, skippedLabel, busy, onChange }: Props) {
+  const disabled = busy || !progress.can_write || !keys.length;
+  return (
+    <View style={styles.row}>
+      {(['viewed', 'skipped'] as const).map((status) => {
+        const checked = keys.length > 0 && keys.every((key) => progress.statuses[key] === status);
+        const label = status === 'viewed' ? viewedLabel : skippedLabel;
+        return <Pressable key={status} accessibilityRole="checkbox" accessibilityLabel={label}
+          accessibilityState={{ checked, disabled }} aria-checked={checked} disabled={disabled}
+          onPress={() => onChange(keys, checked ? 'pending' : status)}
+          style={[interactionStyles.bar, styles.choice, checked && interactionStyles.done,
+            disabled && interactionStyles.disabled]}>
+          <Text accessible={false} style={[interactionStyles.barIcon, checked && interactionStyles.doneText]}>{checked ? '✓' : '○'}</Text>
+          <Text style={[interactionStyles.barLabel, checked && interactionStyles.doneText]}>{label}</Text>
+        </Pressable>;
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', gap: 6 },
+  choice: { flex: 1, width: undefined, paddingHorizontal: 8, gap: 4 },
+});

@@ -11,6 +11,9 @@ release. Stap 02 is **nog niet klaar**.
   wachtwoordherstel. De groeps-API ondersteunt onder meer aanvragen,
   uitnodigingen, leiders en het selecteren en afronden van stappen. De API is
   met fictieve gebruikers getest, inclusief uitnodiging en goedkeuring.
+  Een naam is verplicht bij nieuwe registraties. In het accountscherm zijn
+  naam en e-mailadres zichtbaar; bestaande gebruikers kunnen hun naam
+  toevoegen en alle gebruikers kunnen die wijzigen.
 - De app heeft groepsschermen voor aanmaken, uitnodigen, goedkeuren,
   ledenbeheer en stapselectie en -afronding. Groepsleden kunnen de vastgelegde
   stapinhoud bekijken. In een geïsoleerde browserproef doorliepen twee fictieve
@@ -20,15 +23,57 @@ release. Stap 02 is **nog niet klaar**.
   favoriete stap met illustratie instellen. Vindbare groepen zijn te filteren
   op frequentie, dag en dagdeel; een vrij ontmoetingsmoment is een alternatief
   en verschijnt niet in die filters. Deze gegevens zijn bij vindbare groepen
-  zichtbaar voor ingelogde gebruikers. Leidersnamen tonen is uitgesteld;
+  ook zonder account zichtbaar. Leidersnamen tonen is uitgesteld;
   e-mailadressen blijven afgeschermd voor buitenstaanders.
+- De navigatie bevat een vaste onderbalk, een afzonderlijk accountscherm en
+  een scheiding tussen groepsactiviteiten en leidersfuncties. De appserver
+  onthoudt per account de laatst geopende groep en toont leiders het aantal
+  openstaande aanvragen. Een geopende groep of stap toont waar beschikbaar
+  zijn illustratie in de onderbalk. Berichten en agenda zijn nog niet beschikbaar.
+- Actieve groepsleden kunnen per groepsbehandeling privénotities opslaan.
+  Een eerder opgeslagen voorbereidingsstatus blijft bewaard, maar is niet meer
+  zichtbaar of aanpasbaar. Alleen de eigenaar krijgt die gegevens via de
+  API; de voorbereiding kan ook vanaf de vastgelegde groepsstap worden geopend.
+  Vanuit privévoorbereiding kunnen alle media en Bijbelverwijzingen van de
+  momentopname tegelijk als bekeken of overgeslagen worden gemarkeerd.
+  Inzage na vertrek is nog niet gebouwd. Deze eerste deelstap van taak 03
+  is met twee fictieve accounts in een geïsoleerde omgeving getest.
+- Groepsleden kunnen per behandeling Bijbelverwijzingen als één taak en media
+  afzonderlijk of per rubriek als bekeken/geluisterd of overgeslagen markeren.
+  Beide keuzes nemen de persoonlijke openstaande melding weg; opnieuw kiezen
+  maakt de keuze ongedaan. Eerder afgevinkte items gelden als bekeken.
+  Aantallen zijn persoonlijk; emoji's,
+  reacties, vragen en antwoorden horen bij het media-item binnen de groep en
+  blijven bij herhaling van de stap beschikbaar. Publieke stappen hebben geen
+  interacties. Oud-leden kunnen toegestane reacties en voortgang alleen lezen
+  via **Voormalige groepen**, niet wijzigen. Nieuwe leden zien geen oudere
+  reacties en bij herintreding blijft de tussenperiode verborgen. Afvinken
+  gebeurt via een brede balk; reacties en vragen hebben ieder een eigen
+  uitklapbaar paneel. Emoji's staan bij het media-item; extra emoji's zijn via
+  de pijl beschikbaar. Een persoonlijke teller toont ongelezen berichten en
+  wordt ververst zolang de stap open is. Berichten worden per geopend paneel
+  als gelezen gemarkeerd. Gesprekken worden pas geladen wanneer een paneel
+  wordt geopend. De auteur kan eigen berichten bewerken; eerdere versies
+  blijven behouden om de afscherming tussen lidmaatschapsperioden te bewaken.
+  Groepsleden kunnen ook eigen vragen bij de algemene stapvragen toevoegen.
+- Bij het openen van een catalogusstap na Home wordt voor ingelogde leden de
+  behandeling van hun laatst geopende groep gebruikt. Is die stap daar niet
+  gekozen, dan verschijnt de openbare stap met uitleg en een knop naar groepen.
+  Een laadfout kan opnieuw worden geprobeerd. De app gebruikt de vastgelegde
+  groepsmomentopname voor persoonlijke voortgang en groepsreacties.
+- De website kent blijvende media-ID's. Een oude groepsmomentopname wordt niet
+  gewijzigd: oude items worden alleen bij een unieke overeenkomst gekoppeld;
+  anders blijven interacties voor dat item niet beschikbaar. De vereiste
+  migraties zijn op de lokale website- en appdatabase uitgevoerd en de
+  appcatalogus is lokaal ververst met media-ID's.
 - De website levert een versieerbare export van 77 stappen. De appserver
   importeert die handmatig na validatie; een ongeldige import vervangt de
   actieve catalogus niet. Bestaande groepsmomentopnamen blijven ongewijzigd.
 - De app toont een op titel doorzoekbare stappenlijst en een apart stapscherm.
   Daar staat de titel boven de tekening zonder nummer op de tekening, gevolgd
   door Bijbelverwijzingen, vragen en beschikbare mediarubrieken. Liederen staan
-  onderaan. De menubalk springt naar beschikbare rubrieken; het WAJ-logo gaat
+  onderaan. Primaire Bijbelteksten zijn vet, directe verwijzingen zijn standaard
+  open en de overige categorieën ingeklapt. De menubalk springt naar beschikbare rubrieken; het WAJ-logo gaat
   terug naar de lijst.
 - De app bewaart taal-, lettertype- en Bijbelkeuze, toont bronvermeldingen en
   laat een vertaling ook op het stapscherm kiezen. De vier edities in de
@@ -56,9 +101,13 @@ release. Stap 02 is **nog niet klaar**.
   vereist bovendien een actuele GeoIP-database en configuratie; op localhost
   en privé-IP's blijft de editie geblokkeerd. De KJV-route ondersteunt nog
   geen historische groepsmomentopnamen.
-- Chat, historieherstel, agenda, offline gebruik en de overige onderdelen van
+- Groepsvragen en hun publieke review, algemene chat, historieherstel, agenda,
+  meldingen, offline gebruik en de overige onderdelen van
   taken 03–06 zijn toekomstig werk. Zie [BUILD_PLAN.md](BUILD_PLAN.md) voor de
   productregels en [CONTENT_REVIEW.md](CONTENT_REVIEW.md) voor bronnen en rechten.
+- Mediaberichten zijn nog niet individueel te verwijderen.
+  Accountverwijdering verwijdert de bijdragen. Keuze voor oudere geschiedenis,
+  een volledig archief en de overige gespreksfuncties zijn nog niet gebouwd.
 
 ## Lokaal uitproberen
 
@@ -77,7 +126,12 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
 2. Controleer eerst of `db.sqlite3` uitsluitend ontwikkeldata bevat. De volgende
    migraties wijzigen die database. Bekijk het plan en voer ze alleen uit als
    dit de bedoelde ontwikkelomgeving is. De nieuwe groepsvelden vereisen de
-   aanvullende migratie; bestaande vrije ontmoetingsmomenten blijven behouden:
+   aanvullende migraties; bestaande vrije ontmoetingsmomenten blijven behouden.
+   migraties 0005 (privévoorbereiding), 0006 (laatst geopende groep) en 0007
+   (media-interacties) zijn op de lokale ontwikkeldata toegepast. Migraties
+   0008 en 0009 zijn daar eveneens toegepast en voegen status, leesregistratie
+   en bewerkgeschiedenis toe; controleer voor andere installaties welke
+   migraties ontbreken:
 
    ```sh
    .venv/bin/python manage.py migrate --plan
@@ -144,6 +198,36 @@ De browser blijft een beperkte preview: veilige toestelopslag werkt daar niet
 als op iOS of Android en browsersessies worden niet permanent opgeslagen.
 
 ## Echte stappen verversen
+
+**Eerst de media-ID's veilig uitrollen.** De lokale website- en appmigraties
+zijn uitgevoerd. De lokale websitedatabase bevat 1523 media met unieke ID's;
+de ververste appcatalogus bevat 476 media, allemaal met ID. De twee bestaande
+groepsmomentopnamen zijn ongewijzigd; hun 16 oudere media zijn uniek te
+koppelen. De beheerde media-CSV is niet gewijzigd: bij vergelijking met de
+database-export kwamen 99 bronrijen en 106 exportrijen niet overeen. Onderzoek
+de verschillen voordat deze bron wordt aangepast. De overige stappen hieronder wijzigen
+bestaande gegevens. Maak vooraf back-ups, kies één gezaghebbende websitedatabase
+en stem publicatie van de media-CSV in de afzonderlijke datasubmodule af. Voer
+ze pas uit met toestemming en controleer de uitkomst op een kopie:
+
+1. Bekijk het migratieplan van de website en pas zo nodig migratie
+   `0041_media_public_id` op de gezaghebbende database toe. Deze kent bestaande media willekeurige,
+   blijvende UUID's toe. Onafhankelijke migraties van andere databases kennen
+   andere UUID's toe; behandel ze daarom niet als dezelfde bron.
+2. Exporteer met `export_media` eerst naar een **nieuw tijdelijk CSV-bestand**,
+   vergelijk alle records en ID's met de bron en los eventuele dubbele records
+   bewust op. Neem pas na controle de nieuwe `media_id`-kolom over in de
+   beheerde media-CSV. Import en export weigeren conflicten of dubbele records
+   in plaats van ID's stilzwijgend te vervangen.
+3. Richt andere omgevingen in met de gezaghebbende database of importeer de
+   gecontroleerde CSV in een lege database. Een al onafhankelijk gemigreerde
+   database vereist vooraf afzonderlijke reconciliatie; verander geen bestaande
+   ID's als er al appvoortgang of reacties aan gekoppeld kunnen zijn. Zonder
+   die afstemming kan import terecht op een ID-conflict stoppen.
+4. Pas na controle zo nodig de appmigratie 0007 toe en importeer de websitecatalogus
+   opnieuw zoals hieronder. Oude snapshots blijven onveranderd; alleen
+   eenduidig overeenkomende oude media worden aan de nieuwe ID gekoppeld.
+   Een oudere catalogus zonder ID's levert voor die media geen interacties op.
 
 De website moet lokaal draaien op `http://localhost:8000`. De export leest
 alleen openbare stapgegevens en wijzigt de websitedatabase niet. Illustraties
@@ -212,8 +296,8 @@ De Django-tests gebruiken een aparte tijdelijke testdatabase. Een Expo-export
 controleert alleen het bundelen; test de uiteindelijke ontwikkelbuilds ook op
 echte iOS- en Android-toestellen. Kies bij de export een eigen leeg
 uitvoerpad: Expo kan bestaande inhoud van die uitvoermap vervangen. Tijdens
-deze ontwikkelronde slaagden 14 mobiele tests, de TypeScript-controle en
-12 gerichte backendtests voor accounts en groepen. iOS- en
+deze ontwikkelronde slaagden 18 mobiele tests, de TypeScript-controle,
+24 gerichte mobiele backendtests en 13 websitetests. iOS- en
 Android-JavaScriptbundels zijn gemaakt en de groepsroute is in de browser
 bekeken. Dit bewijst geen werking op fysieke toestellen.
 

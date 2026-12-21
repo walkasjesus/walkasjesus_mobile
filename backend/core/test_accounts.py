@@ -1,5 +1,6 @@
 from urllib.parse import parse_qs, urlsplit
 
+from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
@@ -17,7 +18,7 @@ class AccountWorkflowTests(TestCase):
 
     def register(self):
         return self.client.post('/api/v1/accounts/register/', {
-            'email': self.email.upper(), 'password': self.password,
+            'name': 'Example Person', 'email': self.email.upper(), 'password': self.password,
         }, format='json')
 
     def link_data(self):
@@ -72,6 +73,38 @@ class AccountWorkflowTests(TestCase):
         self.assertEqual(self.client.post('/api/v1/accounts/reset-password/', {
             'uid': 'bm90LWEtbnVtYmVy', 'token': 'bad', 'password': 'Another-correct-horse-42!',
         }, format='json').status_code, 400)
+
+    def test_registration_requires_nonempty_name(self):
+        for name in (None, '', '   ', 'x' * 151):
+            data = {'email': self.email, 'password': self.password}
+            if name is not None:
+                data['name'] = name
+            with self.subTest(name=name):
+                self.assertEqual(self.client.post('/api/v1/accounts/register/', data, format='json').status_code, 400)
+
+    def test_profile_is_private_and_name_can_be_updated(self):
+        url = '/api/v1/accounts/profile/'
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.patch(url, {'name': 'Nobody'}, format='json').status_code, 401)
+        self.assertEqual(self.register().status_code, 202)
+        self.confirm()
+        token = self.login().data['token']
+        self.email = 'other@example.com'
+        self.register()
+        self.confirm()
+        other_token = self.login().data['token']
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token)
+        response = self.client.get(url)
+        self.assertEqual(response.data, {'name': 'Example Person', 'email': 'person@example.com'})
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertEqual(self.client.patch(url, {'name': '  New Name  ', 'email': 'changed@example.com'}, format='json').data,
+                         {'name': 'New Name', 'email': 'person@example.com'})
+        self.assertEqual(self.client.patch(url, {'name': '  '}, format='json').status_code, 400)
+        get_user_model().objects.filter(email='person@example.com').update(first_name='')
+        self.assertEqual(self.client.get(url).data['name'], '')
+        self.assertEqual(self.client.patch(url, {'name': 'Existing User'}, format='json').data['name'], 'Existing User')
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + other_token)
+        self.assertEqual(self.client.get(url).data, {'name': 'Example Person', 'email': 'other@example.com'})
 
     def test_two_accounts_invitation_to_completed_step(self):
         ActiveCatalog.objects.create(pk=1, revision='test-1', document=catalog())

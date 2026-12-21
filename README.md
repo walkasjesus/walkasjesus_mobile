@@ -4,8 +4,8 @@ Smartphone App for discipelship groups to walk together in their grow to our God
 ## Development foundation (in progress)
 
 This is not a production-ready app. The backend has development account and
-group APIs, while the app has an initial account screen and step details.
-Group screens are not implemented yet, so task 02 is incomplete. The backend
+group APIs, while the app has account, group and step screens.
+Task 02 remains incomplete until device and database testing. The backend
 uses a separate SQLite database and development-only Django settings; do not
 expose it to the internet or use real account or group data. See
 [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for setup, testing and remaining work.
@@ -33,4 +33,4 @@ to include that address; do not make the development server public.
 
 Run backend tests from `backend/` with `.venv/bin/python manage.py test core`.
 Run the mobile tests and type check from `mobile/` with `npm test` and
-`npx tsc --noEmit`. Group workflows are not yet available in the app.
+`npx tsc --noEmit`. Device and MariaDB checks are still required.

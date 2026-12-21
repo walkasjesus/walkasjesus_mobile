@@ -21,6 +21,7 @@ export type Group = {
 };
 export type Member = { id: number; leader: boolean; email?: string };
 export type GroupDetail = { group: Group; leader: boolean; members: Member[] };
+export type ArchivedGroup = { id: number; name: string };
 export type JoinRequest = { id: number; user_id: number; email: string; created_at: string };
 export type Invitation = { id: number; token: string; created_at: string };
 export type Treatment = {
@@ -28,6 +29,11 @@ export type Treatment = {
   step_id: number;
   completed_at: string | null;
   content: Record<Language, Step>;
+};
+export type GroupNavigation = {
+  last_group_id: number | null;
+  pending_count: number;
+  pending_groups: { id: number; name: string; count: number }[];
 };
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -66,6 +72,31 @@ export type GroupFilters = {
   meeting_period: Group['meeting_period'];
 };
 
+export function parsePreparation(value: unknown): { notes: string; prepared: boolean } {
+  if (!object(value) || typeof value.notes !== 'string' || typeof value.prepared !== 'boolean') {
+    throw new Error('Invalid preparation');
+  }
+  return { notes: value.notes, prepared: value.prepared };
+}
+
+export function parseGroupNavigation(value: unknown): GroupNavigation {
+  if (!object(value) || !(value.last_group_id === null || integer(value.last_group_id)) ||
+      typeof value.pending_count !== 'number' || !Number.isInteger(value.pending_count) || value.pending_count < 0 ||
+      !Array.isArray(value.pending_groups)) {
+    throw new Error('Invalid group navigation');
+  }
+  const pendingGroups = value.pending_groups.map((item: unknown) => {
+    if (!object(item) || !integer(item.id) || typeof item.name !== 'string' || !integer(item.count)) {
+      throw new Error('Invalid pending group');
+    }
+    return { id: item.id, name: item.name, count: item.count };
+  });
+  if (pendingGroups.reduce((total, item) => total + item.count, 0) !== value.pending_count) {
+    throw new Error('Invalid pending count');
+  }
+  return { last_group_id: value.last_group_id, pending_count: value.pending_count, pending_groups: pendingGroups };
+}
+
 export function groupFilterQuery(filters: GroupFilters): string {
   const params = new URLSearchParams();
   if (filters.meeting_frequency !== null) params.set('meeting_frequency', String(filters.meeting_frequency));
@@ -83,6 +114,13 @@ function list<T>(value: unknown, parse: (item: unknown) => T): T[] {
 export function parseGroups(value: unknown): { mine: Group[]; discoverable: Group[] } {
   if (!object(value)) throw new Error('Invalid groups');
   return { mine: list(value.mine, group), discoverable: list(value.discoverable, group) };
+}
+
+export function parseArchivedGroups(value: unknown): ArchivedGroup[] {
+  return list(value, (item) => {
+    if (!object(item) || !integer(item.id) || typeof item.name !== 'string') throw new Error('Invalid archived group');
+    return { id: item.id, name: item.name };
+  });
 }
 
 export function parseGroupDetail(value: unknown): GroupDetail {
@@ -125,6 +163,14 @@ export function parseTreatments(value: unknown): Treatment[] {
   });
 }
 
+export function selectTreatment(treatments: Treatment[], stepId: number, preferredId?: number): Treatment | null {
+  const matching = treatments.filter((item) => item.step_id === stepId);
+  return matching.find((item) => item.id === preferredId)
+    ?? matching.filter((item) => item.completed_at === null).sort((a, b) => b.id - a.id)[0]
+    ?? matching.sort((a, b) => b.id - a.id)[0]
+    ?? null;
+}
+
 export function invitationToken(value: string): string | null {
   const input = value.trim();
   const match = /^(?:walkasjesus:\/\/invite\?token=)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(input);
@@ -139,12 +185,12 @@ export class GroupRequestError extends Error {
   }
 }
 
-export async function groupRequest(token: string, path: string, method = 'GET', data?: object): Promise<unknown> {
+export async function groupRequest(token: string | null, path: string, method = 'GET', data?: object): Promise<unknown> {
   const base = process.env.EXPO_PUBLIC_API_URL;
   if (!base) throw new Error('API URL missing');
   const response = await fetch(`${base.replace(/\/$/, '')}/api/v1/${path}`, {
     method,
-    headers: { Authorization: `Token ${token}`, ...(data ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { ...(token ? { Authorization: `Token ${token}` } : {}), ...(data ? { 'Content-Type': 'application/json' } : {}) },
     ...(data ? { body: JSON.stringify(data) } : {}),
   });
   if (!response.ok) throw new GroupRequestError(response.status);

@@ -55,6 +55,6 @@ export default function BibleSelector({ bible, language, settingsReady, kjvAvail
 
 const styles = StyleSheet.create({
   link: { minHeight: 36, justifyContent: 'center' },
-  linkText: { color: theme.goldDark, fontSize: 15, fontWeight: '600', textDecorationLine: 'underline' },
+  linkText: { color: theme.goldDark, fontSize: 15, letterSpacing: 1, textDecorationLine: 'underline' },
   bodyText: { color: theme.ink, fontSize: 15, lineHeight: 23 },
 });

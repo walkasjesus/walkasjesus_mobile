@@ -1,4 +1,5 @@
 from urllib.parse import urlsplit
+from uuid import UUID
 
 EDITIONS = {'openvertaling', 'openvertaling-parafrase', 'statenvertaling', 'asv'}
 
@@ -75,11 +76,20 @@ def validate_catalog(document):
                 _translated_text(question.get(lang)) for lang in ('en', 'nl')
             ):
                 raise ValueError(f'Step {step["id"]} has an invalid question.')
+        media_ids = set()
         for medium in step['media']:
             if (not isinstance(medium, dict) or not _url(medium.get('url'))
                     or not all(isinstance(medium.get(key), str) and medium[key].strip()
                                for key in ('title', 'type', 'language'))):
                 raise ValueError(f'Step {step["id"]} has invalid media.')
+            if 'id' in medium:
+                try:
+                    identity = medium['id']
+                    if not isinstance(identity, str) or str(UUID(identity)) != identity or identity in media_ids:
+                        raise ValueError
+                except (ValueError, AttributeError) as exc:
+                    raise ValueError(f'Step {step["id"]} has invalid or duplicate media IDs.') from exc
+                media_ids.add(identity)
         drawing = step.get('drawing')
         if drawing is not None and (
             not isinstance(drawing, dict) or not _url(drawing.get('url'))

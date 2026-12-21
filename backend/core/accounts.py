@@ -32,6 +32,14 @@ class CredentialsSerializer(EmailSerializer):
     password = serializers.CharField(trim_whitespace=False, write_only=True, max_length=1024)
 
 
+class RegistrationSerializer(CredentialsSerializer):
+    name = serializers.CharField(max_length=150)
+
+
+class AccountNameSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150)
+
+
 class TokenSerializer(serializers.Serializer):
     uid = serializers.CharField(max_length=128)
     token = serializers.CharField(max_length=256)
@@ -85,11 +93,13 @@ class RegisterView(APIView):
     authentication_classes = []
 
     def post(self, request):
-        serializer = CredentialsSerializer(data=request.data)
+        serializer = RegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data['email']
         password = serializer.validated_data['password']
-        user = get_user_model()(username=uuid.uuid4().hex, email=email, is_active=False)
+        user = get_user_model()(
+            username=uuid.uuid4().hex, email=email, first_name=serializer.validated_data['name'], is_active=False,
+        )
         validate_password(password, user)
         user.set_password(password)
         try:
@@ -145,6 +155,25 @@ class LogoutView(APIView):
         if isinstance(request.auth, Token):
             request.auth.delete()
         return Response(status=204)
+
+
+class AccountProfileView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def profile_response(self, user):
+        response = Response({'name': user.first_name, 'email': user.email})
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    def get(self, request):
+        return self.profile_response(request.user)
+
+    def patch(self, request):
+        serializer = AccountNameSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        request.user.first_name = serializer.validated_data['name']
+        request.user.save(update_fields=['first_name'])
+        return self.profile_response(request.user)
 
 
 class SendAccountLinkView(APIView):

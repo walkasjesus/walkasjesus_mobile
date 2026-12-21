@@ -2,8 +2,8 @@ export type Language = 'en' | 'nl';
 export const bibleIds = ['openvertaling', 'openvertaling-parafrase', 'statenvertaling', 'asv'] as const;
 export type BibleId = typeof bibleIds[number];
 type LocalText = { text: string; fallback: boolean };
-type Reference = LocalText & { kind: string; passages: Record<BibleId, string | null> | null };
-export type Medium = { title: string; type: string; language: string; url: string };
+export type Reference = LocalText & { kind: string; passages: Record<BibleId, string | null> | null };
+export type Medium = { title: string; type: string; language: string; url: string; sourceIndex: number };
 type Drawing = { url: string; author: string };
 export type Step = {
   id: number;
@@ -44,6 +44,19 @@ export function searchSteps(steps: Step[], query: string): Step[] {
   return search ? steps.filter((step) => step.title.toLocaleLowerCase().includes(search)) : steps;
 }
 
+export function groupReferences(references: Reference[]): { kind: string; items: { reference: Reference; index: number }[] }[] {
+  const order = ['primary', 'direct', 'indirect', 'otlaw', 'example', 'wisdom', 'duplicate', 'study'];
+  const groups = new Map<string, { reference: Reference; index: number }[]>();
+  references.forEach((reference, index) => {
+    const items = groups.get(reference.kind) ?? [];
+    items.push({ reference, index });
+    groups.set(reference.kind, items);
+  });
+  return [...order, ...[...groups.keys()].filter((kind) => !order.includes(kind))]
+    .filter((kind) => groups.has(kind))
+    .map((kind) => ({ kind, items: groups.get(kind)! }));
+}
+
 export function parseStep(item: unknown, language: Language): Step {
   if (!object(item) || !Number.isInteger(item.id) || typeof item.id !== 'number' || item.id < 1 || item.id > 77 ||
       !object(item.translations) || !object(item.translations[language]) ||
@@ -74,13 +87,13 @@ export function parseStep(item: unknown, language: Language): Step {
     return { kind: reference.kind, ...localized(reference.display, language), passages };
   });
   const questions = item.questions.map((question: unknown) => localized(question, language));
-  const media = item.media.map((medium: unknown): Medium => {
+  const media = item.media.map((medium: unknown, sourceIndex: number): Medium => {
     if (!object(medium) || typeof medium.title !== 'string' || !medium.title.trim() ||
         typeof medium.type !== 'string' || !medium.type.trim() ||
         typeof medium.language !== 'string' || !medium.language.trim()) {
       throw new Error('Invalid media');
     }
-    return { title: medium.title, type: medium.type, language: medium.language, url: webUrl(medium.url) };
+    return { title: medium.title, type: medium.type, language: medium.language, url: webUrl(medium.url), sourceIndex };
   }).filter((medium: Medium) => ['any', 'unknown', 'en', language].includes(medium.language.toLowerCase()));
   let drawing: Drawing | null = null;
   if (item.drawing != null) {

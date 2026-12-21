@@ -40,6 +40,7 @@ class CatalogTests(TestCase):
         self.assertEqual(preflight.status_code, 204)
         self.assertEqual(preflight['Access-Control-Allow-Origin'], origin)
         self.assertIn('Content-Type', preflight['Access-Control-Allow-Headers'])
+        self.assertIn('PUT', preflight['Access-Control-Allow-Methods'])
         response = self.client.get('/api/v1/catalog/', HTTP_ORIGIN=origin)
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response['Access-Control-Allow-Origin'], origin)
@@ -111,5 +112,20 @@ class CatalogTests(TestCase):
             validate_catalog(document)
         del document['steps'][0]['references'][0]['passages']['kjv']
         document['steps'][0]['references'][0]['source']['end_verse'] = 0
+        with self.assertRaises(ValueError):
+            validate_catalog(document)
+
+    def test_media_identity_is_optional_but_must_be_unique_and_canonical(self):
+        from core.catalog import validate_catalog
+
+        document = catalog()
+        medium = {'id': '12345678-1234-5678-9234-567812345678', 'title': 'Example',
+                  'type': 'song', 'language': 'en', 'url': 'https://example.org/song'}
+        document['steps'][0]['media'] = [medium]
+        validate_catalog(document)
+        document['steps'][0]['media'].append(dict(medium))
+        with self.assertRaises(ValueError):
+            validate_catalog(document)
+        document['steps'][0]['media'] = [dict(medium, id='invalid')]
         with self.assertRaises(ValueError):
             validate_catalog(document)
