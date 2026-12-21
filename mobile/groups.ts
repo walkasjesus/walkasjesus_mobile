@@ -21,9 +21,11 @@ export type Group = {
 };
 export type Member = { id: number; leader: boolean; email?: string };
 export type GroupDetail = { group: Group; leader: boolean; members: Member[] };
+export type GroupDrawing = { groupId: number; url: string | null };
 export type ArchivedGroup = { id: number; name: string };
-export type JoinRequest = { id: number; user_id: number; email: string; created_at: string };
+export type JoinRequest = { id: number; user_id: number; email: string; created_at: string; returning: boolean };
 export type Invitation = { id: number; token: string; created_at: string };
+export type StepProposal = { step_id: number; proposers: { id: number; name: string }[]; mine: boolean };
 export type Treatment = {
   id: number;
   step_id: number;
@@ -34,6 +36,17 @@ export type GroupNavigation = {
   last_group_id: number | null;
   pending_count: number;
   pending_groups: { id: number; name: string; count: number }[];
+  invitation_groups: { id: number; count: number }[];
+  welcomes: GroupWelcome[];
+};
+export type GroupWelcome = { id: number; first_group: boolean; group: Group };
+export type GroupStepStatus = {
+  group: { id: number; name: string } | null;
+  steps: Record<number, 'active' | 'completed'>;
+};
+export type GroupStepNotices = {
+  last_group_id: number | null;
+  groups: { id: number; unread: number; through: number; steps: { id: number; unread: number }[] }[];
 };
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -82,7 +95,7 @@ export function parsePreparation(value: unknown): { notes: string; prepared: boo
 export function parseGroupNavigation(value: unknown): GroupNavigation {
   if (!object(value) || !(value.last_group_id === null || integer(value.last_group_id)) ||
       typeof value.pending_count !== 'number' || !Number.isInteger(value.pending_count) || value.pending_count < 0 ||
-      !Array.isArray(value.pending_groups)) {
+      !Array.isArray(value.pending_groups) || !Array.isArray(value.invitation_groups) || !Array.isArray(value.welcomes)) {
     throw new Error('Invalid group navigation');
   }
   const pendingGroups = value.pending_groups.map((item: unknown) => {
@@ -94,7 +107,67 @@ export function parseGroupNavigation(value: unknown): GroupNavigation {
   if (pendingGroups.reduce((total, item) => total + item.count, 0) !== value.pending_count) {
     throw new Error('Invalid pending count');
   }
-  return { last_group_id: value.last_group_id, pending_count: value.pending_count, pending_groups: pendingGroups };
+  const invitationGroups = value.invitation_groups.map((item: unknown) => {
+    if (!object(item) || !integer(item.id) || !integer(item.count)) throw new Error('Invalid invitation group');
+    return { id: item.id, count: item.count };
+  });
+  const welcomes = value.welcomes.map((item: unknown) => {
+    if (!object(item) || !integer(item.id) || typeof item.first_group !== 'boolean') throw new Error('Invalid group welcome');
+    return { id: item.id, first_group: item.first_group, group: group(item.group) };
+  });
+  if (new Set(invitationGroups.map((item: { id: number }) => item.id)).size !== invitationGroups.length ||
+      new Set(welcomes.map((item: GroupWelcome) => item.id)).size !== welcomes.length) {
+    throw new Error('Duplicate group notifications');
+  }
+  return { last_group_id: value.last_group_id, pending_count: value.pending_count, pending_groups: pendingGroups,
+    invitation_groups: invitationGroups, welcomes };
+}
+
+export function parseGroupStepStatus(value: unknown): GroupStepStatus {
+  if (!object(value) || !Array.isArray(value.steps)) throw new Error('Invalid group step status');
+  let group: GroupStepStatus['group'] = null;
+  if (value.group !== null) {
+    if (!object(value.group) || !integer(value.group.id) || typeof value.group.name !== 'string') {
+      throw new Error('Invalid group step status');
+    }
+    group = { id: value.group.id, name: value.group.name };
+  }
+  const steps: GroupStepStatus['steps'] = {};
+  for (const item of value.steps) {
+    if (!object(item) || !integer(item.id) || item.id > 77 ||
+        (item.status !== 'active' && item.status !== 'completed') || item.id in steps) {
+      throw new Error('Invalid group step status');
+    }
+    steps[item.id] = item.status;
+  }
+  if (value.group === null && value.steps.length) throw new Error('Invalid group step status');
+  return { group, steps };
+}
+
+export function parseGroupStepNotices(value: unknown): GroupStepNotices {
+  if (!object(value) || !(value.last_group_id === null || integer(value.last_group_id)) || !Array.isArray(value.groups)) {
+    throw new Error('Invalid group step notifications');
+  }
+  const groups = value.groups.map((item: unknown) => {
+    if (!object(item) || !integer(item.id) || !integer(item.unread) || !integer(item.through) || !Array.isArray(item.steps)) {
+      throw new Error('Invalid group step notifications');
+    }
+    const steps = item.steps.map((step: unknown) => {
+      if (!object(step) || !integer(step.id) || step.id > 77 || !integer(step.unread)) {
+        throw new Error('Invalid group step notification');
+      }
+      return { id: step.id, unread: step.unread };
+    });
+    if (new Set(steps.map((step: { id: number }) => step.id)).size !== steps.length ||
+        steps.reduce((sum: number, step: { unread: number }) => sum + step.unread, 0) !== item.unread) {
+      throw new Error('Invalid group step notification counts');
+    }
+    return { id: item.id, unread: item.unread, through: item.through, steps };
+  });
+  if (new Set(groups.map((group: { id: number }) => group.id)).size !== groups.length) {
+    throw new Error('Duplicate group step notifications');
+  }
+  return { last_group_id: value.last_group_id, groups };
 }
 
 export function groupFilterQuery(filters: GroupFilters): string {
@@ -111,9 +184,12 @@ function list<T>(value: unknown, parse: (item: unknown) => T): T[] {
   return value.map(parse);
 }
 
-export function parseGroups(value: unknown): { mine: Group[]; discoverable: Group[] } {
-  if (!object(value)) throw new Error('Invalid groups');
-  return { mine: list(value.mine, group), discoverable: list(value.discoverable, group) };
+export function parseGroups(value: unknown): { mine: Group[]; discoverable: Group[]; requested_group_ids: number[] } {
+  if (!object(value) || !Array.isArray(value.requested_group_ids) ||
+      !value.requested_group_ids.every(integer) || new Set(value.requested_group_ids).size !== value.requested_group_ids.length) {
+    throw new Error('Invalid groups');
+  }
+  return { mine: list(value.mine, group), discoverable: list(value.discoverable, group), requested_group_ids: value.requested_group_ids };
 }
 
 export function parseArchivedGroups(value: unknown): ArchivedGroup[] {
@@ -139,8 +215,8 @@ export function parseGroupDetail(value: unknown): GroupDetail {
 export function parseRequests(value: unknown): JoinRequest[] {
   return list(value, (item) => {
     if (!object(item) || !integer(item.id) || !integer(item.user_id) || typeof item.email !== 'string' ||
-        typeof item.created_at !== 'string') throw new Error('Invalid join request');
-    return { id: item.id, user_id: item.user_id, email: item.email, created_at: item.created_at };
+        typeof item.created_at !== 'string' || typeof item.returning !== 'boolean') throw new Error('Invalid join request');
+    return { id: item.id, user_id: item.user_id, email: item.email, created_at: item.created_at, returning: item.returning };
   });
 }
 
@@ -149,6 +225,25 @@ export function parseInvitations(value: unknown): Invitation[] {
     if (!object(item) || !integer(item.id) || typeof item.token !== 'string' ||
         !invitationToken(item.token) || typeof item.created_at !== 'string') throw new Error('Invalid invitation');
     return { id: item.id, token: item.token, created_at: item.created_at };
+  });
+}
+
+export function parseStepProposals(value: unknown): StepProposal[] {
+  const seen = new Set<number>();
+  return list(value, (item) => {
+    if (!object(item) || !integer(item.step_id) || item.step_id > 77 || seen.has(item.step_id) ||
+        typeof item.mine !== 'boolean') throw new Error('Invalid step proposal');
+    seen.add(item.step_id);
+    const ids = new Set<number>();
+    const proposers = list(item.proposers, (proposer) => {
+      if (!object(proposer) || !integer(proposer.id) || ids.has(proposer.id) || typeof proposer.name !== 'string') {
+        throw new Error('Invalid step proposer');
+      }
+      ids.add(proposer.id);
+      return { id: proposer.id, name: proposer.name };
+    });
+    if (!proposers.length) throw new Error('Invalid step proposal');
+    return { step_id: item.step_id, proposers, mine: item.mine };
   });
 }
 

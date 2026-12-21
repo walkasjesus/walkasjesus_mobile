@@ -29,14 +29,15 @@ release. Stap 02 is **nog niet klaar**.
   een scheiding tussen groepsactiviteiten en leidersfuncties. De appserver
   onthoudt per account de laatst geopende groep en toont leiders het aantal
   openstaande aanvragen. Een geopende groep of stap toont waar beschikbaar
-  zijn illustratie in de onderbalk. Berichten en agenda zijn nog niet beschikbaar.
+  zijn illustratie in de onderbalk. Berichten zijn beschikbaar na inloggen;
+  agenda is nog niet beschikbaar.
 - Actieve groepsleden kunnen per groepsbehandeling privénotities opslaan.
   Een eerder opgeslagen voorbereidingsstatus blijft bewaard, maar is niet meer
   zichtbaar of aanpasbaar. Alleen de eigenaar krijgt die gegevens via de
   API; de voorbereiding kan ook vanaf de vastgelegde groepsstap worden geopend.
   Vanuit privévoorbereiding kunnen alle media en Bijbelverwijzingen van de
   momentopname tegelijk als bekeken of overgeslagen worden gemarkeerd.
-  Inzage na vertrek is nog niet gebouwd. Deze eerste deelstap van taak 03
+  Inzage na vertrek   is nog niet gebouwd. Deze eerste deelstap van taak 03
   is met twee fictieve accounts in een geïsoleerde omgeving getest.
 - Groepsleden kunnen per behandeling Bijbelverwijzingen als één taak en media
   afzonderlijk of per rubriek als bekeken/geluisterd of overgeslagen markeren.
@@ -46,21 +47,130 @@ release. Stap 02 is **nog niet klaar**.
   reacties, vragen en antwoorden horen bij het media-item binnen de groep en
   blijven bij herhaling van de stap beschikbaar. Publieke stappen hebben geen
   interacties. Oud-leden kunnen toegestane reacties en voortgang alleen lezen
-  via **Voormalige groepen**, niet wijzigen. Nieuwe leden zien geen oudere
-  reacties en bij herintreding blijft de tussenperiode verborgen. Afvinken
+  via **Voormalige groepen**, niet wijzigen. Nieuwe leden zien oudere reacties
+  alleen als de leider dat bij toelating toestaat; bij herintreding blijft de
+  tussenperiode verborgen. Afvinken
   gebeurt via een brede balk; reacties en vragen hebben ieder een eigen
-  uitklapbaar paneel. Emoji's staan bij het media-item; extra emoji's zijn via
-  de pijl beschikbaar. Een persoonlijke teller toont ongelezen berichten en
+  uitklapbaar paneel. Bij berichten staan alleen gebruikte emoji's zichtbaar;
+  via berichtacties verschijnen de voorgestelde en overige emoji's.
+  Bij media opent een afzonderlijke actie de emoji-keuze.
+  Een persoonlijke teller toont ongelezen berichten en
   wordt ververst zolang de stap open is. Berichten worden per geopend paneel
   als gelezen gemarkeerd. Gesprekken worden pas geladen wanneer een paneel
   wordt geopend. De auteur kan eigen berichten bewerken; eerdere versies
   blijven behouden om de afscherming tussen lidmaatschapsperioden te bewaken.
   Groepsleden kunnen ook eigen vragen bij de algemene stapvragen toevoegen.
+  Een persoonlijke ongelezenteller staat bij de groepsvragen en in het
+  stapmenu. Bij openen worden zichtbare vragen als gelezen gemarkeerd; een
+  open paneel ververst bij nieuwe vragen. Actieve leden zien namen van andere
+  actieve leden; anders verschijnt het lidnummer. Werk de backend vóór de app
+  bij voor de nieuwe leesstatus en namen.
+  De auteur kan eigen berichten verwijderen; leiders kunnen ook groepsvragen
+  van anderen verwijderen. Oud-leden behouden de eerder toegestane versie
+  wanneer verwijdering buiten hun lidmaatschapsperioden plaatsvindt. Bij de
+  eerste toelating kiest de leider of eerdere groepsgeschiedenis zichtbaar is.
+  Zonder die keuze zijn ook eerder toegevoegde groepsmedialinks niet zichtbaar.
+  Bij herintreding blijft de tussenliggende periode verborgen.
+- Via **Berichten > Kanalen** en **Groepen > Samen > Berichten** kunnen leiders kanalen maken en leden
+  tekstberichten en antwoorden plaatsen, bewerken, verwijderen en met emoji
+  reageren. Een stapgesprek wordt per groep en stap hergebruikt bij herhaling.
+  Berichten worden met cursors opgehaald; bij vertrek blijven toegestane
+  berichten, versies en reacties alleen-lezen beschikbaar via het groepsarchief.
+  Gewoon verwijderen kan voor oud-leden een eerdere versie zichtbaar laten.
+  Binnen een gesprek kan worden gezocht in de voor het lid zichtbare versie
+  van berichten, ook in het oud-lidarchief. De zoekterm gaat in een POST-body,
+  niet in de URL; configureer serverlogs zonder verzoekinhoud. Werk de backend
+  vóór de app bij. Leiders kiezen bij een nieuw kanaal een pictogram of een
+  eigen afbeelding met rechtenbevestiging. De afbeelding wordt privé bewaard,
+  op dezelfde wijze gevalideerd en ontdaan van metadata als bij groepsmedia,
+  en is alleen zichtbaar binnen toegestane lidmaatschapsperioden. Vervangen
+  verwijdert de oude afbeelding, ook als die buiten de zichtbare historie valt.
+- **Berichten > Privé** toont bestaande privégesprekken en laat gebruikers een
+  gesprek starten met een actief groepslid of via een exact e-mailadres.
+  Buiten gedeelde groepen moet de ontvanger nieuwe gesprekken eerst toestaan
+  in de accountinstellingen. Bestaande gesprekken blijven beschikbaar na
+  vertrek uit een groep. Tekst, antwoorden, zoeken, bewerken, verwijderen en
+  emoji zijn ondersteund; eigen berichten tonen één vinkje voor verstuurd en
+  twee voor gelezen door de ontvanger. Kanaal- en privéberichten tonen
+  persoonlijke ongelezentellers en proberen te scrollen naar het eerste
+  ongelezen bericht. Leesstatus wordt bijgewerkt voor zichtbaar gemaakte
+  berichten; toestelgedrag, toetsenbord en overlays vereisen nog controle op
+  echte iOS- en Android-toestellen. Foto's en link- en foto-overzichten zijn
+  toegevoegd aan groeps- en privégesprekken en aan vragen en reacties.
+  De gebruiker bevestigt eenmaal per account de fotoafspraak. Afbeeldingen
+  worden gevalideerd en ontdaan van metadata; ophalen gebeurt op verzoek via
+  een afgeschermd endpoint zonder cache of downloadlink. Berichten kunnen
+  expliciet worden doorgestuurd naar een bestaand privégesprek of een kanaal
+  van een eigen groep. Ook een afbeelding kan worden meegestuurd.
+- Een profielafbeelding of gekleurde voorletter is zichtbaar voor ingelogde
+  gebruikers, onder meer bij reacties en in de accountnavigatie. De server
+  verkleint profielfoto's, verwijdert metadata en geeft ze uitsluitend aan
+  ingelogde gebruikers. De fotoafspraak is geen volledige gebruiksvoorwaarden;
+  die blijven vóór release nodig.
+- Accountinstellingen bewaren meldingsvoorkeuren serverbreed voor groeps- en
+  privéberichten, groepsmedia, vragen, reacties, lidmaatschapsaanvragen en
+  groepsstappen en actieve uitnodigingen. Een actieve groepsgenoot ontvangt een groepsstapmelding als
+  een ander een stap voordraagt, kiest of afrondt. Het openen van de betrokken
+  stap of het bekijken van het stappenoverzicht wist zichtbare meldingen; later
+  binnengekomen meldingen blijven bewaard. Meldingen tijdens een onderbreking
+  van het lidmaatschap worden niet aangemaakt.
+  Uitgeschakelde categorieën verbergen aantallen, niet de inhoud of leesstatus.
+  Leiders zien aantallen open aanvragen en actieve uitnodigingslinks per groep
+  en onderdeel. Goedgekeurde leden krijgen een persoonlijk welkomstbericht;
+  hun eerste groep wordt automatisch geopend. Pushmeldingen zijn nog niet gebouwd. De nieuwe app
+  verwacht de uitgebreide API: voer migraties tot en met `0028` eerst op de
+  appserver uit en werk daarna de app bij. Test migraties en gelijktijdige
+  lees- en aanmaakacties nog op MariaDB voordat dit publiek wordt ingezet.
+- Actieve groepsleden kunnen bij een stap links met titel, type en taal delen.
+  Deze groepsmedia zijn niet publiek en worden niet automatisch voorgesteld.
+  Ze tonen het type en de ingevoerde titel, en ondersteunen persoonlijke
+  voortgang en dezelfde emoji, reacties, vragen en ongelezentellers als
+  catalogusmedia. Discussies blijven bij herhaling van de stap beschikbaar;
+  voortgang geldt per behandeling. Actieve leden kunnen een eigen
+  voorbeeldafbeelding toevoegen, vervangen en verwijderen na bevestiging dat
+  zij die mogen delen. De server accepteert JPEG, PNG en WebP tot 1,5 MB,
+  verwijdert metadata en bewaart alleen de huidige verkleinde afbeelding.
+  Afbeeldingen zijn alleen zichtbaar binnen de toegestane historie. Vervangen
+  verwijdert de bestaande afbeelding ook als deze buiten die historie valt;
+  dit wordt vooraf gemeld. Een onzichtbare afbeelding kan niet afzonderlijk
+  worden verwijderd. De app
+  vraagt geen externe thumbnail of metadata op. Een link openen gaat naar
+  de externe aanbieder. Afbeeldingen gaan niet mee naar website-review.
+  Werk voor deze functies eerst de backend en daarna de app bij.
+  De rubriek staat aanvankelijk open en is ook vanuit het stapmenu bereikbaar;
+  beide tonen de groepsafbeelding, of een algemeen groepsicoon als terugval.
+  Een persoonlijke teller bij de rubriek en het menu toont hoeveel zichtbare
+  groepsmedia nog niet als bekeken of geskipt zijn gemarkeerd; ook ingeklapt
+  wordt die iedere 30 seconden ververst. Openstaande items hebben ook zelf een
+  melding; de menuknop opent het nieuwste openstaande item, ook bij Shorts.
+  Een lid kan ze afzonderlijk en met een rechtenverklaring voorstellen voor
+  website-review; alleen stapnummer, titel, URL, type en taal worden gedeeld.
+  De app toont de reviewstatus en een eventuele algemene afwijsreden. Een
+  goedgekeurde link wordt pas publiek na goedkeuring door de websitebeheerder.
+  De indiener kan zolang die actief groepslid is een verwijderverzoek indienen;
+  de websitebeheerder handelt dit handmatig af. Het verzoek haalt de link niet
+  automatisch offline en markeren als afgehandeld wijzigt de publicatie niet.
+  Shorts hebben een eigen horizontale reeks; bestaande WAJ-video's blijven
+  zichtbaar, maar zijn geen keuze meer voor nieuwe groepslinks. Shorts-links
+  worden lokaal op vorm gecontroleerd: YouTube `/shorts/`, Instagram `/reel/`,
+  TikTok `/@naam/video/` of `vm`/`vt`-deellinks en Facebook `/reel/` of
+  `/share/r/`. Dit controleert niet of de video bestaat of beschikbaar is.
+  Bij emoji zijn
+  namen van actieve groepsleden op te vragen; voor oud-leden en bij inzage door
+  oud-leden wordt hun lidnummer gebruikt om latere naamswijzigingen af te schermen.
+- Ongelezen mediareacties en -vragen hebben afzonderlijke aantallen. De API
+  behoudt ook het oude totaalaantal; werk de backend bij vóór de app, omdat de
+  nieuwe app de afzonderlijke aantallen verwacht.
 - Bij het openen van een catalogusstap na Home wordt voor ingelogde leden de
   behandeling van hun laatst geopende groep gebruikt. Is die stap daar niet
   gekozen, dan verschijnt de openbare stap met uitleg en een knop naar groepen.
   Een laadfout kan opnieuw worden geprobeerd. De app gebruikt de vastgelegde
   groepsmomentopname voor persoonlijke voortgang en groepsreacties.
+- Het stappenoverzicht toont voor de laatst geopende groep afgeronde stappen
+  in grijstinten met een groen vinkje en markeert stappen in behandeling.
+  Een lopende herhaling heeft voorrang boven een eerdere afronding. De status
+  wordt bij terugkeer naar het overzicht en zolang dat open is ververst;
+  laadfouten zijn zichtbaar en opnieuw te proberen.
 - De website kent blijvende media-ID's. Een oude groepsmomentopname wordt niet
   gewijzigd: oude items worden alleen bij een unieke overeenkomst gekoppeld;
   anders blijven interacties voor dat item niet beschikbaar. De vereiste
@@ -101,13 +211,17 @@ release. Stap 02 is **nog niet klaar**.
   vereist bovendien een actuele GeoIP-database en configuratie; op localhost
   en privé-IP's blijft de editie geblokkeerd. De KJV-route ondersteunt nog
   geen historische groepsmomentopnamen.
-- Groepsvragen en hun publieke review, algemene chat, historieherstel, agenda,
-  meldingen, offline gebruik en de overige onderdelen van
-  taken 03–06 zijn toekomstig werk. Zie [BUILD_PLAN.md](BUILD_PLAN.md) voor de
+- Historieherstel, agenda, pushmeldingen, offline gebruik en de overige onderdelen van
+  taken 04–06 zijn toekomstig werk. Zie [BUILD_PLAN.md](BUILD_PLAN.md) voor de
   productregels en [CONTENT_REVIEW.md](CONTENT_REVIEW.md) voor bronnen en rechten.
-- Mediaberichten zijn nog niet individueel te verwijderen.
-  Accountverwijdering verwijdert de bijdragen. Keuze voor oudere geschiedenis,
-  een volledig archief en de overige gespreksfuncties zijn nog niet gebouwd.
+- Voor een vraagvoorstel is een account nodig, maar geen groepslidmaatschap.
+  De websitebeoordelaar ziet de naam en voert voor elke ingeschakelde taal
+  een beoordeelde vraag in. De gepubliceerde vraag toont de naam niet.
+  Een mislukte indiening blijft bewaard en kan opnieuw worden verzonden;
+  de status kan op het stapscherm worden ververst. De appcatalogus wordt
+  niet automatisch na goedkeuring vernieuwd.
+- Accountverwijdering en het wissen van bijdragen en doorgegeven
+  indienersgegevens zijn nog niet gebouwd. Het volledige archief blijft open.
 
 ## Lokaal uitproberen
 
@@ -130,8 +244,16 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    migraties 0005 (privévoorbereiding), 0006 (laatst geopende groep) en 0007
    (media-interacties) zijn op de lokale ontwikkeldata toegepast. Migraties
    0008 en 0009 zijn daar eveneens toegepast en voegen status, leesregistratie
-   en bewerkgeschiedenis toe; controleer voor andere installaties welke
-   migraties ontbreken:
+   en bewerkgeschiedenis toe. Migraties 0010–0013 zijn op de lokale appdatabase
+   toegepast en voegen berichtverwijdering, groepsmedia, reviewaanvragen en
+   stapvoordrachten toe. Migraties 0014–0016 voor historietoegang en gesprekken
+   zijn na een geïsoleerde test ook op de lokale appdatabase toegepast.
+   Migratie 0017 voor afzonderlijke groepsmedia-interacties en 0018 voor
+   privé-voorbeeldafbeeldingen zijn ook op die ontwikkel-appdatabase toegepast.
+   Migraties 0019–0028 en websitemigratie 0045 zijn in deze ontwikkelsessie
+   op de lokale databases toegepast.
+   Controleer ook het migratieplan van de website afzonderlijk.
+   Controleer voor andere installaties welke migraties ontbreken:
 
    ```sh
    .venv/bin/python manage.py migrate --plan
@@ -145,7 +267,42 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    `.venv/bin/python manage.py create_demo_catalog` gebruiken voor fictieve
    stappen. Dat laatste commando weigert een bestaande catalogus te vervangen.
 
-3. Configureer desgewenst de YouTube Data API-sleutel als omgevingsvariabele in
+3. Configureer voor website-review dezelfde afzonderlijke, willekeurige
+   `MOBILE_REVIEW_SERVICE_KEY` in de beveiligde omgevingen van website en
+   appbackend. Stel op de appbackend ook `MOBILE_REVIEW_WEBSITE_URL` in.
+   Gebruik HTTPS; alleen voor een lokale loopback-preview met DEBUG is HTTP
+   toegestaan. Zonder deze instellingen melden reviewaanvragen een fout en
+   kunnen ze opnieuw worden geprobeerd. Plaats sleutels niet in bronbestanden,
+   Git of de chat. Controleer vóór gebruik het migratieplan van beide databases.
+
+   Op deze ontwikkelmachine staat de lokale sleutel in
+   `~/.config/walkasjesus/mobile-review-service-key` met bestandsrechten 600.
+   Laad bij een handmatige herstart in beide serverterminals de sleutel met
+   `export MOBILE_REVIEW_SERVICE_KEY="$(cat ~/.config/walkasjesus/mobile-review-service-key)"`.
+   Stel daarnaast in de appbackendterminal
+   `export MOBILE_REVIEW_WEBSITE_URL=http://localhost:8000` in voordat je de
+   server start. Gebruik deze lokale configuratie niet voor productie.
+
+   Na het beoordelen van vragen kunnen gepubliceerde databasevertalingen
+   afzonderlijk worden geëxporteerd en in een andere website-installatie
+   geïmporteerd, naast de bestaande CSV. Gebruik hiervoor een gecontroleerd
+   bestand en beheer het onder versiebeheer; de export bevat geen afzonderlijke
+   indienersgegevens (de vraagtekst zelf kan wel persoonlijke gegevens bevatten):
+
+   ```sh
+   venv/bin/python manage.py export_reviewed_questions > reviewed-questions.json
+   venv/bin/python manage.py import_reviewed_questions reviewed-questions.json
+   ```
+
+   Voer deze commando's uit vanuit `walkasjesus_website/`. De import is
+   transactioneel en weigert conflicterende bestaande vertalingen. Na expliciete
+   controle kan `--update-existing` die vertalingen vervangen, bijvoorbeeld bij
+   een correctie of toevoeging van een nieuwe taal. Vernieuw
+   daarna de mobiele catalogus volgens de procedure hieronder; de reviewstatus
+   alleen ververst die catalogus niet. Accountverwijdering en opschoning van
+   eerder naar de website verzonden indienersgegevens zijn nog niet gebouwd.
+
+   Configureer desgewenst de YouTube Data API-sleutel als omgevingsvariabele in
    de backendterminal:
 
    ```sh
@@ -178,13 +335,17 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    EXPO_PUBLIC_API_URL=http://127.0.0.1:8001 npm start
    ```
 
+   De afbeeldingskiezer bevat native code: bouw bestaande eigen iOS- en
+   Android-ontwikkelbuilds opnieuw. Camera en microfoon zijn voor deze kiezer
+   uitgeschakeld; beoordeel die instellingen opnieuw bij een camerafunctie.
+
    Op een telefoon betekent `127.0.0.1` de telefoon zelf. Voor een fysiek
    toestel zijn een bereikbaar privé-adres van de ontwikkelcomputer, een
    daarop gebonden ontwikkelserver en een passende `DJANGO_ALLOWED_HOSTS` nodig.
    Gebruik uitsluitend een vertrouwd, afgeschermd netwerk. De ontwikkelserver
    biedt geen productiebeveiliging of HTTPS.
 5. Registreer een fictief account. De link uit de ontwikkelterminal kan in het
-   scherm **Accountlink openen** worden geplakt; bevestig die vervolgens en log
+   scherm **Bevestigingslink invoeren** worden geplakt; bevestig die vervolgens en log
    in. Voor wachtwoordherstel werkt dezelfde route met de herstellink.
    Automatisch openen via `walkasjesus://` vereist een geschikte geïnstalleerde
    ontwikkelbuild en is nog niet op toestellen geverifieerd. Expo Go registreert
@@ -296,8 +457,8 @@ De Django-tests gebruiken een aparte tijdelijke testdatabase. Een Expo-export
 controleert alleen het bundelen; test de uiteindelijke ontwikkelbuilds ook op
 echte iOS- en Android-toestellen. Kies bij de export een eigen leeg
 uitvoerpad: Expo kan bestaande inhoud van die uitvoermap vervangen. Tijdens
-deze ontwikkelronde slaagden 18 mobiele tests, de TypeScript-controle,
-24 gerichte mobiele backendtests en 13 websitetests. iOS- en
+deze ontwikkelronde slaagden 34 mobiele tests, de TypeScript-controle,
+90 mobiele backendtests en 21 gerichte websitetests. iOS- en
 Android-JavaScriptbundels zijn gemaakt en de groepsroute is in de browser
 bekeken. Dit bewijst geen werking op fysieke toestellen.
 

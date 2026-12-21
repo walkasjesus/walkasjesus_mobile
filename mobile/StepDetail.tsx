@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Image, ImageBackground, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Image, ImageBackground, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { groupReferences } from './catalog';
 import type { Language, Step } from './catalog';
 import BibleSelector from './BibleSelector';
@@ -11,8 +11,11 @@ import type { SectionIcon } from './mediaIcons';
 import MediaPreview from './MediaPreview';
 import PreparationPanel from './PreparationPanel';
 import MediaDiscussion from './MediaDiscussion';
+import GroupStepMedia from './GroupStepMedia';
+import GroupIcon from './GroupIcon';
 import { getProgress, setProgress as saveProgress } from './mediaInteractions';
 import type { InteractionContext, Progress } from './mediaInteractions';
+import type { GroupDrawing } from './groups';
 import FeedbackDialog from './FeedbackDialog';
 import FittedText from './FittedText';
 import { fitTextScale } from './fitText';
@@ -21,12 +24,15 @@ import CompletionControls from './CompletionControls';
 import { Text } from './ReadableText';
 import { theme } from './theme';
 import { youtubeVideoId } from './youtubePreview';
+import { useNotificationSettings } from './notifications';
+import QuestionProposals from './QuestionProposals';
 
 const copy = {
   en: {
     home: 'Back to the 77 steps',
     references: 'Bible references',
     questions: 'Questions for reflection',
+    groupMedia: 'Group media',
     preparation: 'Private preparation',
     jump: 'Go to: {section}',
     fallback: 'English text',
@@ -49,11 +55,14 @@ const copy = {
     allViewed: 'All viewed', allListened: 'All listened', allSkipped: 'All skipped',
     unavailableInteraction: 'Interactions are unavailable for this older media item.',
     pending: '{count} remaining',
+    unreadMessages: '{count} unread messages',
+    unreadMessage: '1 unread message',
   },
   nl: {
     home: 'Terug naar de 77 stappen',
     references: 'Bijbelverwijzingen',
     questions: 'Vragen om over na te denken',
+    groupMedia: 'Media van de groep',
     preparation: 'Privévoorbereiding',
     jump: 'Ga naar: {section}',
     fallback: 'Engelstalige tekst',
@@ -76,6 +85,8 @@ const copy = {
     allViewed: 'Alles bekeken', allListened: 'Alles geluisterd', allSkipped: 'Alles geskipped',
     unavailableInteraction: 'Interacties zijn niet beschikbaar voor dit oudere media-item.',
     pending: '{count} nog te doen',
+    unreadMessages: '{count} ongelezen berichten',
+    unreadMessage: '1 ongelezen bericht',
   },
 };
 
@@ -95,6 +106,8 @@ type Props = {
   onHome: () => void;
   openLink: (url: string) => void;
   preparation: InteractionContext | null;
+  accountToken: string | null;
+  groupDrawing: GroupDrawing | null;
   contextNotice?: string;
   contextActionLabel: string;
   onContextAction: () => void;
@@ -102,10 +115,11 @@ type Props = {
 
 export default function StepDetail({
   step, language, bible, bibleCredit, settingsReady, settingsError, kjvAvailable, onChooseBible,
-  kjvPassages, kjvError, fontsLoaded, linkError, onHome, openLink, preparation,
-  contextNotice, contextActionLabel, onContextAction,
+  kjvPassages, kjvError, fontsLoaded, linkError, onHome, openLink, preparation, groupDrawing,
+  contextNotice, contextActionLabel, onContextAction, accountToken,
 }: Props) {
   const t = copy[language];
+  const { values: notificationPreferences } = useNotificationSettings();
   const groups = groupMedia(step.media);
   const [expandedReferences, setExpandedReferences] = useState<Record<string, boolean>>({});
   const [showBibleSelector, setShowBibleSelector] = useState(false);
@@ -115,6 +129,8 @@ export default function StepDetail({
   const [progressFeedback, setProgressFeedback] = useState(false);
   const [progressBusy, setProgressBusy] = useState(false);
   const [progressAttempt, setProgressAttempt] = useState(0);
+  const [groupMediaPending, setGroupMediaPending] = useState<number | null>(null);
+  const [groupMediaJump, setGroupMediaJump] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
   const [websiteTextHeight, setWebsiteTextHeight] = useState(48);
   const [websiteWidth, setWebsiteWidth] = useState(0);
@@ -122,12 +138,13 @@ export default function StepDetail({
   const content = useRef<ComponentRef<typeof ScrollView>>(null);
   const menu = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef<Record<string, number>>({});
-  const pendingJump = useRef<string | null>(null);
+  const pendingJump = useRef<{ id: string; offset: number } | null>(null);
   const summaryRevision = useRef(0);
 
   const token = preparation?.token;
   const groupId = preparation?.groupId;
   const treatmentId = preparation?.treatmentId;
+  const groupImage = preparation && groupDrawing?.groupId === preparation.groupId ? groupDrawing.url : null;
   useEffect(() => {
     let active = true;
     setProgress(null);
@@ -154,7 +171,9 @@ export default function StepDetail({
       const revision = summaryRevision.current;
       getProgress({ token, groupId, treatmentId }).then((value) => {
         if (active && revision === summaryRevision.current) {
-          setProgress((current) => current ? { ...current, summaries: value.summaries } : current);
+          setProgress((current) => current ? {
+            ...current, summaries: value.summaries, questions_unread: value.questions_unread,
+          } : current);
         }
       }).catch(() => {
         if (active) {
@@ -175,7 +194,7 @@ export default function StepDetail({
       const revision = summaryRevision.current;
       const next = await saveProgress(preparation, keys, status);
       setProgress((current) => current && revision !== summaryRevision.current
-        ? { ...next, summaries: current.summaries } : next);
+        ? { ...next, summaries: current.summaries, questions_unread: current.questions_unread } : next);
     } catch {
       console.warn('Treatment progress could not be saved');
       setProgressError(true);
@@ -187,10 +206,13 @@ export default function StepDetail({
 
   const mediaKey = (index: number) => progress?.media[index]?.id ?? null;
   const isDone = (key: string) => !!progress?.completed.includes(key);
-  const sections: { id: SectionIcon; label: string; remaining: number }[] = [
+  const sections: { id: SectionIcon | 'groupMedia'; label: string; remaining: number }[] = [
     ...(step.references.length ? [{ id: 'references' as const, label: t.references,
       remaining: progress && !isDone('bible') ? 1 : 0 }] : []),
-    ...(step.questions.length || preparation ? [{ id: 'questions' as const, label: t.questions, remaining: 0 }] : []),
+    ...(step.questions.length || preparation || accountToken ? [{ id: 'questions' as const, label: t.questions,
+      remaining: notificationPreferences?.questions ? progress?.questions_unread ?? 0 : 0 }] : []),
+    ...(preparation && progress?.can_write ? [{ id: 'groupMedia' as const, label: t.groupMedia,
+      remaining: notificationPreferences?.group_media ? groupMediaPending ?? 0 : 0 }] : []),
     ...groups.map(({ type, items }) => ({ id: type.id, label: type[language],
       remaining: items.filter((item) => {
         const key = mediaKey(item.sourceIndex);
@@ -205,9 +227,13 @@ export default function StepDetail({
   }
 
   function jump(id: string) {
+    if (id === 'groupMedia' && groupMediaPending) {
+      setGroupMediaJump((value) => value + 1);
+      return;
+    }
     const position = positions.current[id];
     if (position === undefined) {
-      pendingJump.current = id;
+      pendingJump.current = { id, offset: 0 };
       return;
     }
     content.current?.scrollTo({ y: position, animated: true });
@@ -215,9 +241,10 @@ export default function StepDetail({
 
   function recordPosition(id: string, position: number) {
     positions.current[id] = position;
-    if (pendingJump.current === id) {
+    if (pendingJump.current?.id === id) {
+      const offset = pendingJump.current.offset;
       pendingJump.current = null;
-      content.current?.scrollTo({ y: position, animated: true });
+      content.current?.scrollTo({ y: position + offset, animated: true });
     }
   }
 
@@ -238,8 +265,11 @@ export default function StepDetail({
           {sections.map((section) => (
             <Pressable key={section.id} onPress={() => jump(section.id)} accessibilityRole="button"
               accessibilityLabel={`${t.jump.replace('{section}', section.label)}${section.remaining
-                ? `, ${t.pending.replace('{count}', String(section.remaining))}` : ''}`} style={styles.menuButton}>
-              <Image source={sectionIcons[section.id]} style={styles.menuIcon} accessible={false} resizeMode="contain" />
+                ? `, ${(section.id === 'questions'
+                  ? section.remaining === 1 ? t.unreadMessage : t.unreadMessages
+                  : t.pending).replace('{count}', String(section.remaining))}` : ''}`} style={styles.menuButton}>
+              {section.id === 'groupMedia' ? <GroupIcon url={groupImage} /> :
+                <Image source={sectionIcons[section.id]} style={styles.menuIcon} accessible={false} resizeMode="contain" />}
               {section.remaining ? <Text style={styles.menuBadge} accessible={false}>{section.remaining}</Text> : null}
             </Pressable>
           ))}
@@ -340,16 +370,36 @@ export default function StepDetail({
             })}
           </View>
         ) : null}
-        {step.questions.length || (preparation && progress) ? (
+        {step.questions.length || (preparation && progress) || accountToken ? (
           <View style={styles.section} onLayout={(event) => recordPosition('questions', event.nativeEvent.layout.y)}>
             <Text style={styles.sectionTitle} accessibilityRole="header">{t.questions}</Text>
+            {preparation && progress ? <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:questions`}
+              context={preparation} index={null} language={language} canWrite={progress.can_write}
+              questionsUnread={progress.questions_unread} onQuestionsRead={(unread) => {
+                summaryRevision.current += 1;
+                setProgress((current) => current ? { ...current, questions_unread: unread } : current);
+              }} /> : null}
             {step.questions.map((question, index) => (
               <Text key={index} style={styles.bodyText}>
                 • {question.text}{question.fallback ? ` (${t.fallback})` : ''}
               </Text>
             ))}
-            {preparation && progress ? <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:questions`}
-              context={preparation} index={null} language={language} canWrite={progress.can_write} /> : null}
+            {accountToken ? <QuestionProposals token={accountToken} stepId={step.id} language={language} /> : null}
+          </View>
+        ) : null}
+        {preparation && progress?.can_write ? (
+          <View onLayout={(event) => recordPosition('groupMedia', event.nativeEvent.layout.y)}>
+            <GroupStepMedia key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}`}
+              context={preparation} language={language} openLink={openLink} groupDrawing={groupImage}
+              onPendingChange={setGroupMediaPending} jumpRequest={groupMediaJump}
+              onJumpToOffset={(offset) => {
+                const position = positions.current.groupMedia;
+                if (position === undefined) {
+                  pendingJump.current = { id: 'groupMedia', offset };
+                } else {
+                  content.current?.scrollTo({ y: position + offset, animated: true });
+                }
+              }} />
           </View>
         ) : null}
         {groups.map(({ type, items }) => {
@@ -358,6 +408,27 @@ export default function StepDetail({
             return key ? [key] : [];
           });
           const listened = type.id === 'song' || type.id === 'podcast';
+          const renderCard = ({ item, index }: { item: typeof items[number]; index: number }) => (
+            <View key={`${item.url}-${index}`} style={[styles.mediaItem, type.id === 'shorts' && styles.shortCard]}>
+              <MediaPreview {...item} language={language} openLink={openLink} />
+              {progress && preparation ? mediaKey(item.sourceIndex) ? (
+                <>
+                  <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:${item.sourceIndex}`}
+                    context={preparation} index={item.sourceIndex}
+                    language={language} canWrite={progress.can_write} summary={progress.summaries[mediaKey(item.sourceIndex)!]}
+                    onSummary={(update) => {
+                      const key = mediaKey(item.sourceIndex);
+                      if (!key) return;
+                      summaryRevision.current += 1;
+                      setProgress((current) => current && current.summaries[key] ? {
+                        ...current, summaries: { ...current.summaries, [key]: { ...current.summaries[key], ...update } },
+                      } : current);
+                    }} />
+                  {completion([mediaKey(item.sourceIndex)!], listened ? t.listened : t.viewed)}
+                </>
+              ) : <Text style={styles.unavailable}>{t.unavailableInteraction}</Text> : null}
+            </View>
+          );
           return (
           <View key={type.id} style={styles.section}
             onLayout={(event) => recordPosition(type.id, event.nativeEvent.layout.y)}>
@@ -368,27 +439,12 @@ export default function StepDetail({
             {progress?.can_write && keys.length ? (
               completion(keys, listened ? t.allListened : t.allViewed, true)
             ) : null}
-            {items.map((item, index) => (
-              <View key={`${item.url}-${index}`} style={styles.mediaItem}>
-                <MediaPreview {...item} language={language} openLink={openLink} />
-                {progress && preparation ? mediaKey(item.sourceIndex) ? (
-                  <>
-                    <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:${item.sourceIndex}`}
-                      context={preparation} index={item.sourceIndex}
-                      language={language} canWrite={progress.can_write} summary={progress.summaries[mediaKey(item.sourceIndex)!]}
-                      onSummary={(update) => {
-                        const key = mediaKey(item.sourceIndex);
-                        if (!key) return;
-                        summaryRevision.current += 1;
-                        setProgress((current) => current && current.summaries[key] ? {
-                          ...current, summaries: { ...current.summaries, [key]: { ...current.summaries[key], ...update } },
-                        } : current);
-                      }} />
-                    {completion([mediaKey(item.sourceIndex)!], listened ? t.listened : t.viewed)}
-                  </>
-                ) : <Text style={styles.unavailable}>{t.unavailableInteraction}</Text> : null}
-              </View>
-            ))}
+            {type.id === 'shorts' ? (
+              <FlatList horizontal data={items} renderItem={renderCard}
+                keyExtractor={(item, index) => `${item.url}-${index}`}
+                initialNumToRender={2} maxToRenderPerBatch={2} windowSize={3}
+                showsHorizontalScrollIndicator accessibilityLabel={type[language]} contentContainerStyle={styles.shortsStrip} />
+            ) : items.map((item, index) => renderCard({ item, index }))}
           </View>
           );
         })}
@@ -436,6 +492,8 @@ const styles = StyleSheet.create({
   bibleButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   mediaHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   mediaItem: { gap: 6 },
+  shortsStrip: { gap: 12, paddingBottom: 8 },
+  shortCard: { width: 220 },
   unavailable: { color: theme.muted, fontSize: 13, lineHeight: 19 },
   sectionIcon: { width: 32, height: 32 },
   bibleCredit: { color: theme.muted, fontSize: 13, lineHeight: 19 },

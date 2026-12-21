@@ -1,9 +1,12 @@
+import base64
+import io
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
+from PIL import Image
 
 from core.models import ActiveCatalog
 from core.tests import catalog
@@ -105,6 +108,53 @@ class AccountWorkflowTests(TestCase):
         self.assertEqual(self.client.patch(url, {'name': 'Existing User'}, format='json').data['name'], 'Existing User')
         self.client.credentials(HTTP_AUTHORIZATION='Token ' + other_token)
         self.assertEqual(self.client.get(url).data, {'name': 'Example Person', 'email': 'other@example.com'})
+
+    def test_notification_preferences_are_private_default_on_and_persist(self):
+        url = '/api/v1/accounts/notification-preferences/'
+        self.assertEqual(self.client.get(url).status_code, 401)
+        first = get_user_model().objects.create_user(username='first')
+        other = get_user_model().objects.create_user(username='other')
+        self.client.force_authenticate(first)
+        response = self.client.get(url)
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertEqual(len(response.data), 8)
+        self.assertTrue(all(response.data.values()))
+        self.assertEqual(self.client.patch(url, {'questions': False}, format='json').status_code, 200)
+        self.assertFalse(self.client.get(url).data['questions'])
+        self.assertEqual(self.client.patch(url, {'unknown': False}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(url, ['invalid'], format='json').status_code, 400)
+        self.client.force_authenticate(other)
+        self.assertTrue(self.client.get(url).data['questions'])
+
+    def test_avatars_are_authenticated_validated_and_account_scoped(self):
+        appearance = '/api/v1/accounts/appearance/'
+        avatars = '/api/v1/accounts/avatars/'
+        self.assertEqual(self.client.get(appearance).status_code, 401)
+        self.assertEqual(self.client.post(avatars, {'ids': [1]}, format='json').status_code, 401)
+        first = get_user_model().objects.create_user(username='avatar-first', first_name='Alex')
+        other = get_user_model().objects.create_user(username='avatar-other')
+        self.client.force_authenticate(first)
+        self.assertFalse(self.client.get(appearance).data['photo_agreed'])
+        self.assertEqual(self.client.patch(appearance, {'color': 'red'}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(appearance, {'photo_agreed': False}, format='json').status_code, 400)
+        output = io.BytesIO()
+        Image.new('RGB', (12, 8), 'red').save(output, format='PNG')
+        image = base64.b64encode(output.getvalue()).decode('ascii')
+        self.assertEqual(self.client.patch(appearance, {'image': image}, format='json').status_code, 400)
+        self.assertTrue(self.client.patch(appearance, {'photo_agreed': True}, format='json').data['photo_agreed'])
+        updated = self.client.patch(appearance, {'image': image, 'color': '#abcdef'}, format='json')
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(Image.open(io.BytesIO(base64.b64decode(updated.data['image']))).size, (96, 96))
+        self.client.force_authenticate(other)
+        self.assertFalse(self.client.get(appearance).data['photo_agreed'])
+        response = self.client.post(avatars, {'ids': [first.id, other.id]}, format='json')
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertEqual({item['user_id'] for item in response.data}, {first.id, other.id})
+        self.assertTrue(next(item for item in response.data if item['user_id'] == first.id)['image'])
+        self.assertEqual(self.client.post(avatars, {'ids': [True]}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(avatars, {'ids': [2**100]}, format='json').status_code, 400)
+        self.client.force_authenticate(first)
+        self.assertIsNone(self.client.patch(appearance, {'image': None}, format='json').data['image'])
 
     def test_two_accounts_invitation_to_completed_step(self):
         ActiveCatalog.objects.create(pk=1, revision='test-1', document=catalog())

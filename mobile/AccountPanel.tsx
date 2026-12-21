@@ -4,21 +4,42 @@ import * as SecureStore from 'expo-secure-store';
 import type { Language, Step } from './catalog';
 import GroupPanel from './GroupPanel';
 import { groupRequest, invitationToken, parseGroupNavigation } from './groups';
-import type { GroupNavigation } from './groups';
+import type { GroupDrawing, GroupNavigation, GroupStepNotices } from './groups';
 import FeedbackDialog from './FeedbackDialog';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
+import { NotificationSettings } from './notifications';
+import PrivacySettings from './PrivacySettings';
+import MessagesPanel from './MessagesPanel';
+import { parseConversationList } from './conversations';
+import { parsePrivateConversations } from './privateChatData';
+import { useNotificationSettings } from './notifications';
+import { parseAppearance } from './Avatar';
+import type { AccountAppearance } from './Avatar';
+import AvatarSettings from './AvatarSettings';
 
 type Props = {
   language: Language;
   steps: Step[];
   onOpenSnapshot: (step: Record<Language, Step>, context: { token: string; groupId: number; treatmentId: number }) => void;
-  onGroupDrawingChange: (url: string | null) => void;
-  section: 'steps' | 'groups' | 'account';
-  onNavigate: (section: 'steps' | 'groups' | 'account') => void;
+  onGroupDrawingChange: (drawing: GroupDrawing | null) => void;
+  section: 'steps' | 'groups' | 'messages' | 'account';
+  groupVisible: boolean;
+  messagesVisible: boolean;
+  onNavigate: (section: 'steps' | 'groups' | 'messages' | 'account') => void;
   onStatusChange: (signedIn: boolean, pending: number | null) => void;
+  onMessagesStatusChange: (count: number | null, error: boolean) => void;
   onSessionChange: (token: string | null, ready: boolean) => void;
+  onAvatarChange: (value: { name: string; appearance: AccountAppearance } | null) => void;
+  onRevealMessageThread: (y: number) => void;
+  onMeasureMessageScreen: (callback: (top: number, bottom: number) => void) => void;
+  stepNotices: GroupStepNotices | null;
+  onReadStepNotices: (groupId: number, stepId?: number, through?: number) => Promise<void>;
+  onRefreshStepNotices: () => void;
   requestJump: number;
+  onNavigationLoaded: (token: string, navigation: GroupNavigation) => void;
+  welcomeRevision: number;
+  welcomeGroup: { noticeId: number; groupId: number } | null;
 };
 type Mode = 'login' | 'register' | 'forgot' | 'resend' | 'link';
 type Link = { action: 'verify' | 'reset'; uid: string; token: string };
@@ -36,7 +57,7 @@ const messages = {
     forgotDescription: 'Enter your email address to receive a password reset link.',
     resendDescription: 'Enter your email address to receive another confirmation link.',
     linkDescription: 'Paste the link from your confirmation or password reset email.',
-    link: 'Open account link', linkLabel: 'Paste the confirmation or password reset link',
+    link: 'Enter confirmation link', linkLabel: 'Paste the confirmation or password reset link',
     send: 'Send', confirm: 'Continue', logout: 'Sign out', signedIn: 'Signed in',
     sent: 'If the account is eligible, an email has been sent.',
     devMail: 'Development: the email appears in the app backend log.',
@@ -52,6 +73,7 @@ const messages = {
     profileLoading: 'Loading account details…',
     profileError: 'Could not load your account details. Please try again.',
     profileSaveError: 'Could not save your name. Please try again.',
+    avatarError: 'Could not load your avatar. Please try again.',
     retry: 'Try again',
     invitationLogin: 'Sign in to use your group invitation.',
     waiting: 'Working…',
@@ -64,7 +86,7 @@ const messages = {
     forgotDescription: 'Vul je e-mailadres in om een link voor wachtwoordherstel te ontvangen.',
     resendDescription: 'Vul je e-mailadres in om opnieuw een bevestigingslink te ontvangen.',
     linkDescription: 'Plak de link uit je bevestigingsmail of wachtwoordherstelmail.',
-    link: 'Accountlink openen', linkLabel: 'Plak de bevestigingslink of wachtwoordherstellink',
+    link: 'Bevestigingslink invoeren', linkLabel: 'Plak de bevestigingslink of wachtwoordherstellink',
     send: 'Versturen', confirm: 'Doorgaan', logout: 'Uitloggen', signedIn: 'Ingelogd',
     sent: 'Als het account hiervoor in aanmerking komt, is een e-mail verstuurd.',
     devMail: 'Ontwikkelomgeving: de e-mail staat in het log van de appbackend.',
@@ -80,6 +102,7 @@ const messages = {
     profileLoading: 'Accountgegevens laden…',
     profileError: 'Je accountgegevens konden niet worden geladen. Probeer opnieuw.',
     profileSaveError: 'Je naam kon niet worden opgeslagen. Probeer opnieuw.',
+    avatarError: 'Je avatar kon niet worden geladen. Probeer opnieuw.',
     retry: 'Opnieuw proberen',
     invitationLogin: 'Log in om je groepsuitnodiging te gebruiken.',
     waiting: 'Bezig…',
@@ -150,8 +173,11 @@ function storedSession(value: string): Session {
   return { token: parsed.token, userId: parsed.userId };
 }
 
-export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupDrawingChange, section, onNavigate, onStatusChange, onSessionChange, requestJump }: Props) {
+export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupDrawingChange, section, groupVisible, messagesVisible,
+  onNavigate, onStatusChange, onMessagesStatusChange, onSessionChange, onAvatarChange, onRevealMessageThread, onMeasureMessageScreen,
+  stepNotices, onReadStepNotices, onRefreshStepNotices, requestJump, onNavigationLoaded, welcomeRevision, welcomeGroup }: Props) {
   const t = messages[language];
+  const { values: notificationPreferences } = useNotificationSettings();
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -165,7 +191,14 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
   const [navigation, setNavigation] = useState<GroupNavigation | null>(null);
   const [navigationError, setNavigationError] = useState(false);
   const [navigationAttempt, setNavigationAttempt] = useState(0);
+  const [unreadAttempt, setUnreadAttempt] = useState(0);
+  const [messageCounts, setMessageCounts] = useState<{ channels: number; private: number } | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [appearance, setAppearance] = useState<AccountAppearance | null>(null);
+  const profileOwner = useRef<string | null>(null);
+  const appearanceOwner = useRef<string | null>(null);
+  const [appearanceError, setAppearanceError] = useState(false);
+  const [appearanceAttempt, setAppearanceAttempt] = useState(0);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState(false);
   const [profileAttempt, setProfileAttempt] = useState(0);
@@ -221,16 +254,20 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
 
   useEffect(() => {
     let active = true;
+    profileOwner.current = null;
     setProfile(null);
     setProfileError(false);
     setEditingName(false);
-    if (!session || section !== 'account' || mode === 'link') {
+    if (!session || mode === 'link') {
       setProfileLoading(false);
       return () => { active = false; };
     }
     setProfileLoading(true);
     request('profile', null, language, session.token, 'GET').then((value) => {
-      if (active) setProfile(parseProfile(value));
+      if (active) {
+        profileOwner.current = session.token;
+        setProfile(parseProfile(value));
+      }
     }).catch((error) => {
       console.warn('Account details could not be loaded:', error);
       if (active) setProfileError(true);
@@ -238,7 +275,31 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       if (active) setProfileLoading(false);
     });
     return () => { active = false; };
-  }, [session, section, mode, language, profileAttempt]);
+  }, [session, mode, language, profileAttempt]);
+
+  useEffect(() => {
+    let active = true;
+    appearanceOwner.current = null;
+    setAppearance(null);
+    setAppearanceError(false);
+    if (session) {
+      groupRequest(session.token, 'accounts/appearance/').then(parseAppearance).then((value) => {
+        if (active) {
+          appearanceOwner.current = session.token;
+          setAppearance(value);
+        }
+      }).catch((cause) => {
+        console.warn('Avatar could not be loaded:', cause);
+        if (active) setAppearanceError(true);
+      });
+    }
+    return () => { active = false; };
+  }, [session, appearanceAttempt]);
+
+  useEffect(() => {
+    onAvatarChange(session && profile && appearance && profileOwner.current === session.token &&
+      appearanceOwner.current === session.token ? { name: profile.name, appearance } : null);
+  }, [session, profile, appearance, onAvatarChange]);
 
   useEffect(() => {
     let active = true;
@@ -256,6 +317,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
           setNavigation(next);
           setNavigationError(false);
           onStatusChange(true, next.pending_count);
+          onNavigationLoaded(token, next);
         }
       } catch (error) {
         console.warn('Group navigation could not be refreshed:', error);
@@ -271,7 +333,51 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       if (state === 'active') void refresh();
     });
     return () => { active = false; clearInterval(timer); subscription.remove(); };
-  }, [session, navigationAttempt, onStatusChange]);
+  }, [session, navigationAttempt, onStatusChange, onNavigationLoaded, welcomeRevision]);
+
+  useEffect(() => {
+    let active = true;
+    if (!session || !notificationPreferences || !navigation) {
+      setMessageCounts(null);
+      onMessagesStatusChange(null, false);
+      return () => { active = false; };
+    }
+    const token = session.token;
+    const preferences = notificationPreferences;
+    let latest = 0;
+    async function refresh() {
+      const requestId = ++latest;
+      try {
+        const [channels, privateChats] = await Promise.all([
+          preferences.group_messages && navigation?.last_group_id
+            ? groupRequest(token, `groups/${navigation.last_group_id}/conversations/`).then(parseConversationList)
+            : Promise.resolve(null),
+          preferences.private_messages
+            ? groupRequest(token, 'private-conversations/').then(parsePrivateConversations)
+            : Promise.resolve([]),
+        ]);
+        if (active && requestId === latest) {
+          const counts = {
+            channels: channels?.conversations.reduce((sum, item) => sum + item.unread, 0) ?? 0,
+            private: privateChats.reduce((sum, item) => sum + item.unread, 0),
+          };
+          setMessageCounts(counts);
+          onMessagesStatusChange(counts.channels + counts.private, false);
+        }
+      } catch (cause) {
+        console.warn('Message notifications could not be refreshed:', cause);
+        if (active && requestId === latest) {
+          setMessageCounts(null);
+          onMessagesStatusChange(null, true);
+        }
+      }
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), 15000);
+    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') void refresh(); });
+    return () => { active = false; clearInterval(timer); subscription.remove(); };
+  }, [session, navigation?.last_group_id, notificationPreferences?.group_messages,
+    notificationPreferences?.private_messages, unreadAttempt, onMessagesStatusChange]);
 
   async function submit() {
     if (mode === 'register' && !name.trim()) {
@@ -331,6 +437,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
     try {
       const updated = parseProfile(await request('profile', { name: profileName }, language, token, 'PATCH'));
       if (sessionToken.current === token) {
+        profileOwner.current = token;
         setProfile(updated);
         setEditingName(false);
       }
@@ -424,6 +531,16 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
               </View>
             </>
           ) : null}
+          {appearanceError ? <View>
+            <Text accessibilityRole="alert" style={styles.message}>{t.avatarError}</Text>
+            {button(t.retry, () => setAppearanceAttempt((value) => value + 1))}
+          </View> : null}
+          {profile && appearance ? <AvatarSettings token={session.token} language={language} name={profile.name}
+            appearance={appearance} onChange={(value) => {
+              if (sessionToken.current === session.token) setAppearance(value);
+            }} /> : null}
+          <NotificationSettings language={language} />
+          <PrivacySettings token={session.token} language={language} active={section === 'account'} />
           {button(t.logout, logout)}
         </View>
       ) : (
@@ -446,6 +563,13 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
         </View>
       )}
     </View>
+    {section === 'messages' && session ? <MessagesPanel key={session.token} token={session.token}
+      groupId={navigation?.last_group_id ?? null} navigationLoading={!navigation && !navigationError}
+      navigationError={!navigation && navigationError} onRetryNavigation={() => setNavigationAttempt((value) => value + 1)}
+      language={language} active={messagesVisible} unreadCounts={messageCounts}
+      onOpenGroups={() => onNavigate('groups')} onRevealMessageThread={onRevealMessageThread}
+      onMeasureMessageScreen={onMeasureMessageScreen}
+      onUnreadChanged={() => setUnreadAttempt((value) => value + 1)} /> : null}
     <View style={section !== 'groups' && styles.hidden}>
       {incomingInvitation && !session ? (
         <View style={styles.panel}>
@@ -463,8 +587,11 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
         userId={session?.userId ?? null} steps={steps} incomingInvitation={session ? incomingInvitation : null}
         onInvitationHandled={() => setIncomingInvitation(null)} onOpenSnapshot={onOpenSnapshot}
         onGroupDrawingChange={onGroupDrawingChange}
-        active={section === 'groups'} navigation={session ? navigation : null} onRequireLogin={() => onNavigate('account')}
-        onNavigationChanged={() => setNavigationAttempt((value) => value + 1)} requestJump={requestJump} />
+        active={section === 'groups'} conversationsActive={groupVisible}
+        navigation={session ? navigation : null} onRequireLogin={() => onNavigate('account')}
+        onNavigationChanged={() => { setNavigationAttempt((value) => value + 1); onRefreshStepNotices(); }}
+        onRevealMessageThread={onRevealMessageThread} onMeasureMessageScreen={onMeasureMessageScreen}
+        stepNotices={stepNotices} onReadStepNotices={onReadStepNotices} requestJump={requestJump} welcomeGroup={welcomeGroup} />
     </View>
     </>
   );

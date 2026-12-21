@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupFilterQuery, invitationToken, parseArchivedGroups, parseGroupDetail, parseGroupNavigation, parseGroups, parsePreparation, parseTreatments, selectTreatment } from './groups.ts';
-import { groupDiscussionMessages, parseDiscussion, parseProgress } from './mediaInteractions.ts';
+import { groupFilterQuery, invitationToken, parseArchivedGroups, parseGroupDetail, parseGroupNavigation, parseGroupStepNotices, parseGroupStepStatus, parseGroups, parsePreparation, parseRequests, parseStepProposals, parseTreatments, selectTreatment } from './groups.ts';
+import { groupDiscussionMessages, parseDiscussion, parseGroupMediaImage, parseMediaSummary, parseProgress, visibleReactionEmoji } from './mediaInteractions.ts';
+import { messageLinks, messagePagePath, parseConversation, parseConversationList, parseMessagePage } from './conversations.ts';
+import { parsePrivateConversation, parsePrivateRecipients } from './privateChatData.ts';
+import { messageIsVisible } from './messageVisibility.ts';
 
 const group = {
   id: 1, name: 'Group', city: '', language: 'nl', description: '', meeting_time: '',
@@ -16,26 +19,121 @@ const step = {
   urls: { en: 'https://example.org/step/1', nl: 'https://example.org/stap/1' },
 };
 
+test('prioritizes used reactions and fits suggestions into available width', () => {
+  assert.deepEqual(visibleReactionEmoji({ '🔥': 2, '👍': 1 }, '🔥', true, 166, {}),
+    ['👍', '🔥', '❤️', '🙏']);
+  assert.deepEqual(visibleReactionEmoji({ '🔥': 2 }, '🔥', true, 124, {}),
+    ['🔥', '👍', '❤️']);
+  assert.deepEqual(visibleReactionEmoji({ '🔥': 2 }, '🔥', true, 124, { '🔥': 60 }),
+    ['🔥', '👍']);
+  assert.deepEqual(visibleReactionEmoji({ '🔥': 2 }, '💡', false, 40, {}), ['🔥', '💡']);
+  assert.deepEqual(visibleReactionEmoji({ '👍': 1, '❤️': 1, '🙏': 1, '😊': 1, '🔥': 1 }, '', true, 80, {}),
+    ['👍', '❤️', '🙏', '😊', '🔥']);
+});
+
+test('encodes conversation pagination', () => {
+  assert.equal(messagePagePath('messages/'), 'messages/');
+  assert.equal(messagePagePath('messages/', { before: 12 }), 'messages/?before=12');
+  assert.equal(messagePagePath('messages/', { after: 0 }), 'messages/?after=0');
+});
+
+test('only marks sufficiently visible messages as read', () => {
+  assert.equal(messageIsVisible(100, 80, 90, 200), true);
+  assert.equal(messageIsVisible(100, 80, 120, 240), false);
+  assert.equal(messageIsVisible(0, 1000, 100, 500), true);
+  assert.equal(messageIsVisible(450, 1000, 100, 500), false);
+  assert.equal(messageIsVisible(0, 10, 100, 100), false);
+});
+
+test('validates personal group step notification snapshots', () => {
+  const value = { last_group_id: 1, groups: [{ id: 1, unread: 2, through: 7, steps: [{ id: 3, unread: 2 }] }] };
+  assert.deepEqual(parseGroupStepNotices(value), value);
+  assert.throws(() => parseGroupStepNotices({ ...value, groups: [{ ...value.groups[0], unread: 3 }] }));
+  assert.throws(() => parseGroupStepNotices({ ...value, groups: [value.groups[0], value.groups[0]] }));
+});
+
+test('validates private recipients and personal unread status', () => {
+  const conversation = { id: 2, other: { id: 3, name: 'Example' }, unread: 1, first_unread: 42 };
+  assert.deepEqual(parsePrivateConversation(conversation), conversation);
+  assert.throws(() => parsePrivateConversation({ ...conversation, first_unread: null }));
+  assert.deepEqual(parsePrivateRecipients([{ id: 3, name: 'Example' }]), [{ id: 3, name: 'Example' }]);
+  assert.throws(() => parsePrivateRecipients([{ id: 0, name: 'Example' }]));
+});
+
+test('validates conversation lists and paginated messages', () => {
+  const channel = { id: 1, step_id: null, name: 'Group', icon: 'heart', image_updated_at: null, unread: 0, first_unread: null };
+  const conversation = { id: 2, step_id: 1, name: '', icon: 'chat', image_updated_at: null, unread: 0, first_unread: null };
+  assert.deepEqual(parseConversationList({ conversations: [channel, conversation], can_write: true }),
+    { conversations: [channel, conversation], can_write: true });
+  assert.throws(() => parseConversation({ ...conversation, step_id: 78 }));
+  assert.throws(() => parseConversation({ ...channel, name: '' }));
+  assert.throws(() => parseConversation({ ...channel, icon: 'invalid' }));
+  const message = { id: 2, user_id: 1, name: 'Member', own: true, text: 'Hello', reply_to: 1, created_at: '2026-01-01',
+    reactions: { '👍': 2 }, reactors: [{ user_id: 1, name: 'Member', emoji: '👍' }], own_reaction: '👍', read: true, has_image: false };
+  const page = { messages: [message], more: false, can_write: true };
+  assert.deepEqual(parseMessagePage(page), page);
+  assert.throws(() => parseMessagePage(page, 'query'));
+  assert.deepEqual(parseMessagePage({ ...page, search: 'query' }, 'query'), page);
+  assert.throws(() => parseMessagePage({ ...page, messages: [message, message] }));
+  assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, reply_to: '1' }] }));
+  assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, has_image: 'yes' }] }));
+  assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, reactions: { '👍': 0 } }] }));
+  assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, reactors: [{ user_id: 0, name: '', emoji: '👍' }] }] }));
+});
+
+test('only extracts safe web links from message text', () => {
+  assert.deepEqual(messageLinks('See (https://example.org/a), https://example.org/b?q=1! and https://example.org/a'),
+    ['https://example.org/a', 'https://example.org/b?q=1']);
+  assert.deepEqual(messageLinks('javascript:alert(1) https://user:pass@example.org/ http://[broken'), []);
+});
+
 test('validates media progress and discussion responses', () => {
   const id = '12345678-1234-5678-9234-567812345678';
   const progress = { media: [{ index: 0, id }, { index: 1, id: null }], completed: [id, 'bible'],
     statuses: { [id]: 'skipped', bible: 'viewed' },
-    summaries: { [id]: { reactions: { '🎉': 2 }, own_reaction: '🎉', unread: 1 } }, can_write: true };
+    summaries: { [id]: { reactions: { '🎉': 2 }, reactors: [], own_reaction: '🎉', unread: 1,
+      unread_by_section: { question: 1, comment: 0 } } }, questions_unread: 2, can_write: true };
+  assert.deepEqual(parseMediaSummary(progress.summaries[id]), progress.summaries[id]);
+  assert.throws(() => parseMediaSummary({ ...progress.summaries[id], unread_by_section: { question: 0, comment: 0 } }));
   assert.deepEqual(parseProgress(progress), progress);
+  assert.throws(() => parseProgress({ ...progress, questions_unread: -1 }));
+  assert.throws(() => parseProgress({ ...progress, questions_unread: undefined }));
   assert.throws(() => parseProgress({ ...progress, completed: ['other'] }));
   assert.throws(() => parseProgress({ ...progress, media: [{ index: 1, id }] }));
   assert.throws(() => parseProgress({ ...progress, statuses: { [id]: 'unknown', bible: 'viewed' } }));
   assert.throws(() => parseProgress({ ...progress, summaries: { [id]: { reactions: {}, own_reaction: '', unread: -1 } } }));
-  const discussion = { messages: [{ id: 1, user_id: 1, own: true, kind: 'question', text: 'Why?', reply_to: null,
-    created_at: '2026-01-01' }], reactions: [{ user_id: 1, emoji: '👍' }], own_reaction: '👍' };
+  assert.throws(() => parseProgress({ ...progress, summaries: { [id]: {
+    reactions: {}, own_reaction: '', unread: 1, unread_by_section: { question: 1, comment: 1 },
+  } } }));
+  const discussion = { messages: [{ id: 1, user_id: 1, name: 'Alex', own: true, can_delete: true, kind: 'question', text: 'Why?', reply_to: null,
+    created_at: '2026-01-01', has_image: false, reactors: [], own_reaction: '' }], reactions: [{ user_id: 1, emoji: '👍', name: 'Alex' }], own_reaction: '👍' };
   assert.deepEqual(parseDiscussion(discussion), discussion);
+  assert.equal(parseDiscussion({ ...discussion, messages: [{ ...discussion.messages[0], name: null }] }).messages[0].name, null);
+  const { name: _name, ...olderMessage } = discussion.messages[0];
+  assert.equal(parseDiscussion({ ...discussion, messages: [olderMessage] }).messages[0].name, null);
+  assert.throws(() => parseDiscussion({ ...discussion, messages: [{ ...discussion.messages[0], name: 7 }] }));
+  assert.equal(parseDiscussion({ ...discussion, reactions: [{ user_id: 1, emoji: '👍' }] }).reactions[0].name, null);
+  assert.throws(() => parseDiscussion({ ...discussion, reactions: [{ user_id: 1, emoji: '👍', name: 7 }] }));
+  assert.throws(() => parseDiscussion({ ...discussion, messages: [{ ...discussion.messages[0], can_delete: 'yes' }] }));
   assert.throws(() => parseDiscussion({ ...discussion, reactions: [{ user_id: 1, emoji: 'unexpected' }] }));
   assert.throws(() => parseDiscussion({ ...discussion, messages: [{ ...discussion.messages[0], reply_to: 2 }] }));
   assert.throws(() => parseDiscussion({ ...discussion, messages: [{ ...discussion.messages[0], reply_to: 1 }] }));
+  const photo = { ...discussion.messages[0], text: '', has_image: true,
+    reactors: [{ user_id: 1, emoji: '❤️', name: 'Alex' }], own_reaction: '❤️' };
+  assert.deepEqual(parseDiscussion({ ...discussion, messages: [photo] }).messages[0], photo);
+  assert.throws(() => parseDiscussion({ ...discussion, messages: [{ ...photo, has_image: false }] }));
+  assert.throws(() => parseDiscussion({ ...discussion, messages: [{ ...photo, reactors: [{ user_id: 1, emoji: 'invalid', name: null }] }] }));
+});
+
+test('accepts only encoded private preview images', () => {
+  assert.equal(parseGroupMediaImage({ image: '/9j/2Q==' }), 'data:image/jpeg;base64,/9j/2Q==');
+  for (const image of ['', 'bad', 'aa==junk', 'data:image/jpeg;base64,AAAA']) {
+    assert.throws(() => parseGroupMediaImage({ image }));
+  }
 });
 
 test('keeps answers with their original question or comment', () => {
-  const message = (id, kind, reply_to) => ({ id, kind, reply_to, user_id: 1, own: true, text: `Message ${id}`, created_at: '2026-01-01' });
+  const message = (id, kind, reply_to) => ({ id, kind, reply_to, user_id: 1, own: true, can_delete: true, text: `Message ${id}`, created_at: '2026-01-01' });
   const messages = [message(1, 'question', null), message(5, 'question', null), message(2, 'comment', 1),
     message(3, 'comment', 2), message(4, 'comment', null)];
   const result = groupDiscussionMessages(messages);
@@ -65,15 +163,47 @@ test('validates private preparation responses', () => {
 });
 
 test('validates account-specific group navigation and request counts', () => {
-  const navigation = { last_group_id: 1, pending_count: 2, pending_groups: [{ id: 1, name: 'Group', count: 2 }] };
+  const navigation = { last_group_id: 1, pending_count: 2, pending_groups: [{ id: 1, name: 'Group', count: 2 }],
+    invitation_groups: [{ id: 1, count: 1 }], welcomes: [{ id: 3, first_group: true, group }] };
   assert.deepEqual(parseGroupNavigation(navigation), navigation);
   assert.throws(() => parseGroupNavigation({ ...navigation, pending_count: 1 }));
   assert.throws(() => parseGroupNavigation({ ...navigation, pending_groups: [{ id: 1, name: 'Group', count: -1 }] }));
   assert.throws(() => parseGroupNavigation({ ...navigation, last_group_id: 0 }));
+  assert.throws(() => parseGroupNavigation({ ...navigation, invitation_groups: [{ id: 1, count: 0 }] }));
+  assert.throws(() => parseGroupNavigation({ ...navigation, welcomes: [{ id: 3, first_group: 'yes', group }] }));
+});
+
+test('requires a returning-member indicator for history decisions', () => {
+  const request = { id: 1, user_id: 2, email: 'member@example.invalid', created_at: '2026-01-01', returning: false };
+  assert.deepEqual(parseRequests([request]), [request]);
+  assert.throws(() => parseRequests([{ ...request, returning: 'false' }]));
+});
+
+test('validates grouped step proposals and their proposers', () => {
+  const proposal = { step_id: 1, mine: true, proposers: [{ id: 1, name: 'Member' }, { id: 2, name: '' }] };
+  assert.deepEqual(parseStepProposals([proposal]), [proposal]);
+  assert.throws(() => parseStepProposals([proposal, proposal]));
+  assert.throws(() => parseStepProposals([{ ...proposal, proposers: [] }]));
+  assert.throws(() => parseStepProposals([{ ...proposal, proposers: [proposal.proposers[0], proposal.proposers[0]] }]));
+  assert.throws(() => parseStepProposals([{ ...proposal, mine: 'true' }]));
+});
+
+test('validates group step status and rejects inconsistent responses', () => {
+  const value = { group: { id: 1, name: 'Group' }, steps: [
+    { id: 1, status: 'completed' }, { id: 2, status: 'active' },
+  ] };
+  assert.deepEqual(parseGroupStepStatus(value), { group: value.group, steps: { 1: 'completed', 2: 'active' } });
+  assert.deepEqual(parseGroupStepStatus({ group: null, steps: [] }), { group: null, steps: {} });
+  assert.throws(() => parseGroupStepStatus({ group: null, steps: value.steps }));
+  assert.throws(() => parseGroupStepStatus({ ...value, steps: [value.steps[0], value.steps[0]] }));
+  assert.throws(() => parseGroupStepStatus({ ...value, steps: [{ id: 78, status: 'active' }] }));
+  assert.throws(() => parseGroupStepStatus({ ...value, steps: [{ id: 1, status: 'skipped' }] }));
 });
 
 test('validates group membership information', () => {
-  assert.equal(parseGroups({ mine: [group], discoverable: [] }).mine[0].name, 'Group');
+  const groups = { mine: [group], discoverable: [], requested_group_ids: [2] };
+  assert.deepEqual(parseGroups(groups), groups);
+  assert.throws(() => parseGroups({ ...groups, requested_group_ids: [2, 2] }));
   assert.deepEqual(parseArchivedGroups([{ id: 1, name: 'Group' }]), [{ id: 1, name: 'Group' }]);
   assert.throws(() => parseArchivedGroups([{ id: 0, name: 'Group' }]));
   assert.deepEqual(parseGroupDetail({

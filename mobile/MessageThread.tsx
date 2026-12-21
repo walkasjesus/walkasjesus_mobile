@@ -1,0 +1,530 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
+import { ActivityIndicator, AppState, Keyboard, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
+import type { Language } from './catalog';
+import { messageLinks, messagePagePath, parseMessagePage } from './conversations';
+import type { ConversationMessage } from './conversations';
+import { groupRequest, GroupRequestError } from './groups';
+import { interactionStyles } from './interactionStyles';
+import { messageIsVisible } from './messageVisibility';
+import FeedbackDialog from './FeedbackDialog';
+import MessagePhoto from './MessagePhoto';
+import ReactionPicker from './ReactionPicker';
+import { useAvatars, usePhotoAgreement } from './Avatar';
+import ForwardPicker from './ForwardPicker';
+import { Text, TextInput } from './ReadableText';
+import { theme } from './theme';
+
+type Props = {
+  token: string; path: string; language: Language; active: boolean; firstUnread: number | null;
+  privateChat?: boolean; onUnreadChanged: () => void;
+  onReveal?: (y: number) => void;
+  onMeasureScreen: (callback: (top: number, bottom: number) => void) => void;
+};
+
+function accessRevoked(cause: unknown): boolean {
+  return cause instanceof GroupRequestError && (cause.status === 401 || cause.status === 403 || cause.status === 404);
+}
+
+const copy = {
+  en: {
+    loading: 'Loading messages…', error: 'Messages could not be loaded or updated. Try again.',
+    retry: 'Try again', earlier: 'Earlier messages', later: 'Later messages', empty: 'No messages yet.',
+    input: 'Your message', send: 'Send', reply: 'Reply', replying: 'Replying to {name}', cancel: 'Cancel',
+    edit: 'Edit', save: 'Save', remove: 'Delete', confirm: 'Delete this message?',
+    confirmGroup: 'Delete this message? Former members may still see their previously accessible version.',
+    search: 'Search messages', searchAction: 'Search', clear: 'Clear search', noResults: 'No messages found.',
+    readonly: 'You can read your accessible history.', replyTo: 'In reply to message {id}',
+    sent: 'Sent', read: 'Read by recipient', member: 'Member {id}', whoReacted: 'Who reacted?', hideReactions: 'Hide reactions',
+    photo: 'Add photo', photoSelected: 'Photo selected', removePhoto: 'Remove selected photo',
+    confirmPhoto: 'Share this photo in the conversation? Confirm that you have permission to share it. Location and other image metadata are removed.',
+    photoError: 'The photo could not be selected. Choose a JPEG, PNG or WebP up to 1.5 MB.',
+    shared: 'Photos and links', backToMessages: 'Back to messages', sharedEmpty: 'No photos or links on this page.',
+    moreShared: 'Earlier messages', sharedError: 'Photos and links could not be loaded. Try again.',
+    linkError: 'The link could not be opened.',
+    actions: 'Message actions', copy: 'Copy', forward: 'Forward',
+    avatarError: 'Some avatars could not be loaded.',
+    agreement: 'I only share photos I have permission to share and respect the privacy of others.',
+  },
+  nl: {
+    loading: 'Berichten laden…', error: 'Berichten konden niet worden geladen of gewijzigd. Probeer opnieuw.',
+    retry: 'Opnieuw proberen', earlier: 'Eerdere berichten', later: 'Latere berichten', empty: 'Nog geen berichten.',
+    input: 'Je bericht', send: 'Versturen', reply: 'Beantwoorden', replying: 'Antwoord aan {name}', cancel: 'Annuleren',
+    edit: 'Bewerken', save: 'Opslaan', remove: 'Verwijderen', confirm: 'Dit bericht verwijderen?',
+    confirmGroup: 'Dit bericht verwijderen? Oud-leden kunnen hun eerder toegankelijke versie nog zien.',
+    search: 'Berichten zoeken', searchAction: 'Zoeken', clear: 'Zoekopdracht wissen', noResults: 'Geen berichten gevonden.',
+    readonly: 'Je kunt je toegankelijke geschiedenis lezen.', replyTo: 'Antwoord op bericht {id}',
+    sent: 'Verstuurd', read: 'Gelezen door ontvanger', member: 'Lid {id}', whoReacted: 'Wie reageerde?', hideReactions: 'Reacties verbergen',
+    photo: 'Foto toevoegen', photoSelected: 'Foto gekozen', removePhoto: 'Gekozen foto verwijderen',
+    confirmPhoto: 'Deze foto delen in het gesprek? Bevestig dat je de foto mag delen. Locatie en andere afbeeldingsgegevens worden verwijderd.',
+    photoError: 'De foto kon niet worden gekozen. Kies een JPEG, PNG of WebP van maximaal 1,5 MB.',
+    shared: 'Foto’s en links', backToMessages: 'Terug naar berichten', sharedEmpty: 'Geen foto’s of links op deze pagina.',
+    moreShared: 'Eerdere berichten', sharedError: 'Foto’s en links konden niet worden geladen. Probeer opnieuw.',
+    linkError: 'De link kon niet worden geopend.',
+    actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen',
+    avatarError: 'Sommige avatars konden niet worden geladen.',
+    agreement: 'Ik deel alleen foto’s waarvoor ik toestemming heb en houd rekening met de privacy van anderen.',
+  },
+} as const;
+
+export default function MessageThread({ token, path, language, active, firstUnread, privateChat = false, onUnreadChanged, onReveal, onMeasureScreen }: Props) {
+  const t = copy[language];
+  const { height: windowHeight } = useWindowDimensions();
+  const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [canWrite, setCanWrite] = useState(false);
+  const [older, setOlder] = useState(false);
+  const [later, setLater] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [viewLatest, setViewLatest] = useState(false);
+  const [text, setText] = useState('');
+  const [reply, setReply] = useState<ConversationMessage | null>(null);
+  const [edit, setEdit] = useState<number | null>(null);
+  const [removeId, setRemoveId] = useState<number | null>(null);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState(false);
+  const [linkError, setLinkError] = useState(false);
+  const [shared, setShared] = useState(false);
+  const [sharedMessages, setSharedMessages] = useState<ConversationMessage[]>([]);
+  const [sharedMore, setSharedMore] = useState(false);
+  const [sharedError, setSharedError] = useState(false);
+  const [sharedLoading, setSharedLoading] = useState(false);
+  const [expandedEmoji, setExpandedEmoji] = useState<number | null>(null);
+  const [reactionPanel, setReactionPanel] = useState<{ id: number; emoji: string | null } | null>(null);
+  const [actionsId, setActionsId] = useState<number | null>(null);
+  const [forwardId, setForwardId] = useState<number | null>(null);
+  const agreement = usePhotoAgreement(token);
+  const avatars = useAvatars(token, messages.flatMap((message) => message.reactors.map((reactor) => reactor.user_id)));
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const readEnabled = useRef(false);
+  readEnabled.current = active && foreground && !keyboardVisible && removeId === null && !loading &&
+    !shared && !agreement.confirm && !pickingPhoto &&
+    (typeof document === 'undefined' || document.visibilityState === 'visible');
+  const viewport = useRef<ComponentRef<typeof ScrollView>>(null);
+  const nodes = useRef(new Map<number, ComponentRef<typeof View>>());
+  const pendingReads = useRef(new Set<number>());
+  const revision = useRef(0);
+  const revealPending = useRef(true);
+  const scrollEndPending = useRef(false);
+  const currentMessages = useRef(messages);
+  currentMessages.current = messages;
+  const callback = useRef(onUnreadChanged);
+  callback.current = onUnreadChanged;
+
+  function clearRevokedAccess(cause: unknown) {
+    if (accessRevoked(cause)) {
+      setMessages([]);
+      setSharedMessages([]);
+      setShared(false);
+      setCanWrite(false);
+      setPhoto(null);
+    }
+  }
+
+  useEffect(() => {
+    const app = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') readEnabled.current = false;
+      setForeground(state === 'active');
+    });
+    const show = Keyboard.addListener('keyboardDidShow', () => { readEnabled.current = false; setKeyboardVisible(true); });
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    const visibility = () => {
+      if (document.visibilityState !== 'visible') readEnabled.current = false;
+      setForeground(AppState.currentState === 'active' && document.visibilityState === 'visible');
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibility);
+    return () => {
+      app.remove(); show.remove(); hide.remove();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibility);
+    };
+  }, []);
+
+  async function load(cursor?: { before: number } | { after: number }) {
+    const data = search
+      ? await groupRequest(token, `${path}search/`, 'POST', { q: search, ...cursor })
+      : await groupRequest(token, messagePagePath(path, cursor));
+    const page = parseMessagePage(data, search || undefined);
+    if (privateChat && page.messages.some((item) => typeof item.peer_read !== 'boolean')) {
+      throw new Error('Invalid private read receipt');
+    }
+    return page;
+  }
+
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    const start = revision.current;
+    setLoading(true);
+    setError(false);
+    setCanWrite(false);
+    setMessages([]);
+    const anchor = !search && !viewLatest ? firstUnread : null;
+    scrollEndPending.current = anchor === null && !search;
+    load(anchor === null ? undefined : { after: anchor - 1 }).then((page) => {
+      if (!current || start !== revision.current) return;
+      setMessages(page.messages);
+      setCanWrite(page.can_write);
+      setOlder(anchor === null ? page.more : anchor > 1);
+      setLater(anchor !== null && page.more);
+      viewport.current?.scrollTo({ y: 0, animated: false });
+    }).catch((cause) => {
+      console.warn('Messages could not be loaded:', cause);
+      if (current) { clearRevokedAccess(cause); setError(true); }
+    }).finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [active, token, path, search, attempt, firstUnread, viewLatest]);
+
+  useEffect(() => {
+    if (!active || loading || !messages.length) return;
+    const frame = requestAnimationFrame(() => {
+      if (scrollEndPending.current) {
+        viewport.current?.scrollToEnd({ animated: false });
+        scrollEndPending.current = false;
+      } else if (revealPending.current && firstUnread !== null && onReveal) {
+        viewport.current?.measureInWindow((_x, y, width, height) => {
+          if (width > 0 && height > 0) { revealPending.current = false; onReveal(y); }
+        });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, loading, messages, firstUnread, onReveal]);
+
+  useEffect(() => {
+    if (!active || loading) return;
+    let current = true;
+    let running = false;
+    async function refresh() {
+      if (running) return;
+      running = true;
+      const start = revision.current;
+      try {
+        const loaded = currentMessages.current;
+        if (!loaded.length) {
+          const page = await load();
+          if (current && revision.current === start) {
+            setMessages(page.messages);
+            setCanWrite(page.can_write);
+            setOlder(page.more);
+            setError(false);
+          }
+          return;
+        }
+        let cursor = loaded[0].id - 1;
+        const fresh: ConversationMessage[] = [];
+        let more = true;
+        while (more && current && fresh.length < loaded.length + 50) {
+          const page = await load({ after: cursor });
+          fresh.push(...page.messages);
+          more = page.more;
+          if (page.messages.length) cursor = page.messages[page.messages.length - 1].id;
+          else if (more) throw new Error('Invalid message cursor page');
+          if (current && revision.current === start) setCanWrite(page.can_write);
+        }
+        if (current && revision.current === start) {
+          setMessages(fresh);
+          setLater(more);
+          setError(false);
+        }
+      } catch (cause) {
+        console.warn('Messages could not be refreshed:', cause);
+        if (current) { clearRevokedAccess(cause); setError(true); }
+      } finally { running = false; }
+    }
+    const timer = setInterval(() => void refresh(), 15000);
+    return () => { current = false; clearInterval(timer); };
+  }, [active, loading, token, path, search]);
+
+  useEffect(() => {
+    if (!readEnabled.current || !messages.length) return;
+    let current = true;
+    function checkVisible() {
+      const unread = currentMessages.current.filter((item) => !item.own && !item.read && !pendingReads.current.has(item.id));
+      if (!unread.length) return;
+      viewport.current?.measureInWindow((_x, y, width, height) => {
+        if (!current || !readEnabled.current || width <= 0 || height <= 0) return;
+        onMeasureScreen((screenTop, screenBottom) => {
+          if (!current || !readEnabled.current) return;
+          const top = Math.max(0, screenTop, y);
+          const bottom = Math.min(windowHeight, screenBottom, y + height);
+          if (bottom <= top) return;
+          const checks = unread.map((item) => new Promise<number | null>((resolve) => {
+            const node = nodes.current.get(item.id);
+            if (!node) { resolve(null); return; }
+            node.measureInWindow((_mx, my, mw, mh) => {
+              resolve(mw > 0 && messageIsVisible(my, mh, top, bottom) ? item.id : null);
+            });
+          }));
+          void Promise.all(checks).then(async (results) => {
+            if (!current || !readEnabled.current) return;
+            const ids = results.filter((id): id is number => id !== null && !pendingReads.current.has(id));
+            if (!ids.length) return;
+            ids.forEach((id) => pendingReads.current.add(id));
+            try {
+              const result = await groupRequest(token, `${path}read/`, 'POST', { ids });
+              if (!result || typeof result !== 'object' || !('unread' in result) || typeof result.unread !== 'number' ||
+                  !Number.isInteger(result.unread) || result.unread < 0) throw new Error('Invalid read response');
+              if (current) {
+                revision.current += 1;
+                setMessages((items) => items.map((item) => ids.includes(item.id) ? { ...item, read: true } : item));
+                callback.current();
+              }
+            } catch (cause) {
+              console.warn('Messages could not be marked read:', cause);
+              if (current) setError(true);
+            } finally {
+              ids.forEach((id) => pendingReads.current.delete(id));
+            }
+          });
+        });
+      });
+    }
+    checkVisible();
+    const timer = setInterval(checkVisible, 750);
+    return () => { current = false; clearInterval(timer); };
+  }, [active, foreground, keyboardVisible, loading, messages, path, token, windowHeight, removeId, shared, agreement.confirm, pickingPhoto, onMeasureScreen]);
+
+  async function choosePhoto() {
+    setPickingPhoto(true);
+    setPhotoError(false);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.8 });
+      if (result.canceled) return;
+      const value = result.assets[0]?.base64;
+      if (!value || value.length > 2_000_000) throw new Error('Image missing or too large');
+      setPhoto(value);
+    } catch (cause) {
+      console.warn('Message photo could not be selected:', cause);
+      setPhotoError(true);
+    } finally { setPickingPhoto(false); }
+  }
+
+  async function loadShared(before?: number) {
+    if (sharedLoading) return;
+    setSharedLoading(true);
+    setSharedError(false);
+    try {
+      const page = parseMessagePage(await groupRequest(token, messagePagePath(path, before ? { before } : undefined)));
+      setSharedMessages((items) => before ? [...page.messages, ...items] : page.messages);
+      setSharedMore(page.more);
+    } catch (cause) {
+      console.warn('Shared photos and links could not be loaded:', cause);
+      clearRevokedAccess(cause);
+      setSharedError(true);
+      if (accessRevoked(cause)) setError(true);
+    } finally { setSharedLoading(false); }
+  }
+
+  async function openLink(url: string) {
+    setLinkError(false);
+    try { await Linking.openURL(url); }
+    catch (cause) { console.warn('Message link could not be opened:', cause); setLinkError(true); }
+  }
+
+  function links(message: ConversationMessage) {
+    return messageLinks(message.text).map((url) => <Pressable key={url} accessibilityRole="link"
+      accessibilityLabel={url} onPress={() => void openLink(url)}>
+      <Text style={styles.action}>{url}</Text>
+    </Pressable>);
+  }
+
+  async function run(action: () => Promise<void>, reload = true) {
+    if (busy) return;
+    setBusy(true);
+    setError(false);
+    try {
+      await action();
+      if (reload) { revision.current += 1; setAttempt((value) => value + 1); }
+      callback.current();
+    } catch (cause) {
+      console.warn('Message operation failed:', cause);
+      setError(true);
+    } finally { setBusy(false); }
+  }
+
+  function button(label: string, action: () => void, disabled = false) {
+    return <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={action}
+      style={[interactionStyles.bar, (busy || disabled) && styles.disabled]}>
+      <Text style={interactionStyles.barLabel}>{label}</Text>
+    </Pressable>;
+  }
+
+  return <View style={styles.container}>
+    <FeedbackDialog language={language} message={removeId === null ? '' : privateChat ? t.confirm : t.confirmGroup}
+      onClose={() => setRemoveId(null)} onConfirm={() => {
+        if (removeId !== null) void run(() => groupRequest(token, path, 'DELETE', { id: removeId }).then(() => {}));
+        setRemoveId(null);
+      }} />
+    <FeedbackDialog language={language} message={agreement.confirm ? t.agreement : ''}
+      onClose={agreement.cancel} onConfirm={() => void agreement.accept()} />
+    {button(shared ? t.backToMessages : t.shared, () => {
+      if (shared) setShared(false);
+      else { setShared(true); setSharedMessages([]); void loadShared(); }
+    })}
+    {linkError ? <Text accessibilityRole="alert" style={styles.error}>{t.linkError}</Text> : null}
+    {shared ? <>
+      {sharedLoading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
+      {sharedError ? <View><Text accessibilityRole="alert" style={styles.error}>{t.sharedError}</Text>
+        {button(t.retry, () => void loadShared(sharedMessages[0]?.id))}
+      </View> : null}
+      {!sharedLoading && !sharedError && !sharedMessages.some((message) => message.has_image || messageLinks(message.text).length)
+        ? <Text style={styles.muted}>{t.sharedEmpty}</Text> : null}
+      {[...sharedMessages].reverse().filter((message) => message.has_image || messageLinks(message.text).length).map((message) =>
+        <View key={message.id} style={styles.message}>
+          <Text style={styles.meta}>{message.name || t.member.replace('{id}', String(message.user_id))}</Text>
+          {message.has_image ? <MessagePhoto token={token} path={`${path}${message.id}/image/`} language={language}
+            active={active && foreground} /> : null}
+          {links(message)}
+        </View>)}
+      {sharedMore && sharedMessages.length ? button(t.moreShared, () => void loadShared(sharedMessages[0].id), sharedLoading) : null}
+    </> : <>
+    <TextInput accessibilityLabel={t.search} placeholder={t.search} value={query} onChangeText={setQuery} maxLength={200} style={styles.input} />
+    {button(t.searchAction, () => setSearch(query.trim()), !query.trim())}
+    {search ? button(t.clear, () => { setSearch(''); setQuery(''); }) : null}
+    {!canWrite && !loading && !error ? <Text style={styles.muted}>{t.readonly}</Text> : null}
+    {loading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
+    {error ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
+      {button(t.retry, () => setAttempt((value) => value + 1))}
+    </View> : null}
+    {avatars.error ? <Text accessibilityRole="alert" style={styles.error}>{t.avatarError}</Text> : null}
+    {older && messages.length ? button(t.earlier, () => void run(async () => {
+      const page = await load({ before: messages[0].id });
+      setMessages((items) => [...page.messages, ...items]);
+      setOlder(page.more);
+    }, false)) : null}
+    <ScrollView ref={viewport} style={styles.timeline} nestedScrollEnabled>
+      {!loading && !error && !messages.length ? <Text style={styles.muted}>{search ? t.noResults : t.empty}</Text> : null}
+      {messages.map((message) => <View key={message.id}
+        ref={(node) => { if (node) nodes.current.set(message.id, node); else nodes.current.delete(message.id); }}
+        style={[styles.message, message.read && styles.readMessage]}>
+        <View style={styles.messageHeader}>
+          <Text style={[styles.meta, styles.author]}>{message.name || t.member.replace('{id}', String(message.user_id))}</Text>
+          {canWrite && message.own ? <>
+            <Pressable accessibilityRole="button" onPress={() => { setReply(null); setEdit(message.id); setText(message.text); }}>
+              <Text style={styles.edit}>{t.edit}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setRemoveId(message.id)}><Text style={styles.edit}>{t.remove}</Text></Pressable>
+          </> : null}
+        </View>
+        {message.reply_to ? <Text style={styles.meta}>{t.replyTo.replace('{id}', String(message.reply_to))}</Text> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel={`${t.actions}: ${message.text || t.photoSelected}`}
+          accessibilityState={{ expanded: actionsId === message.id }}
+          onLongPress={() => setActionsId(message.id)}
+          onPress={() => setActionsId(actionsId === message.id ? null : message.id)}>
+          {message.text ? <Text>{message.text}</Text> : <Text style={styles.meta}>{t.photoSelected}</Text>}
+        </Pressable>
+        {links(message)}
+        {message.has_image ? <MessagePhoto token={token} path={`${path}${message.id}/image/`} language={language}
+          active={active && foreground && !agreement.confirm && !pickingPhoto && removeId === null} /> : null}
+        {privateChat && message.own ? <Text accessibilityLabel={message.peer_read ? t.read : t.sent} style={styles.receipt}>
+          {message.peer_read ? '✓✓' : '✓'}
+        </Text> : null}
+        {Object.keys(message.reactions).length ? <ReactionPicker language={language} reactions={message.reactions} ownReaction={message.own_reaction}
+          canWrite={canWrite} disabled={busy} expanded={expandedEmoji === message.id}
+          onlyUsed reactors={message.reactors} avatars={avatars.values}
+          onExpand={() => setExpandedEmoji(expandedEmoji === message.id ? null : message.id)}
+          onFocusReaction={(emoji) => setReactionPanel({ id: message.id, emoji })}
+          onBlurReaction={(emoji) => setReactionPanel((current) =>
+            current?.id === message.id && current.emoji === emoji ? null : current)}
+          onReact={(reaction) => void run(() => groupRequest(token, path, 'PUT', {
+            id: message.id, emoji: message.own_reaction === reaction ? '' : reaction,
+          }).then(() => {}))} /> : null}
+        {actionsId === message.id ? <View style={styles.actions}>
+          {canWrite ? <ReactionPicker language={language} reactions={message.reactions} ownReaction={message.own_reaction}
+            canWrite disabled={busy} expanded={expandedEmoji === message.id}
+            onExpand={() => setExpandedEmoji(expandedEmoji === message.id ? null : message.id)}
+            onReact={(reaction) => { setActionsId(null); void run(() => groupRequest(token, path, 'PUT', {
+              id: message.id, emoji: message.own_reaction === reaction ? '' : reaction,
+            }).then(() => {})); }} /> : null}
+          <View style={styles.actionRow}>
+            {canWrite ? <Pressable accessibilityRole="button" onPress={() => {
+              setActionsId(null); setEdit(null); setReply(message); setText('');
+            }}><Text style={styles.action}>{t.reply}</Text></Pressable> : null}
+            <Pressable accessibilityRole="button" onPress={() => { setForwardId(message.id); setActionsId(null); }}>
+              <Text style={styles.action}>{t.forward}</Text>
+            </Pressable>
+            {message.text ? <Pressable accessibilityRole="button" onPress={() => {
+              void Clipboard.setStringAsync(message.text).then(() => setActionsId(null)).catch((cause) => {
+                console.warn('Message could not be copied:', cause); setError(true);
+              });
+            }}><Text style={styles.action}>{t.copy}</Text></Pressable> : null}
+          </View>
+        </View> : null}
+        {forwardId === message.id ? <ForwardPicker token={token} language={language} text={message.text}
+          imagePath={message.has_image ? `${path}${message.id}/image/` : undefined}
+          onClose={() => setForwardId(null)} /> : null}
+        {message.reactors.length ? <Pressable accessibilityRole="button"
+          accessibilityState={{ expanded: reactionPanel?.id === message.id && reactionPanel.emoji === null }}
+          onPress={() => setReactionPanel((current) => current?.id === message.id && current.emoji === null
+            ? null : { id: message.id, emoji: null })}>
+          <Text style={styles.meta}>{reactionPanel?.id === message.id && reactionPanel.emoji === null ? t.hideReactions : t.whoReacted}</Text>
+        </Pressable> : null}
+        {reactionPanel?.id === message.id ? message.reactors.filter((item) =>
+          reactionPanel.emoji === null || reactionPanel.emoji === item.emoji).map((item) =>
+          <Text key={item.user_id} style={styles.meta}>{item.emoji} {item.name?.trim() || t.member.replace('{id}', String(item.user_id))}</Text>) : null}
+      </View>)}
+    </ScrollView>
+    {later && messages.length ? button(t.later, () => void run(async () => {
+      const page = await load({ after: messages[messages.length - 1].id });
+      setMessages((items) => [...items, ...page.messages]);
+      setLater(page.more);
+    }, false)) : null}
+    {canWrite ? <>
+      {reply ? <Text style={styles.muted}>{t.replying.replace('{name}', reply.name || t.member.replace('{id}', String(reply.user_id)))}</Text> : null}
+      {reply || edit !== null ? button(t.cancel, () => { setText(''); setReply(null); setEdit(null); setPhoto(null); }) : null}
+      <View style={styles.composer}>
+        {edit === null ? <Pressable accessibilityRole="button" accessibilityLabel={t.photo} disabled={busy || pickingPhoto}
+          onPress={() => void agreement.request(() => void choosePhoto())} style={styles.composerButton}>
+          <Text accessible={false} style={styles.composerIcon}>📎</Text>
+        </Pressable> : null}
+        <TextInput accessibilityLabel={t.input} placeholder={t.input} value={text} onChangeText={setText} multiline maxLength={5000} style={[styles.input, styles.composerInput]} />
+        <Pressable accessibilityRole="button" accessibilityLabel={edit === null ? t.send : t.save}
+          disabled={busy || (!text.trim() && (edit !== null || !photo))}
+          onPress={() => void run(async () => {
+            const sending = edit === null;
+            await groupRequest(token, path, edit === null ? 'POST' : 'PATCH',
+              edit === null ? { text, reply_to: reply?.id ?? null, ...(photo ? { image: photo, rights_confirmed: true } : {}) } : { id: edit, text });
+            if (sending && !search) setViewLatest(true);
+            setText(''); setReply(null); setEdit(null); setPhoto(null);
+          })} style={[styles.composerButton, (busy || (!text.trim() && (edit !== null || !photo))) && styles.disabled]}>
+          <Text accessible={false} style={styles.composerIcon}>➤</Text>
+        </Pressable>
+      </View>
+      {photo && edit === null ? <><Text style={styles.muted}>{t.photoSelected}</Text>
+        {button(t.removePhoto, () => setPhoto(null))}
+      </> : null}
+      {photoError || agreement.error ? <Text accessibilityRole="alert" style={styles.error}>{t.photoError}</Text> : null}
+    </> : null}
+    </>}
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  container: { gap: 10 },
+  timeline: { maxHeight: 420 },
+  message: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, gap: 5, marginBottom: 8, backgroundColor: theme.surface },
+  readMessage: { backgroundColor: '#f7f5ef' },
+  messageHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  author: { flex: 1 },
+  meta: { color: theme.muted, fontSize: 13 },
+  edit: { color: theme.muted, fontSize: 12, paddingVertical: 6 },
+  receipt: { alignSelf: 'flex-end', color: theme.muted, fontSize: 12 },
+  muted: { color: theme.muted },
+  error: { color: theme.error },
+  action: { color: theme.goldDark, paddingVertical: 6 },
+  input: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, color: theme.ink, backgroundColor: theme.surface },
+  disabled: { opacity: 0.5 },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
+  composerInput: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 140 },
+  composerButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  composerIcon: { color: theme.goldDark, fontSize: 22 },
+  actions: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 4 },
+  actionRow: { flexDirection: 'row', gap: 14, flexWrap: 'wrap' },
+});

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { ActivityIndicator, AppState, BackHandler, FlatList, Image, ImageBackground, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
@@ -17,8 +17,12 @@ import { theme } from './theme';
 import { parseKjvAvailability, parseKjvPassages } from './kjv';
 import FeedbackDialog from './FeedbackDialog';
 import FittedText from './FittedText';
-import { groupRequest, parseGroupNavigation, parseTreatments, selectTreatment } from './groups';
-import type { Treatment } from './groups';
+import { groupRequest, parseGroupDetail, parseGroupNavigation, parseGroupStepStatus, parseTreatments, selectTreatment } from './groups';
+import type { GroupDrawing, GroupNavigation, GroupStepStatus, Treatment } from './groups';
+import { NotificationProvider, useAccountNotifications } from './notifications';
+import { useStepNotices } from './useStepNotices';
+import Avatar from './Avatar';
+import type { AccountAppearance } from './Avatar';
 
 const phoneLanguage: Language = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('nl') ? 'nl' : 'en';
 const translations = {
@@ -68,12 +72,23 @@ const translations = {
     dyslexicError: 'OpenDyslexic could not be loaded.',
     navSteps: 'Steps', navGroups: 'Groups', navMessages: 'Messages', navCalendar: 'Calendar',
     navAccount: 'Account', comingSoon: 'Coming soon', pendingOne: '1 pending join request',
-    pendingMany: '{count} pending join requests',
+    pendingMany: '{count} pending join requests', unreadOne: '1 unread message', unreadMany: '{count} unread messages',
+    welcome: 'A warm welcome to {name}! We are delighted you are joining this group. Together, you can learn, share and walk in the footsteps of Jesus.',
+    welcomeGoal: 'A warm welcome to {name}! We are delighted you are joining this group. Together you can work towards the group’s purpose: {goal}',
+    welcomeError: 'The welcome could not be acknowledged. Please try again.',
+    welcomeNoticeOne: '1 new group welcome', welcomeNoticeMany: '{count} new group welcomes',
+    stepNoticeOne: '1 group step notification', stepNoticeMany: '{count} group step notifications',
+    stepNoticeError: 'Group step notifications could not be updated. Tap to retry.',
     resolvingStep: 'Loading your group step…',
     groupNeeded: 'Open a group to see your personal preparation and group discussions.',
     stepNotInGroup: 'This step has not been selected by your last opened group. Personal preparation and group discussions are unavailable.',
     resolutionError: 'Your group step could not be loaded. Please try again.',
     openGroups: 'Open groups', backToSteps: 'Back to steps',
+    groupProgress: 'Group progress: {group}', groupProgressLoading: 'Loading group progress…',
+    groupProgressError: 'Group progress could not be refreshed. Please try again.',
+    stepActive: 'In progress', stepCompleted: 'Completed',
+    openActiveStep: 'Open step {id}: {title}, in progress for your group',
+    openCompletedStep: 'Open step {id}: {title}, completed by your group',
   },
   nl: {
     title: 'Wandel als Jezus',
@@ -121,12 +136,23 @@ const translations = {
     dyslexicError: 'OpenDyslexic kon niet worden geladen.',
     navSteps: 'Stappen', navGroups: 'Groepen', navMessages: 'Berichten', navCalendar: 'Agenda',
     navAccount: 'Account', comingSoon: 'Binnenkort', pendingOne: '1 openstaande aanvraag',
-    pendingMany: '{count} openstaande aanvragen',
+    pendingMany: '{count} openstaande aanvragen', unreadOne: '1 ongelezen bericht', unreadMany: '{count} ongelezen berichten',
+    welcome: 'Van harte welkom bij {name}! Wat fijn dat je bij deze groep komt. Samen mogen jullie leren, delen en wandelen in de voetsporen van Jezus.',
+    welcomeGoal: 'Van harte welkom bij {name}! Wat fijn dat je bij deze groep komt. Samen mogen jullie werken aan het doel van de groep: {goal}',
+    welcomeError: 'Het welkomstbericht kon niet worden bevestigd. Probeer het opnieuw.',
+    welcomeNoticeOne: '1 nieuw groepswelkom', welcomeNoticeMany: '{count} nieuwe groepswelkomsten',
+    stepNoticeOne: '1 groepsstapmelding', stepNoticeMany: '{count} groepsstapmeldingen',
+    stepNoticeError: 'Groepsstapmeldingen konden niet worden bijgewerkt. Tik om opnieuw te proberen.',
     resolvingStep: 'Je groepsstap laden…',
     groupNeeded: 'Open een groep om je persoonlijke voorbereiding en groepsreacties te zien.',
     stepNotInGroup: 'Deze stap is nog niet gekozen door je laatst geopende groep. Persoonlijke voorbereiding en groepsreacties zijn niet beschikbaar.',
     resolutionError: 'Je groepsstap kon niet worden geladen. Probeer opnieuw.',
     openGroups: 'Open groepen', backToSteps: 'Terug naar stappen',
+    groupProgress: 'Groepsvoortgang: {group}', groupProgressLoading: 'Groepsvoortgang laden…',
+    groupProgressError: 'De groepsvoortgang kon niet worden bijgewerkt. Probeer opnieuw.',
+    stepActive: 'In behandeling', stepCompleted: 'Afgerond',
+    openActiveStep: 'Open stap {id}: {title}, in behandeling bij je groep',
+    openCompletedStep: 'Open stap {id}: {title}, afgerond door je groep',
   },
 };
 
@@ -164,13 +190,17 @@ export default function App() {
   const [selectedSnapshot, setSelectedSnapshot] = useState<Record<Language, Step> | null>(null);
   const [snapshotContext, setSnapshotContext] = useState<{ token: string; groupId: number; treatmentId: number } | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [accountAvatar, setAccountAvatar] = useState<{ name: string; appearance: AccountAppearance } | null>(null);
+  const currentSessionToken = useRef<string | null>(null);
+  const notificationSettings = useAccountNotifications(sessionToken);
   const [sessionReady, setSessionReady] = useState(false);
   const [resolutionAttempt, setResolutionAttempt] = useState(0);
   const [resolution, setResolution] = useState<{
     stepId: number; token: string; groupId: number | null; treatment: Treatment | null; error: boolean;
   } | null>(null);
   const lastSnapshot = useRef<{ token: string; groupId: number; stepId: number; treatmentId: number } | null>(null);
-  const [groupDrawing, setGroupDrawing] = useState<string | null>(null);
+  const [groupDrawing, setGroupDrawing] = useState<GroupDrawing | null>(null);
+  const [stepGroup, setStepGroup] = useState<{ token: string; groupId: number; favoriteStep: number | null } | null>(null);
   const [failedNavImages, setFailedNavImages] = useState<string[]>([]);
   const resolved = selected !== null && sessionToken && resolution?.stepId === selected && resolution.token === sessionToken
     ? resolution : null;
@@ -178,6 +208,12 @@ export default function App() {
   const activeSnapshot = selectedSnapshot ?? resolved?.treatment?.content ?? null;
   const activeContext = selectedSnapshot ? snapshotContext : resolved?.treatment && resolved.groupId !== null
     ? { token: resolved.token, groupId: resolved.groupId, treatmentId: resolved.treatment.id } : null;
+  const contextToken = activeContext?.token;
+  const contextGroupId = activeContext?.groupId;
+  const stepGroupDrawing = groupDrawing?.groupId === contextGroupId ? groupDrawing :
+    stepGroup && stepGroup.token === contextToken && stepGroup.groupId === contextGroupId
+      ? { groupId: stepGroup.groupId, url: steps.find((step) => step.id === stepGroup.favoriteStep)?.drawing?.url ?? null }
+      : null;
   const selectedStep = activeSnapshot?.[language] ?? steps.find((step) => step.id === selected);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
@@ -188,28 +224,82 @@ export default function App() {
   const [useDyslexic, setUseDyslexic] = useState(false);
   const [bible, setBible] = useState<BiblePreference>(phoneLanguage === 'nl' ? 'openvertaling' : 'asv');
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const stepNotices = useStepNotices(sessionToken, foreground);
   const [kjvAvailable, setKjvAvailable] = useState<boolean | null>(null);
   const [kjvPassages, setKjvPassages] = useState<{ stepId: number; passages: (string | null)[] } | null>(null);
   const [kjvPassagesError, setKjvPassagesError] = useState(false);
   const [settingsReady, setSettingsReady] = useState(false);
   const [settingsError, setSettingsError] = useState(false);
-  const [section, setSection] = useState<'steps' | 'groups' | 'account'>('steps');
+  const [section, setSection] = useState<'steps' | 'groups' | 'messages' | 'account'>('steps');
   const [signedIn, setSignedIn] = useState(false);
   const [pendingRequests, setPendingRequests] = useState<number | null>(null);
+  const [groupNavigation, setGroupNavigation] = useState<{ token: string; value: GroupNavigation } | null>(null);
+  const [welcomeRevision, setWelcomeRevision] = useState(0);
+  const [welcomeGroup, setWelcomeGroup] = useState<{ noticeId: number; groupId: number } | null>(null);
+  const [welcomeError, setWelcomeError] = useState(false);
+  const welcomeBusy = useRef(false);
+  const acknowledgedWelcomes = useRef(new Set<number>());
+  const autoOpenedWelcomes = useRef(new Set<number>());
+  const [unreadMessages, setUnreadMessages] = useState<number | null>(null);
+  const [unreadMessagesError, setUnreadMessagesError] = useState(false);
+  const [groupStepStatus, setGroupStepStatus] = useState<{ token: string; value: GroupStepStatus } | null>(null);
+  const [groupStatusLoading, setGroupStatusLoading] = useState(false);
+
+  useEffect(() => {
+    if (!contextToken || !contextGroupId || groupDrawing?.groupId === contextGroupId) return;
+    let current = true;
+    void groupRequest(contextToken, `groups/${contextGroupId}/`).then(parseGroupDetail).then((detail) => {
+      if (detail.group.id !== contextGroupId) throw new Error('Unexpected group');
+      if (current) setStepGroup({ token: contextToken, groupId: contextGroupId, favoriteStep: detail.group.favorite_step });
+    }).catch(() => {
+      if (current) console.warn('Group illustration could not be loaded');
+    });
+    return () => { current = false; };
+  }, [contextToken, contextGroupId, groupDrawing?.groupId]);
+  const [groupStatusError, setGroupStatusError] = useState(false);
+  const [groupStatusAttempt, setGroupStatusAttempt] = useState(0);
+  const visibleGroupStatus = sessionToken && groupStepStatus?.token === sessionToken ? groupStepStatus.value : null;
   const [requestJump, setRequestJump] = useState(0);
   const groupsScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const groupsScrollY = useRef(0);
+  const revealMessageThread = useCallback((y: number) => {
+    groupsScroll.current?.measureInWindow((_x, top, _width, height) => {
+      if (height > 0) groupsScroll.current?.scrollTo({ y: Math.max(0, groupsScrollY.current + y - top - 8), animated: true });
+    });
+  }, []);
+  const measureMessageScreen = useCallback((callback: (top: number, bottom: number) => void) => {
+    groupsScroll.current?.measureInWindow((_x, y, width, height) => {
+      if (width > 0 && height > 0) callback(y, y + height);
+    });
+  }, []);
 
   const updateAccountStatus = useCallback((active: boolean, pending: number | null) => {
     setSignedIn(active);
     setPendingRequests(pending);
   }, []);
+  const updateMessagesStatus = useCallback((count: number | null, error: boolean) => {
+    setUnreadMessages(count);
+    setUnreadMessagesError(error);
+  }, []);
   const updateSession = useCallback((token: string | null, ready: boolean) => {
+    if (currentSessionToken.current !== token) setAccountAvatar(null);
+    currentSessionToken.current = token;
     setSessionToken(token);
     setSessionReady(ready);
-    if (!token && ready) lastSnapshot.current = null;
+    if (!token && ready) {
+      lastSnapshot.current = null;
+      setGroupNavigation(null);
+      setWelcomeGroup(null);
+      setWelcomeError(false);
+      acknowledgedWelcomes.current.clear();
+      autoOpenedWelcomes.current.clear();
+    }
+  }, []);
+  const updateGroupNavigation = useCallback((token: string, value: GroupNavigation) => {
+    setGroupNavigation({ token, value });
   }, []);
 
-  const navigate = useCallback((next: 'steps' | 'groups' | 'account') => {
+  const navigate = useCallback((next: 'steps' | 'groups' | 'messages' | 'account') => {
     if (Platform.OS === 'web' && (historyStep(window.history.state) !== null || window.history.state?.walkAsJesusGroupStep)) {
       const state = { ...window.history.state };
       delete state.walkAsJesusStep;
@@ -224,6 +314,41 @@ export default function App() {
     setSection(next);
     if (next === 'groups') groupsScroll.current?.scrollTo({ y: 0, animated: true });
   }, []);
+
+  const welcomes = sessionToken && groupNavigation?.token === sessionToken
+    ? groupNavigation.value.welcomes.filter((item) => !acknowledgedWelcomes.current.has(item.id)) : [];
+  const welcome = welcomes[0];
+  useEffect(() => {
+    if (!foreground || !welcome?.first_group || autoOpenedWelcomes.current.has(welcome.id)) return;
+    autoOpenedWelcomes.current.add(welcome.id);
+    setWelcomeGroup({ noticeId: welcome.id, groupId: welcome.group.id });
+    navigate('groups');
+  }, [foreground, welcome?.id, welcome?.first_group, welcome?.group.id, navigate]);
+
+  async function acknowledgeWelcome() {
+    if (!welcome || !sessionToken || welcomeBusy.current) return;
+    const token = sessionToken;
+    const id = welcome.id;
+    welcomeBusy.current = true;
+    setWelcomeError(false);
+    try {
+      await groupRequest(token, `groups/welcomes/${id}/read/`, 'POST');
+      if (currentSessionToken.current !== token) return;
+      acknowledgedWelcomes.current.add(id);
+      setGroupNavigation((current) => current?.token === token
+        ? { ...current, value: { ...current.value, welcomes: current.value.welcomes.filter((item) => item.id !== id) } } : current);
+      setWelcomeRevision((value) => value + 1);
+    } catch (cause) {
+      console.warn('Group welcome could not be acknowledged:', cause);
+      if (currentSessionToken.current === token) setWelcomeError(true);
+    } finally {
+      welcomeBusy.current = false;
+    }
+  }
+
+  useEffect(() => {
+    if (sessionReady && !sessionToken && section === 'messages') setSection('account');
+  }, [sessionReady, sessionToken, section]);
 
   useEffect(() => {
     if (selected === null || selectedSnapshot || !sessionReady || !sessionToken) return;
@@ -253,6 +378,61 @@ export default function App() {
     void resolve();
     return () => { active = false; };
   }, [selected, selectedSnapshot, sessionReady, sessionToken, resolutionAttempt]);
+
+  useEffect(() => {
+    if (!sessionReady || !sessionToken || !foreground || section !== 'steps' || selected !== null || selectedSnapshot) {
+      setGroupStepStatus(null);
+      setGroupStatusError(false);
+      setGroupStatusLoading(false);
+      return;
+    }
+    let active = true;
+    let latest = 0;
+    const token = sessionToken;
+    setGroupStepStatus(null);
+    setGroupStatusLoading(true);
+    async function refresh() {
+      const requestId = ++latest;
+      try {
+        const status = parseGroupStepStatus(await groupRequest(token, 'groups/step-status/'));
+        if (active && requestId === latest) {
+          setGroupStepStatus({ token, value: status });
+          setGroupStatusError(false);
+        }
+      } catch (cause) {
+        console.warn('Group step status could not be refreshed:', cause);
+        if (active && requestId === latest) setGroupStatusError(true);
+      } finally {
+        if (active && requestId === latest) setGroupStatusLoading(false);
+      }
+    }
+    void refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [sessionReady, sessionToken, foreground, section, selected, selectedSnapshot, groupStatusAttempt]);
+
+  useEffect(() => {
+    if (!foreground || settingsError || linkError || !sessionToken || !stepNotices.value) return;
+    if (selectedStep && !waitingForResolution && !resolved?.error) {
+      const groupId = activeContext?.groupId ?? (!selectedSnapshot ? stepNotices.value.last_group_id : null);
+      if (groupId) void stepNotices.markRead(groupId, selectedStep.id);
+    } else if (section === 'steps' && !selected && !selectedSnapshot && !groupStatusLoading && visibleGroupStatus?.group && !loading && !error) {
+      const notice = stepNotices.value.groups.find((item) => item.id === visibleGroupStatus.group?.id);
+      if (!notice) return;
+      let current = true;
+      groupRequest(sessionToken, 'groups/step-status/').then(parseGroupStepStatus).then((status) => {
+        if (!current || status.group?.id !== notice.id) return;
+        setGroupStepStatus({ token: sessionToken, value: status });
+        void stepNotices.markRead(notice.id, undefined, notice.through);
+      }).catch((cause) => {
+        console.warn('Group step status could not be refreshed:', cause);
+        if (current) setGroupStatusError(true);
+      });
+      return () => { current = false; };
+    }
+  }, [foreground, settingsError, linkError, sessionToken, stepNotices.value, stepNotices.markRead, selectedStep,
+    waitingForResolution, resolved?.error, activeContext?.groupId, selectedSnapshot, section, selected,
+    groupStatusLoading, visibleGroupStatus?.group?.id, loading, error]);
 
   useEffect(() => {
     if (fontError) console.error('Brand or title font failed to load:', fontError);
@@ -515,16 +695,36 @@ export default function App() {
   ] as const;
 
   return (
+    <NotificationProvider value={notificationSettings}>
     <ReadableFontContext.Provider value={useDyslexic && dyslexicLoaded}>
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
+      {sessionToken && notificationSettings.error ? <Pressable accessibilityRole="button"
+        onPress={notificationSettings.refresh} style={styles.notificationError}>
+        <Text accessibilityRole="alert" style={styles.notificationErrorText}>
+          {language === 'nl' ? 'Meldingsinstellingen konden niet worden bijgewerkt. Tik om opnieuw te proberen.' :
+            'Notification settings could not be refreshed. Tap to retry.'}
+        </Text>
+      </Pressable> : null}
+      {sessionToken && unreadMessagesError ? <Text accessibilityRole="alert" style={styles.notificationErrorText}>
+        {language === 'nl' ? 'Berichtmeldingen konden niet worden bijgewerkt.' : 'Message notifications could not be refreshed.'}
+      </Text> : null}
+      {sessionToken && stepNotices.error ? <Pressable accessibilityRole="button" onPress={stepNotices.retry} style={styles.notificationError}>
+        <Text accessibilityRole="alert" style={styles.notificationErrorText}>{messages.stepNoticeError}</Text>
+      </Pressable> : null}
       <FeedbackDialog language={language} message={settingsError ? messages.settingsError : linkError ? messages.linkError : ''}
         onClose={() => { setSettingsError(false); setLinkError(false); }} />
+      <FeedbackDialog language={language}
+        message={foreground && welcome && !settingsError && !linkError
+          ? `${(welcome.group.goal.trim() ? messages.welcomeGoal : messages.welcome)
+            .replace('{name}', welcome.group.name).replace('{goal}', welcome.group.goal.trim().length > 160
+              ? `${welcome.group.goal.trim().slice(0, 157)}…` : welcome.group.goal.trim())}${welcomeError ? `\n\n${messages.welcomeError}` : ''}` : ''}
+        onClose={() => void acknowledgeWelcome()} />
       <FlatList
         style={[styles.page, (selectedStep || section !== 'steps') && styles.hidden]}
         contentContainerStyle={styles.content}
         data={error ? [] : searchSteps(steps, query)}
-        extraData={{ selected, failedImages }}
+        extraData={{ selected, failedImages, visibleGroupStatus }}
         keyExtractor={(item) => String(item.id)}
         ListHeaderComponent={(
           <View style={styles.header}>
@@ -616,6 +816,18 @@ export default function App() {
               placeholderTextColor={theme.muted}
               style={styles.search}
             />
+            {groupStatusLoading ? <ActivityIndicator accessibilityLabel={messages.groupProgressLoading} color={theme.goldDark} /> : null}
+            {visibleGroupStatus?.group ? (
+              <Text style={styles.groupProgress}>{messages.groupProgress.replace('{group}', visibleGroupStatus.group.name)}</Text>
+            ) : null}
+            {groupStatusError ? (
+              <View style={styles.notice}>
+                <Text accessibilityRole="alert" style={styles.noticeText}>{messages.groupProgressError}</Text>
+                <Pressable onPress={() => setGroupStatusAttempt((value) => value + 1)} accessibilityRole="button">
+                  <Text style={styles.retry}>{messages.retry}</Text>
+                </Pressable>
+              </View>
+            ) : null}
             {loading ? <ActivityIndicator accessibilityLabel={messages.loading} color={theme.goldDark} /> : null}
             {error ? (
               <View style={styles.notice}>
@@ -630,21 +842,25 @@ export default function App() {
         ListEmptyComponent={!loading && !error ? (
           <Text style={styles.introText}>{query.trim() ? messages.noResults : messages.empty}</Text>
         ) : undefined}
-        renderItem={({ item }) => (
-            <View style={styles.card}>
+        renderItem={({ item }) => {
+          const status = visibleGroupStatus?.steps[item.id];
+          const label = status === 'active' ? messages.openActiveStep : status === 'completed'
+            ? messages.openCompletedStep : null;
+          return (
+            <View style={[styles.card, status === 'active' && styles.cardActive]}>
               <Pressable
                 onPress={() => openStep(item.id)}
                 accessibilityRole="button"
-                accessibilityLabel={`${messages.expand} ${item.id}: ${item.title}`}
+                accessibilityLabel={label ? label.replace('{id}', String(item.id)).replace('{title}', item.title)
+                  : `${messages.expand} ${item.id}: ${item.title}`}
                 style={({ pressed }) => [pressed && styles.pressed]}
               >
-                <ImageBackground
-                  source={item.drawing && !failedImages.includes(item.id) ? { uri: item.drawing.url } : undefined}
-                  style={styles.cardImage}
-                  imageStyle={styles.cardImageContent}
-                  resizeMode="cover"
-                  onError={() => setFailedImages((ids) => ids.includes(item.id) ? ids : [...ids, item.id])}
-                >
+                <View style={styles.cardImage}>
+                  {item.drawing && !failedImages.includes(item.id) ? (
+                    <Image source={{ uri: item.drawing.url }} resizeMode="cover" accessible={false}
+                      style={[styles.cardImageContent, status === 'completed' && styles.completedImage]}
+                      onError={() => setFailedImages((ids) => ids.includes(item.id) ? ids : [...ids, item.id])} />
+                  ) : null}
                   <View style={styles.cardHeader}>
                     <View style={styles.cardTitleWrap}>
                       <Text style={[styles.cardTitle, fontsLoaded && styles.cardTitleFont]}>{item.title}</Text>
@@ -653,19 +869,33 @@ export default function App() {
                   </View>
                   <View style={[styles.badge, styles.number]}><Text brand style={styles.badgeText}>{item.id}</Text></View>
                   <View style={[styles.badge, styles.chevron]}><Text brand style={styles.plusText}>+</Text></View>
-                  {item.drawing && failedImages.includes(item.id) ? (
-                    <Text style={styles.credit}>{messages.illustrationUnavailable}</Text>
+                  {status ? <Text style={[styles.statusLabel, status === 'active' ? styles.activeLabel : styles.completedLabel]}>
+                    {status === 'active' ? messages.stepActive : messages.stepCompleted}
+                  </Text> : null}
+                  {status === 'completed' ? (
+                    <View style={styles.completedBadge} accessible={false}><Text brand style={styles.completedTick}>✓</Text></View>
                   ) : null}
-                </ImageBackground>
+                  {item.drawing && failedImages.includes(item.id) ? (
+                    <Text style={[styles.credit, status && styles.creditWithStatus]}>{messages.illustrationUnavailable}</Text>
+                  ) : null}
+                </View>
               </Pressable>
             </View>
-        )}
+          );
+        }}
       />
       <ScrollView ref={groupsScroll} style={[styles.page, (selectedStep || section === 'steps') && styles.hidden]}
-        contentContainerStyle={styles.content}>
+        contentContainerStyle={styles.content} onScroll={(event) => { groupsScrollY.current = event.nativeEvent.contentOffset.y; }}
+        scrollEventThrottle={16}>
         {brand}
         <AccountPanel language={language} steps={steps} onOpenSnapshot={openSnapshot} onGroupDrawingChange={setGroupDrawing}
-          section={section} onNavigate={navigate} onStatusChange={updateAccountStatus} onSessionChange={updateSession} requestJump={requestJump} />
+          section={section} groupVisible={section === 'groups' && !selectedStep && foreground && !settingsError && !linkError}
+          messagesVisible={section === 'messages' && !selectedStep && foreground && !settingsError && !linkError}
+          onNavigate={navigate} onStatusChange={updateAccountStatus} onMessagesStatusChange={updateMessagesStatus}
+          onSessionChange={updateSession} onAvatarChange={setAccountAvatar} onRevealMessageThread={revealMessageThread}
+          onMeasureMessageScreen={measureMessageScreen} stepNotices={stepNotices.value}
+          onReadStepNotices={stepNotices.markRead} onRefreshStepNotices={stepNotices.retry} requestJump={requestJump}
+          onNavigationLoaded={updateGroupNavigation} welcomeRevision={welcomeRevision} welcomeGroup={welcomeGroup} />
       </ScrollView>
       {waitingForResolution || resolved?.error ? (
         <View style={[styles.page, styles.content]}>
@@ -688,36 +918,54 @@ export default function App() {
           kjvError={kjvPassagesError || !!activeSnapshot}
           kjvPassages={foreground && !activeSnapshot && kjvPassages?.stepId === selectedStep.id ? kjvPassages.passages : null}
           preparation={activeContext}
+          accountToken={sessionToken}
+          groupDrawing={stepGroupDrawing}
           contextNotice={resolved && !resolved.treatment ? resolved.groupId === null ? messages.groupNeeded : messages.stepNotInGroup : undefined}
           contextActionLabel={messages.openGroups} onContextAction={() => navigate('groups')} />
       ) : null}
       <View style={styles.bottomBar}>
         {navigationItems.map((item) => {
-          const disabled = item.id === 'messages' || item.id === 'calendar';
+          const disabled = (item.id === 'messages' && !signedIn) || item.id === 'calendar';
           const active = selectedStep ? item.id === 'steps' : item.id === section;
-          const badge = item.id === 'groups' && signedIn && pendingRequests !== null && pendingRequests > 0;
-          const image = item.id === 'steps' ? selectedStep?.drawing?.url : item.id === 'groups' ? groupDrawing : null;
+          const requestCount = item.id === 'groups' && signedIn && notificationSettings.values?.membership_requests
+            ? pendingRequests ?? 0 : 0;
+          const stepCount = signedIn && notificationSettings.values?.group_steps && stepNotices.value
+            ? item.id === 'groups' ? stepNotices.value.groups.reduce((sum, group) => sum + group.unread, 0)
+              : item.id === 'steps' ? stepNotices.value.groups.find((group) => group.id === stepNotices.value?.last_group_id)?.unread ?? 0 : 0
+            : 0;
+          const welcomeCount = item.id === 'groups' && signedIn ? welcomes.length : 0;
+          const badgeCount = item.id === 'messages' && signedIn ? unreadMessages : requestCount + stepCount + welcomeCount;
+          const badge = badgeCount !== null && badgeCount > 0;
+          const image = item.id === 'steps' ? selectedStep?.drawing?.url : item.id === 'groups' ? groupDrawing?.url : null;
           return (
             <Pressable key={item.id} accessibilityRole="tab"
-              accessibilityLabel={`${item.label}${disabled ? ` (${messages.comingSoon})` : ''}${badge
-                ? `, ${pendingRequests === 1 ? messages.pendingOne : messages.pendingMany.replace('{count}', String(pendingRequests))}` : ''}`}
+              accessibilityLabel={`${item.label}${disabled ? ` (${item.id === 'messages'
+                ? language === 'nl' ? 'Inloggen vereist' : 'Sign in required' : messages.comingSoon})` : ''}${badge
+                ? `, ${item.id === 'messages' ? badgeCount === 1 ? messages.unreadOne : messages.unreadMany.replace('{count}', String(badgeCount))
+                  : [requestCount ? requestCount === 1 ? messages.pendingOne : messages.pendingMany.replace('{count}', String(requestCount)) : '',
+                    stepCount ? stepCount === 1 ? messages.stepNoticeOne : messages.stepNoticeMany.replace('{count}', String(stepCount)) : '',
+                    welcomeCount ? welcomeCount === 1 ? messages.welcomeNoticeOne
+                      : messages.welcomeNoticeMany.replace('{count}', String(welcomeCount)) : '']
+                    .filter(Boolean).join(', ')}` : ''}`}
               accessibilityState={{ selected: active, disabled }} disabled={disabled}
               onPress={() => {
-                if (item.id === 'steps' || item.id === 'groups' || item.id === 'account') {
-                  if (item.id === 'groups' && badge) setRequestJump((value) => value + 1);
+                if (item.id === 'steps' || item.id === 'groups' || item.id === 'messages' || item.id === 'account') {
+                  if (item.id === 'groups' && requestCount > 0) setRequestJump((value) => value + 1);
                   navigate(item.id);
                 }
               }}
               style={[styles.navItem, active && styles.navActive, disabled && styles.navDisabled]}>
               <View>
-                {image && !failedNavImages.includes(image) ? (
+                {item.id === 'account' && signedIn && accountAvatar ? (
+                  <Avatar name={accountAvatar.name} data={accountAvatar.appearance} size={28} />
+                ) : image && !failedNavImages.includes(image) ? (
                   <Image source={{ uri: image }} style={styles.navImage} resizeMode="cover" accessible={false}
                     onError={() => {
                       console.warn('Navigation illustration could not be loaded');
                       setFailedNavImages((urls) => urls.includes(image) ? urls : [...urls, image]);
                     }} />
                 ) : <Text brand style={styles.navIcon} accessible={false} allowFontScaling={false}>{item.icon}</Text>}
-                {badge ? <Text brand style={styles.navBadge} accessible={false}>{pendingRequests}</Text> : null}
+                {badge ? <Text brand style={styles.navBadge} accessible={false}>{badgeCount}</Text> : null}
               </View>
               <Text style={[styles.navText, active && styles.navTextActive]}>{item.label}</Text>
             </Pressable>
@@ -726,11 +974,14 @@ export default function App() {
       </View>
     </SafeAreaView>
     </ReadableFontContext.Provider>
+    </NotificationProvider>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: theme.charcoal },
+  notificationError: { padding: 8, backgroundColor: theme.surface },
+  notificationErrorText: { color: theme.error },
   brand: { backgroundColor: theme.charcoal, paddingHorizontal: 20, paddingVertical: 14, marginHorizontal: -18,
     marginTop: -18, marginBottom: 18, flexDirection: 'row', alignItems: 'center', gap: 12 },
   brandLogo: { width: 52, height: 52 },
@@ -767,23 +1018,34 @@ const styles = StyleSheet.create({
   heading: { color: theme.heading, fontSize: 26, fontWeight: '700', textAlign: 'center' },
   introText: { color: theme.muted, fontSize: 16, lineHeight: 24, textAlign: 'center' },
   search: { backgroundColor: theme.surface, borderColor: theme.line, borderWidth: 1, borderRadius: 8, padding: 14, color: theme.ink, fontSize: 16 },
+  groupProgress: { color: theme.heading, fontSize: 14, fontWeight: '600', textAlign: 'center' },
   notice: { backgroundColor: theme.softGold, borderColor: theme.line, borderWidth: 1, borderRadius: 8, padding: 14 },
   noticeText: { color: theme.error, lineHeight: 21 },
   retry: { color: theme.goldDark, letterSpacing: 1, paddingVertical: 10 },
   card: { width: '100%', maxWidth: 450, alignSelf: 'center', backgroundColor: theme.surface, borderRadius: 10, borderColor: theme.line, borderWidth: 1, marginBottom: 14, overflow: 'hidden' },
+  cardActive: { borderWidth: 3, borderColor: theme.goldDark },
   cardImage: { width: '100%', aspectRatio: 620 / 877, justifyContent: 'center', backgroundColor: theme.charcoal },
-  cardImageContent: { opacity: 1 },
+  cardImageContent: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%' },
+  completedImage: { opacity: 0.7, filter: Platform.OS === 'web' ? 'grayscale(100%)' : [{ grayscale: 1 }] },
   cardHeader: { alignItems: 'stretch', padding: 24 },
-  badge: { position: 'absolute', top: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.8)', alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.6)', alignItems: 'center', justifyContent: 'center' },
   number: { left: 16 },
   badgeText: { color: theme.heading, fontSize: 20, fontWeight: '700', textAlign: 'center' },
-  cardTitleWrap: { backgroundColor: 'rgba(255,255,255,0.8)', borderRadius: 5, padding: 10 },
+  cardTitleWrap: { backgroundColor: 'rgba(255,255,255,0.6)', borderRadius: 5, padding: 10 },
   cardTitle: { color: theme.heading, fontSize: 16.5, fontWeight: '600', lineHeight: 22.5, textAlign: 'center', fontFamily: 'serif' },
   cardTitleFont: { fontFamily: 'Kalam', fontSize: 22.5, fontWeight: '400', lineHeight: 30 },
   fallback: { color: theme.muted, fontSize: 13, textAlign: 'center' },
   chevron: { right: 16 },
   plusText: { color: theme.heading, fontSize: 26, textAlign: 'center' },
   credit: { position: 'absolute', bottom: 0, right: 0, color: theme.surface, backgroundColor: theme.charcoal, paddingHorizontal: 7, paddingVertical: 3, fontSize: 12 },
+  creditWithStatus: { bottom: 58 },
+  statusLabel: { position: 'absolute', bottom: 16, left: 16, overflow: 'hidden', borderRadius: 6,
+    paddingVertical: 6, paddingHorizontal: 10, fontSize: 14, fontWeight: '700' },
+  activeLabel: { backgroundColor: theme.goldDark, color: theme.surface },
+  completedLabel: { backgroundColor: 'rgba(255,255,255,0.9)', color: '#245b36' },
+  completedBadge: { position: 'absolute', bottom: 16, right: 16, width: 44, height: 44,
+    borderRadius: 22, backgroundColor: '#287440', alignItems: 'center', justifyContent: 'center' },
+  completedTick: { color: theme.surface, fontSize: 26, fontWeight: '700', textAlign: 'center' },
   pressed: { opacity: 0.7 },
   section: { gap: 7 },
   sectionTitle: { color: theme.heading, fontSize: 16, fontWeight: '700' },

@@ -3,6 +3,7 @@ import type { Medium } from './catalog';
 export const mediaTypes = [
   { id: 'wajvideo', en: 'Walk as Jesus videos', nl: 'Wandel als Jezus-video’s' },
   { id: 'shortmovie', en: 'Short videos', nl: 'Korte video’s' },
+  { id: 'shorts', en: 'Shorts', nl: 'Shorts' },
   { id: 'movie', en: 'Movies', nl: 'Films' },
   { id: 'testimony', en: 'Testimonies', nl: 'Getuigenissen' },
   { id: 'blog', en: 'Blogs', nl: 'Blogs' },
@@ -15,6 +16,17 @@ export const mediaTypes = [
 
 export type MediaType = typeof mediaTypes[number]['id'];
 export type MediaGroup = { type: typeof mediaTypes[number]; items: Medium[] };
+
+export function pendingGroupMediaCount(items: ReadonlyArray<{ status: 'viewed' | 'skipped' | null }>): number {
+  return items.filter((item) => item.status === null).length;
+}
+
+export function latestPendingGroupMedium<T extends { status: 'viewed' | 'skipped' | null }>(items: readonly T[]): T | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    if (items[index].status === null) return items[index];
+  }
+  return null;
+}
 
 export function groupMedia(media: Medium[]): MediaGroup[] {
   const groups = new Map<MediaType, Medium[]>();

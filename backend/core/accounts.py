@@ -1,4 +1,8 @@
+import base64
+import io
+import re
 import uuid
+from collections.abc import Mapping
 
 from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.hashers import make_password
@@ -7,14 +11,17 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.utils.encoding import force_bytes, force_str
+from django.utils import timezone
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from PIL import Image, ImageOps
 from rest_framework import serializers
 from rest_framework.authtoken.models import Token
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.models import AccountEmail
+from core.images import GroupMediaImageSerializer
+from core.models import AccountAppearance, AccountEmail, AccountPrivacy, NotificationPreferences
 
 
 activation_token_generator = PasswordResetTokenGenerator()
@@ -38,6 +45,22 @@ class RegistrationSerializer(CredentialsSerializer):
 
 class AccountNameSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=150)
+
+
+class NotificationPreferencesSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NotificationPreferences
+        fields = (
+            'group_messages', 'private_messages', 'group_media', 'questions', 'reactions',
+            'membership_requests', 'invitations', 'group_steps',
+        )
+
+    def to_internal_value(self, data):
+        if isinstance(data, Mapping):
+            unknown = set(data) - set(self.fields)
+            if unknown:
+                raise serializers.ValidationError({key: 'Unknown preference.' for key in unknown})
+        return super().to_internal_value(data)
 
 
 class TokenSerializer(serializers.Serializer):
@@ -174,6 +197,128 @@ class AccountProfileView(APIView):
         request.user.first_name = serializer.validated_data['name']
         request.user.save(update_fields=['first_name'])
         return self.profile_response(request.user)
+
+
+def appearance_data(user_id, appearance):
+    return {
+        'user_id': user_id,
+        'color': appearance.color if appearance else '#705938',
+        'image': base64.b64encode(appearance.image).decode('ascii') if appearance and appearance.image else None,
+    }
+
+
+class AccountAppearanceView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        appearance = AccountAppearance.objects.filter(user=request.user).first()
+        data = appearance_data(request.user.pk, appearance)
+        data['photo_agreed'] = bool(appearance and appearance.photo_agreed_at)
+        response = Response(data)
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    @transaction.atomic
+    def patch(self, request):
+        if not isinstance(request.data, Mapping) or not request.data or not set(request.data) <= {'color', 'image', 'photo_agreed'}:
+            return Response({'detail': 'Invalid appearance fields.'}, status=400)
+        color = request.data.get('color')
+        if 'color' in request.data and (not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)):
+            return Response({'detail': 'Invalid color.'}, status=400)
+        agreed = request.data.get('photo_agreed')
+        if 'photo_agreed' in request.data and agreed is not True:
+            return Response({'detail': 'The photo agreement must be accepted.'}, status=400)
+        image = request.data.get('image')
+        if 'image' in request.data and image is not None:
+            serializer = GroupMediaImageSerializer(data={'image': image, 'rights_confirmed': True})
+            serializer.is_valid(raise_exception=True)
+            with Image.open(io.BytesIO(serializer.validated_data['image'])) as original:
+                thumbnail = ImageOps.fit(original, (96, 96))
+                output = io.BytesIO()
+                thumbnail.save(output, format='JPEG', quality=80, optimize=True)
+                image = output.getvalue()
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        appearance = AccountAppearance.objects.filter(user=request.user).first()
+        if image is not None and not (agreed or (appearance and appearance.photo_agreed_at)):
+            return Response({'detail': 'The photo agreement must be accepted.'}, status=400)
+        if appearance is None:
+            appearance = AccountAppearance(user=request.user)
+        if color is not None:
+            appearance.color = color
+        if 'image' in request.data:
+            appearance.image = image
+        if agreed and not appearance.photo_agreed_at:
+            appearance.photo_agreed_at = timezone.now()
+        appearance.save()
+        data = appearance_data(request.user.pk, appearance)
+        data['photo_agreed'] = bool(appearance.photo_agreed_at)
+        response = Response(data)
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+
+class AccountAvatarsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        ids = request.data.get('ids') if isinstance(request.data, Mapping) else None
+        if not isinstance(ids, list) or len(ids) > 100 or any(type(i) is not int or not 1 <= i <= 9223372036854775807 for i in ids):
+            return Response({'detail': 'Invalid account IDs.'}, status=400)
+        users = get_user_model().objects.filter(pk__in=set(ids), is_active=True).select_related('appearance')
+        result = [appearance_data(user.pk, getattr(user, 'appearance', None)) for user in users]
+        response = Response(result)
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+
+class NotificationPreferencesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def response(self, preferences):
+        response = Response(NotificationPreferencesSerializer(preferences).data)
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    def get(self, request):
+        preferences = NotificationPreferences.objects.filter(user=request.user).first()
+        return self.response(preferences or NotificationPreferences(user=request.user))
+
+    @transaction.atomic
+    def patch(self, request):
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        preferences, _ = NotificationPreferences.objects.get_or_create(user=request.user)
+        serializer = NotificationPreferencesSerializer(preferences, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return self.response(preferences)
+
+
+class AccountPrivacySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AccountPrivacy
+        fields = ('allow_private_from_non_group',)
+
+
+class AccountPrivacyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def response(self, privacy):
+        response = Response(AccountPrivacySerializer(privacy).data)
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    def get(self, request):
+        privacy = AccountPrivacy.objects.filter(user=request.user).first()
+        return self.response(privacy or AccountPrivacy(user=request.user))
+
+    @transaction.atomic
+    def patch(self, request):
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        privacy, _ = AccountPrivacy.objects.get_or_create(user=request.user)
+        serializer = AccountPrivacySerializer(privacy, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return self.response(privacy)
 
 
 class SendAccountLinkView(APIView):

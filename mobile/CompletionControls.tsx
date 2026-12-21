@@ -4,18 +4,19 @@ import { interactionStyles } from './interactionStyles';
 import { Text } from './ReadableText';
 
 type Props = {
-  progress: Progress;
+  progress: Pick<Progress, 'can_write' | 'statuses'>;
   keys: string[];
   viewedLabel: string;
   skippedLabel: string;
   busy: boolean;
+  stacked?: boolean;
   onChange: (keys: string[], status: 'viewed' | 'skipped' | 'pending') => void;
 };
 
-export default function CompletionControls({ progress, keys, viewedLabel, skippedLabel, busy, onChange }: Props) {
+export default function CompletionControls({ progress, keys, viewedLabel, skippedLabel, busy, stacked = false, onChange }: Props) {
   const disabled = busy || !progress.can_write || !keys.length;
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, stacked && styles.stacked]}>
       {(['viewed', 'skipped'] as const).map((status) => {
         const checked = keys.length > 0 && keys.every((key) => progress.statuses[key] === status);
         const label = status === 'viewed' ? viewedLabel : skippedLabel;
@@ -34,5 +35,6 @@ export default function CompletionControls({ progress, keys, viewedLabel, skippe
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 6 },
+  stacked: { flexDirection: 'column' },
   choice: { flex: 1, width: undefined, paddingHorizontal: 8, gap: 4 },
 });

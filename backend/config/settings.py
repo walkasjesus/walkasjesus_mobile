@@ -40,6 +40,8 @@ YOUTUBE_DATA_API_KEY = os.environ.get('YOUTUBE_DATA_API_KEY', '')
 KJV_BIBLE_PATH = os.environ.get('KJV_BIBLE_PATH', '')
 KJV_GEOIP_DATABASE = os.environ.get('KJV_GEOIP_DATABASE', '')
 KJV_TRUSTED_PROXIES = tuple(filter(None, os.environ.get('KJV_TRUSTED_PROXIES', '').split(',')))
+MOBILE_REVIEW_WEBSITE_URL = os.environ.get('MOBILE_REVIEW_WEBSITE_URL', '')
+MOBILE_REVIEW_SERVICE_KEY = os.environ.get('MOBILE_REVIEW_SERVICE_KEY', '')
 if '*' in DEV_WEB_ORIGINS:
     raise ImproperlyConfigured('DEV_WEB_ORIGINS must contain explicit origins, not a wildcard.')
 

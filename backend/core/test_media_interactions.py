@@ -1,12 +1,19 @@
+import base64
 from datetime import timedelta
+import io
+import json
 from uuid import uuid4
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
+from PIL import Image
 from rest_framework.test import APIClient
+from rest_framework.response import Response
 
-from core.models import ActiveCatalog, GroupTreatment, MediaMessage, MediaReaction, Membership, StepVersion, StudyGroup
+from core.models import ActiveCatalog, GroupMediaImage, GroupMediaSubmission, GroupStepMedia, GroupTreatment, JoinRequest, MediaMessage, MediaReaction, Membership, StepVersion, StudyGroup
+from core.group_step_media import ReviewUnavailable, group_media_identity, submit_or_refresh, website_review
 from core.tests import catalog
 
 
@@ -43,6 +50,35 @@ class MediaInteractionTests(TestCase):
     def path(self, treatment=None):
         return f'/api/v1/groups/{self.group.id}/treatments/{(treatment or self.treatment).id}/'
 
+    def test_discussion_photo_and_message_reactions_follow_history(self):
+        path = self.path() + 'questions/'
+        output = io.BytesIO()
+        Image.new('RGB', (2, 2), 'red').save(output, format='PNG')
+        image = base64.b64encode(output.getvalue()).decode('ascii')
+        self.assertEqual(self.client.post(path, {'kind': 'question', 'text': '', 'image': image,
+                                                'rights_confirmed': False}, format='json').status_code, 400)
+        result = self.client.post(path, {'kind': 'question', 'text': '', 'image': image,
+                                         'rights_confirmed': True}, format='json')
+        message = result.data['messages'][0]
+        self.assertTrue(message['has_image'])
+        image_path = path + f'{message["id"]}/image/'
+        self.assertEqual(self.client.get(image_path).status_code, 200)
+        self.client.force_authenticate(self.leader)
+        reacted = self.client.post(path, {'kind': 'message_reaction', 'message_id': message['id'],
+                                          'emoji': '👍'}, format='json')
+        self.assertEqual(reacted.data['messages'][0]['own_reaction'], '👍')
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.client.post(path, {'kind': 'message_reaction', 'message_id': message['id'], 'emoji': '❤️'}, format='json')
+        self.client.force_authenticate(self.member)
+        archived = self.client.get(path).data['messages'][0]
+        self.assertEqual(archived['reactors'][0]['emoji'], '👍')
+        self.assertEqual(self.client.get(image_path).status_code, 200)
+        self.assertEqual(self.client.post(path, {'kind': 'message_reaction', 'message_id': message['id'],
+                                                 'emoji': '👍'}, format='json').status_code, 403)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(image_path).status_code, 403)
+
     def test_progress_is_private_per_treatment_and_bulk_updates_validate_all_keys(self):
         path = self.path() + 'progress/'
         response = self.client.get(path)
@@ -72,6 +108,296 @@ class MediaInteractionTests(TestCase):
         self.assertEqual(self.client.put(path, {'keys': [self.id1], 'status': 'unknown'}, format='json').status_code, 400)
         self.assertEqual(self.client.put(path, {'keys': [self.id1], 'status': 'viewed', 'completed': True},
                                          format='json').status_code, 400)
+
+    def test_explicit_prior_history_excludes_previously_deleted_messages_and_rejoin_gap(self):
+        path = self.path() + 'questions/'
+        media_path = self.path() + 'group-media/'
+        requests_path = f'/api/v1/groups/{self.group.id}/requests/'
+        self.client.force_authenticate(self.leader)
+        media = self.client.post(media_path, {
+            'title': 'Earlier link', 'url': 'https://example.org/song', 'media_type': 'song', 'language': 'en',
+        }, format='json').data
+        first = self.client.post(path, {'kind': 'question', 'text': 'Earlier question'}, format='json').data['messages'][0]
+        self.client.patch(path, {'id': first['id'], 'text': 'Edited before joining'}, format='json')
+        deleted = self.client.post(path, {'kind': 'question', 'text': 'Deleted before joining'}, format='json').data['messages'][-1]
+        self.client.delete(path, {'id': deleted['id']}, format='json')
+        join_request = JoinRequest.objects.create(group=self.group, user=self.outsider)
+        self.assertFalse(self.client.get(requests_path).data[0]['returning'])
+        self.assertEqual(self.client.post(requests_path + f'{join_request.pk}/', {
+            'approved': True, 'include_history': True,
+        }, format='json').status_code, 204)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual([item['text'] for item in self.client.get(path).data['messages']], ['Edited before joining'])
+        self.assertEqual([item['id'] for item in self.client.get(media_path).data], [media['id']])
+        self.assertEqual(self.client.delete(f'/api/v1/groups/{self.group.id}/members/{self.outsider.pk}/').status_code, 204)
+        self.client.force_authenticate(self.leader)
+        self.client.patch(path, {'id': first['id'], 'text': 'Edited during absence'}, format='json')
+        next_request = JoinRequest.objects.create(group=self.group, user=self.outsider)
+        self.assertTrue(self.client.get(requests_path).data[0]['returning'])
+        self.assertEqual(self.client.post(requests_path + f'{next_request.pk}/', {
+            'approved': True, 'include_history': True,
+        }, format='json').status_code, 400)
+        self.assertEqual(self.client.post(requests_path + f'{next_request.pk}/', {
+            'approved': True,
+        }, format='json').status_code, 204)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual([item['text'] for item in self.client.get(path).data['messages']], ['Edited before joining'])
+
+    def test_group_media_before_joining_is_hidden_without_history_permission(self):
+        media_path = self.path() + 'group-media/'
+        self.client.force_authenticate(self.leader)
+        media = self.client.post(media_path, {
+            'title': 'Earlier link', 'url': 'https://example.org/song', 'media_type': 'song', 'language': 'en',
+        }, format='json').data
+        Membership.objects.create(group=self.group, user=self.outsider)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(media_path).data, [])
+        self.assertEqual(self.client.get(media_path + f'{media["id"]}/review/').status_code, 404)
+        for suffix in ('discussion/',):
+            self.assertEqual(self.client.get(media_path + f'{media["id"]}/{suffix}').status_code, 404)
+        self.assertEqual(self.client.put(media_path + f'{media["id"]}/progress/', {'status': 'viewed'}, format='json').status_code, 404)
+
+    def test_group_media_discussion_unread_and_personal_progress(self):
+        path = self.path() + 'group-media/'
+        media = self.client.post(path, {
+            'title': 'A song', 'url': 'https://example.org/song', 'media_type': 'song', 'language': 'en',
+        }, format='json').data
+        item = path + f'{media["id"]}/'
+        self.assertEqual(self.client.put(item + 'progress/', {'status': 'skipped'}, format='json').data['status'], 'skipped')
+        self.client.force_authenticate(self.leader)
+        self.assertIsNone(self.client.get(path).data[0]['status'])
+        self.client.post(item + 'discussion/', {'kind': 'reaction', 'emoji': '👍'}, format='json')
+        question = self.client.post(item + 'discussion/', {'kind': 'question', 'text': 'A question'}, format='json').data['messages'][0]
+        self.client.force_authenticate(self.member)
+        state = self.client.get(path).data[0]
+        self.assertEqual(state['status'], 'skipped')
+        self.assertEqual(state['summary']['reactions'], {'👍': 1})
+        self.assertEqual(state['summary']['unread_by_section'], {'question': 1, 'comment': 0})
+        self.assertEqual(self.client.post(item + 'read/', {'ids': [question['id']]}, format='json').data['unread'], 0)
+        self.assertEqual(self.client.patch(item + 'discussion/', {'id': question['id'], 'text': 'Not mine'}, format='json').status_code, 404)
+        repeated = self.path(self.make_treatment()) + f'group-media/{media["id"]}/'
+        self.assertEqual(self.client.get(repeated + 'discussion/').data['messages'][0]['text'], 'A question')
+        self.assertIsNone(self.client.get(self.path(self.make_treatment()) + 'group-media/').data[0]['status'])
+        self.assertEqual(self.client.put(item + 'progress/', {'status': 'pending'}, format='json').data['status'], None)
+        self.assertIsNone(self.client.get(path).data[0]['status'])
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.assertEqual(self.client.get(item + 'discussion/').status_code, 403)
+        self.assertEqual(self.client.post(item + 'read/', {'ids': []}, format='json').status_code, 403)
+
+    def test_group_media_namespace_is_separate_from_catalog_even_with_matching_ids(self):
+        path = self.path() + 'group-media/'
+        media = self.client.post(path, {
+            'title': 'Private', 'url': 'https://example.org/private', 'media_type': 'blog', 'language': 'en',
+        }, format='json').data
+        identity = str(group_media_identity(GroupStepMedia.objects.get(pk=media['id'])))
+        version = self.treatment.version
+        version.content['media'][0]['id'] = identity
+        version.save(update_fields=['content'])
+        private = path + f'{media["id"]}/discussion/'
+        public = self.path() + 'media/0/discussion/'
+        self.client.post(private, {'kind': 'comment', 'text': 'Private comment'}, format='json')
+        self.client.post(private, {'kind': 'reaction', 'emoji': '👍'}, format='json')
+        self.client.post(public, {'kind': 'comment', 'text': 'Catalog comment'}, format='json')
+        self.assertEqual([item['text'] for item in self.client.get(private).data['messages']], ['Private comment'])
+        self.assertEqual([item['text'] for item in self.client.get(public).data['messages']], ['Catalog comment'])
+        self.assertEqual(self.client.get(self.path() + 'progress/').data['summaries'][identity]['reactions'], {})
+
+    def test_group_image_is_private_validated_and_stripped_of_metadata(self):
+        path = self.path() + 'group-media/'
+        media = self.client.post(path, {
+            'title': 'A video', 'url': 'https://example.org/video', 'media_type': 'movie', 'language': 'en',
+        }, format='json').data
+        image_path = path + f'{media["id"]}/image/'
+        image = Image.new('RGB', (1800, 100), 'red')
+        metadata = image.getexif()
+        metadata[270] = 'private metadata'
+        output = io.BytesIO()
+        image.save(output, 'JPEG', exif=metadata)
+        encoded = base64.b64encode(output.getvalue()).decode('ascii')
+        self.assertEqual(self.client.put(image_path, {'image': encoded, 'rights_confirmed': False}, format='json').status_code, 400)
+        self.assertEqual(self.client.put(image_path, {'image': 'not-an-image', 'rights_confirmed': True}, format='json').status_code, 400)
+        self.assertEqual(self.client.put(image_path, {'image': 'a' * 2_000_004, 'rights_confirmed': True}, format='json').status_code, 400)
+        self.assertEqual(self.client.put(image_path, {'image': encoded, 'rights_confirmed': True}, format='json').status_code, 204)
+        self.assertIsNotNone(self.client.get(path).data[0]['image_updated_at'])
+        response = self.client.get(image_path)
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        with Image.open(io.BytesIO(base64.b64decode(response.data['image']))) as result:
+            self.assertEqual(result.size, (1600, 89))
+            self.assertEqual(len(result.getexif()), 0)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(image_path).status_code, 403)
+        self.assertEqual(self.client.put(image_path, {'image': encoded, 'rights_confirmed': True}, format='json').status_code, 403)
+        self.client.force_authenticate(self.leader)
+        self.assertEqual(self.client.put(image_path, {'image': encoded, 'rights_confirmed': True}, format='json').status_code, 204)
+        self.assertEqual(GroupMediaImage.objects.get(media_id=media['id']).user, self.leader)
+        self.assertEqual(self.client.delete(image_path).status_code, 204)
+        self.assertIsNone(self.client.get(path).data[0]['image_updated_at'])
+
+    def test_group_image_added_during_absence_is_not_visible(self):
+        path = self.path() + 'group-media/'
+        media = self.client.post(path, {
+            'title': 'A video', 'url': 'https://example.org/video', 'media_type': 'movie', 'language': 'en',
+        }, format='json').data
+        image_path = path + f'{media["id"]}/image/'
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        GroupMediaImage.objects.create(media_id=media['id'], user=self.leader, data=b'example', created_at=timezone.now())
+        Membership.objects.create(group=self.group, user=self.member)
+        self.assertIsNone(self.client.get(path).data[0]['image_updated_at'])
+        self.assertEqual(self.client.get(image_path).status_code, 404)
+        self.assertEqual(self.client.delete(image_path).status_code, 404)
+        self.assertTrue(GroupMediaImage.objects.filter(media_id=media['id']).exists())
+        output = io.BytesIO()
+        Image.new('RGB', (1, 1), 'blue').save(output, 'JPEG')
+        image = base64.b64encode(output.getvalue()).decode('ascii')
+        self.assertEqual(self.client.put(image_path, {'image': image, 'rights_confirmed': True}, format='json').status_code, 204)
+        self.assertEqual(self.client.get(image_path).status_code, 200)
+
+    def test_history_choice_requires_leader_approval_and_boolean(self):
+        requests_path = f'/api/v1/groups/{self.group.id}/requests/'
+        join_request = JoinRequest.objects.create(group=self.group, user=self.outsider)
+        path = requests_path + f'{join_request.pk}/'
+        self.assertEqual(self.client.post(path, {'approved': True, 'include_history': True}, format='json').status_code, 403)
+        self.client.force_authenticate(self.leader)
+        self.assertEqual(self.client.post(path, {'approved': False, 'include_history': True}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(path, {'approved': True, 'include_history': 'yes'}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(path, {'approved': False}, format='json').status_code, 204)
+        self.assertFalse(Membership.objects.filter(group=self.group, user=self.outsider).exists())
+
+    def test_group_media_is_limited_to_active_group_and_reused_on_repeat(self):
+        path = self.path() + 'group-media/'
+        data = {'title': 'A song', 'url': 'https://example.org/song', 'media_type': 'song', 'language': 'en'}
+        self.assertEqual(self.client.post(path, data, format='json').status_code, 201)
+        self.assertEqual(self.client.get(self.path(self.make_treatment()) + 'group-media/').data[0]['title'], 'A song')
+        self.assertEqual(self.client.get(path)['Cache-Control'], 'private, no-store')
+        other_group = StudyGroup.objects.create(name='Other', language='en')
+        Membership.objects.create(group=other_group, user=self.member)
+        other_treatment = GroupTreatment.objects.create(group=other_group, version=self.treatment.version)
+        self.assertEqual(self.client.get(f'/api/v1/groups/{other_group.id}/treatments/{other_treatment.id}/group-media/').data, [])
+        for field, value in (('url', 'javascript:alert(1)'), ('url', 'https://user:pass@example.org/'),
+                             ('media_type', 'unrecognized'), ('title', '  ')):
+            self.assertEqual(self.client.post(path, {**data, field: value}, format='json').status_code, 400)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.post(path, data, format='json').status_code, 403)
+
+    def test_group_media_accepts_shorts_and_existing_waj_videos(self):
+        path = self.path() + 'group-media/'
+        for media_type in ('shorts', 'wajvideo'):
+            response = self.client.post(path, {
+                'title': media_type, 'url': 'https://www.youtube.com/shorts/11kJeSU_jJg' if media_type == 'shorts' else 'https://example.org/wajvideo',
+                'media_type': media_type, 'language': 'en',
+            }, format='json')
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.data['media_type'], media_type)
+
+    def test_group_shorts_validate_supported_link_formats_without_network(self):
+        path = self.path() + 'group-media/'
+        valid = (
+            'https://www.youtube.com/shorts/11kJeSU_jJg?feature=share',
+            'https://www.instagram.com/reel/C12Ab_cdEfg/',
+            'https://www.tiktok.com/@example/video/6718335390845095173',
+            'https://vm.tiktok.com/ZMexample/',
+            'https://www.facebook.com/reel/1234567890/',
+            'https://www.facebook.com/share/r/abc123/',
+        )
+        invalid = (
+            'https://example.org/short', 'https://www.youtube.com/watch?v=11kJeSU_jJg',
+            'https://youtube.com/shorts/abc', 'https://youtube.com.evil.example/shorts/11kJeSU_jJg',
+            'https://user:pass@youtube.com/shorts/11kJeSU_jJg', 'http://youtube.com/shorts/11kJeSU_jJg',
+            'https://youtube.com:0/shorts/11kJeSU_jJg',
+            'https://www.instagram.com/p/C12Ab_cdEfg/', 'https://www.tiktok.com/@example',
+        )
+        for url in valid + invalid:
+            with self.subTest(url=url):
+                response = self.client.post(path, {
+                    'title': 'Short', 'url': url, 'media_type': 'shorts', 'language': 'en',
+                }, format='json')
+                self.assertEqual(response.status_code, 201 if url in valid else 400)
+
+    def test_group_media_review_requires_confirmation_and_retries_same_submission(self):
+        path = self.path() + 'group-media/'
+        media = self.client.post(path, {'title': 'A song', 'url': 'https://example.org/song',
+                                       'media_type': 'song', 'language': 'en'}, format='json').data
+        review = path + f'{media["id"]}/review/'
+        self.assertEqual(self.client.get(review).data['status'], 'not_submitted')
+        self.assertEqual(self.client.post(review, {}, format='json').status_code, 400)
+        with patch('core.group_step_media.website_review', side_effect=ReviewUnavailable('offline')) as request:
+            self.assertEqual(self.client.post(review, {'rights_confirmed': True}, format='json').status_code, 503)
+            submission_id = request.call_args.args[0].submission_id
+        self.assertEqual(self.client.get(review).data['status'], 'failed')
+        with patch('core.group_step_media.website_review', return_value={
+            'status': 'pending', 'rejection_reason': '', 'removal_requested': False, 'is_public': False,
+        }) as request:
+            self.assertEqual(self.client.post(review, {'rights_confirmed': True}, format='json').data['status'], 'pending')
+            self.assertEqual(request.call_args.args[0].submission_id, submission_id)
+            self.assertEqual(self.client.post(review, {'rights_confirmed': True}, format='json').data['status'], 'pending')
+            self.assertEqual(request.call_count, 2)
+        with patch('core.group_step_media.website_review', return_value={
+            'status': 'approved', 'rejection_reason': '', 'removal_requested': False, 'is_public': True,
+        }):
+            self.assertEqual(self.client.get(review).data['status'], 'approved')
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(review).status_code, 403)
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.post(review, {'rights_confirmed': True}, format='json').status_code, 403)
+
+    @override_settings(MOBILE_REVIEW_WEBSITE_URL='https://example.org', MOBILE_REVIEW_SERVICE_KEY='test-key')
+    def test_review_transfer_contains_only_approved_fields(self):
+        media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Example',
+                                              url='https://example.org/video', media_type='song', language='en')
+        submission = GroupMediaSubmission.objects.create(media=media, submitted_by=self.member)
+        with patch('core.group_step_media.build_opener') as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b'{"status":"pending","rejection_reason":"","removal_requested":false,"is_public":false}'
+            self.assertEqual(website_review(submission, 'POST')['status'], 'pending')
+            sent = opener.return_value.open.call_args.args[0]
+            self.assertEqual(json.loads(sent.data), {'step_id': 1, 'title': 'Example', 'url': 'https://example.org/video',
+                                                    'media_type': 'song', 'language': 'en'})
+        with override_settings(MOBILE_REVIEW_WEBSITE_URL='http://example.org'):
+            with self.assertRaises(ReviewUnavailable):
+                website_review(submission, 'POST')
+
+    def test_removal_requires_submitter_confirmation_and_active_membership(self):
+        media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Example',
+                                              url='https://example.org/video', media_type='song', language='en')
+        GroupMediaSubmission.objects.create(media=media, submitted_by=self.member, status='approved')
+        path = self.path() + f'group-media/{media.pk}/review/removal/'
+        self.assertEqual(self.client.post(path, {}, format='json').status_code, 400)
+        self.client.force_authenticate(self.leader)
+        self.assertEqual(self.client.post(path, {'confirmed': True}, format='json').status_code, 403)
+        self.client.force_authenticate(self.member)
+        with patch('core.group_step_media.website_review', return_value={
+            'status': 'approved', 'rejection_reason': '', 'removal_requested': True, 'is_public': True,
+        }) as transfer:
+            response = self.client.post(path, {'confirmed': True}, format='json')
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.data['removal_requested'])
+            self.assertEqual(transfer.call_args.args[1], 'REMOVE')
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.assertEqual(self.client.post(path, {'confirmed': True}, format='json').status_code, 403)
+
+    def test_late_status_response_does_not_overwrite_newer_status(self):
+        media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Example',
+                                              url='https://example.org/video', media_type='song', language='en')
+        submission = GroupMediaSubmission.objects.create(media=media, submitted_by=self.member, status='pending')
+
+        def delayed(*args):
+            GroupMediaSubmission.objects.filter(pk=submission.pk).update(status='approved')
+            return {'status': 'pending', 'rejection_reason': '', 'removal_requested': False, 'is_public': False}
+
+        with patch('core.group_step_media.website_review', side_effect=delayed):
+            self.assertIsNone(submit_or_refresh(submission, 'GET'))
+        submission.refresh_from_db()
+        self.assertEqual(submission.status, 'approved')
 
     def test_only_author_can_edit_media_and_group_questions(self):
         for suffix in ('media/0/discussion/', 'questions/'):
@@ -105,7 +431,10 @@ class MediaInteractionTests(TestCase):
         self.client.post(path, {'kind': 'reaction', 'emoji': '🎉'}, format='json')
         self.client.force_authenticate(self.member)
         progress = self.client.get(self.path() + 'progress/').data
-        self.assertEqual(progress['summaries'][self.id1], {'reactions': {'🎉': 1}, 'own_reaction': '', 'unread': 2})
+        self.assertEqual(progress['summaries'][self.id1], {'reactions': {'🎉': 1},
+                                                           'reactors': [{'user_id': self.leader.id, 'emoji': '🎉', 'name': ''}],
+                                                           'own_reaction': '', 'unread': 2,
+                                                           'unread_by_section': {'question': 1, 'comment': 1}})
         read = self.path() + 'media/0/read/'
         self.assertEqual(self.client.post(read, {'ids': [before]}, format='json').status_code, 403)
         self.assertEqual(self.client.post(read, {'ids': [question]}, format='json').data['unread'], 1)
@@ -113,6 +442,91 @@ class MediaInteractionTests(TestCase):
         self.assertEqual(self.client.post(read, {'ids': [comment]}, format='json').data['unread'], 0)
         self.client.force_authenticate(self.leader)
         self.assertEqual(self.client.get(self.path() + 'progress/').data['summaries'][self.id1]['unread'], 0)
+
+    def test_unread_sections_follow_reply_threads_and_mark_read_independently(self):
+        discussion = self.path() + 'media/0/discussion/'
+        self.client.force_authenticate(self.leader)
+        question = self.client.post(discussion, {'kind': 'question', 'text': 'Why?'}, format='json').data['messages'][0]
+        comment = self.client.post(discussion, {'kind': 'comment', 'text': 'Thought'}, format='json').data['messages'][-1]
+        answer = self.client.post(discussion, {'kind': 'comment', 'text': 'Answer', 'reply_to': question['id']}, format='json').data['messages'][-1]
+        reply = self.client.post(discussion, {'kind': 'comment', 'text': 'Reply', 'reply_to': comment['id']}, format='json').data['messages'][-1]
+        self.client.force_authenticate(self.member)
+        summary = self.client.get(self.path() + 'progress/').data['summaries'][self.id1]
+        self.assertEqual(summary['unread_by_section'], {'question': 2, 'comment': 2})
+        read = self.path() + 'media/0/read/'
+        response = self.client.post(read, {'ids': [question['id'], answer['id']]}, format='json')
+        self.assertEqual(response.data, {'unread': 2, 'unread_by_section': {'question': 0, 'comment': 2}})
+        response = self.client.post(read, {'ids': [comment['id'], reply['id']]}, format='json')
+        self.assertEqual(response.data, {'unread': 0, 'unread_by_section': {'question': 0, 'comment': 0}})
+
+    def test_group_question_unread_is_personal_and_respects_history(self):
+        questions = self.path() + 'questions/'
+        read = questions + 'read/'
+        self.client.force_authenticate(self.leader)
+        hidden = self.client.post(questions, {'kind': 'question', 'text': 'Earlier'}, format='json').data['messages'][0]
+        MediaMessage.objects.filter(pk=hidden['id']).update(created_at=self.member_period.started_at - timedelta(seconds=1))
+        question = self.client.post(questions, {'kind': 'question', 'text': 'Question'}, format='json').data['messages'][-1]
+        reply = self.client.post(questions, {'kind': 'comment', 'text': 'Answer', 'reply_to': question['id']},
+                                 format='json').data['messages'][-1]
+        media_message = self.client.post(self.path() + 'media/0/discussion/', {
+            'kind': 'question', 'text': 'Media question',
+        }, format='json').data['messages'][0]
+        self.assertEqual(self.client.get(self.path() + 'progress/').data['questions_unread'], 0)
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(self.path() + 'progress/').data['questions_unread'], 2)
+        self.assertEqual(self.client.post(read, {'ids': [hidden['id']]}, format='json').status_code, 403)
+        self.assertEqual(self.client.post(read, {'ids': [media_message['id']]}, format='json').status_code, 403)
+        self.assertEqual(self.client.post(read, {'ids': [question['id']]}, format='json').data['unread'], 1)
+        self.assertEqual(self.client.post(read, {'ids': [question['id']]}, format='json').data['unread'], 1)
+        self.assertEqual(self.client.post(read, {'ids': [reply['id']]}, format='json').data['unread'], 0)
+        self.assertEqual(self.client.get(self.path(self.make_treatment()) + 'progress/').data['questions_unread'], 0)
+        self.assertEqual(self.client.get(self.path() + 'progress/').data['summaries'][self.id1]['unread'], 1)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(self.path() + 'progress/').status_code, 403)
+        self.assertEqual(self.client.post(read, {'ids': []}, format='json').status_code, 403)
+
+    def test_message_names_follow_reaction_name_privacy(self):
+        self.leader.first_name = 'Alex'
+        self.leader.save(update_fields=['first_name'])
+        self.client.force_authenticate(self.leader)
+        for suffix in ('questions/', 'media/0/discussion/'):
+            self.client.post(self.path() + suffix, {'kind': 'question', 'text': 'Question'}, format='json')
+        self.client.force_authenticate(self.member)
+        for suffix in ('questions/', 'media/0/discussion/'):
+            self.assertEqual(self.client.get(self.path() + suffix).data['messages'][0]['name'], 'Alex')
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.assertIsNone(self.client.get(self.path() + 'questions/').data['messages'][0]['name'])
+        Membership.objects.create(group=self.group, user=self.member)
+        Membership.objects.filter(group=self.group, user=self.leader, ended_at__isnull=True).update(ended_at=timezone.now())
+        self.assertIsNone(self.client.get(self.path() + 'questions/').data['messages'][0]['name'])
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(self.path() + 'questions/').status_code, 403)
+
+    def test_reaction_names_respect_active_membership_and_history_gaps(self):
+        path = self.path() + 'media/0/discussion/'
+        self.leader.first_name = 'Alex'
+        self.leader.save(update_fields=['first_name'])
+        self.client.force_authenticate(self.leader)
+        self.client.post(path, {'kind': 'reaction', 'emoji': '👍'}, format='json')
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(path).data['reactions'][0]['name'], 'Alex')
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.leader.first_name = 'New name'
+        self.leader.save(update_fields=['first_name'])
+        self.client.force_authenticate(self.leader)
+        self.client.post(path, {'kind': 'reaction', 'emoji': '🎉'}, format='json')
+        self.client.force_authenticate(self.member)
+        reaction = self.client.get(path).data['reactions'][0]
+        self.assertEqual((reaction['emoji'], reaction['name']), ('👍', None))
+        Membership.objects.create(group=self.group, user=self.member)
+        reaction = self.client.get(path).data['reactions'][0]
+        self.assertEqual((reaction['emoji'], reaction['name']), ('👍', 'New name'))
+        Membership.objects.filter(group=self.group, user=self.leader, ended_at__isnull=True).update(ended_at=timezone.now())
+        self.assertIsNone(self.client.get(path).data['reactions'][0]['name'])
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(path).status_code, 403)
 
     def test_edit_history_does_not_reveal_changes_during_membership_absence(self):
         path = self.path() + 'media/0/discussion/'
@@ -130,6 +544,41 @@ class MediaInteractionTests(TestCase):
         self.client.patch(path, {'id': message_id, 'text': 'After rejoining'}, format='json')
         self.client.force_authenticate(self.member)
         self.assertEqual(self.client.get(path).data['messages'][0]['text'], 'After rejoining')
+
+    def test_deletion_permissions_and_unread_counts(self):
+        discussion = self.path() + 'media/0/discussion/'
+        questions = self.path() + 'questions/'
+        self.client.force_authenticate(self.leader)
+        media_id = self.client.post(discussion, {'kind': 'comment', 'text': 'Media comment'}, format='json').data['messages'][0]['id']
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(self.path() + 'progress/').data['summaries'][self.id1]['unread'], 1)
+        self.assertFalse(self.client.get(discussion).data['messages'][0]['can_delete'])
+        self.assertEqual(self.client.delete(discussion, {'id': media_id}, format='json').status_code, 403)
+        question_id = self.client.post(questions, {'kind': 'question', 'text': 'Question'}, format='json').data['messages'][0]['id']
+        self.client.force_authenticate(self.leader)
+        self.assertTrue(self.client.get(questions).data['messages'][0]['can_delete'])
+        self.assertEqual(self.client.delete(questions, {'id': question_id}, format='json').data['messages'], [])
+        self.assertEqual(self.client.delete(discussion, {'id': media_id}, format='json').data['messages'], [])
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(self.path() + 'progress/').data['summaries'][self.id1]['unread'], 0)
+        self.assertEqual(self.client.post(discussion, {'kind': 'comment', 'text': 'Reply', 'reply_to': media_id},
+                                          format='json').status_code, 404)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.delete(questions, {'id': question_id}, format='json').status_code, 403)
+
+    def test_deletion_during_absence_preserves_only_last_visible_version(self):
+        path = self.path() + 'questions/'
+        question_id = self.client.post(path, {'kind': 'question', 'text': 'Original'}, format='json').data['messages'][0]['id']
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.client.force_authenticate(self.leader)
+        self.client.delete(path, {'id': question_id}, format='json')
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(path).data['messages'][0]['text'], 'Original')
+        self.assertEqual(self.client.delete(path, {'id': question_id}, format='json').status_code, 403)
+        Membership.objects.create(group=self.group, user=self.member)
+        self.assertEqual(self.client.get(path).data['messages'][0]['text'], 'Original')
+        self.assertEqual(self.client.patch(path, {'id': question_id, 'text': 'Change'}, format='json').status_code, 404)
 
     def test_discussion_repeats_safely_and_respects_membership_periods(self):
         path = self.path() + 'media/0/discussion/'

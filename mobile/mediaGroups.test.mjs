@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupMedia } from './mediaGroups.ts';
+import { groupMedia, latestPendingGroupMedium, pendingGroupMediaCount } from './mediaGroups.ts';
+
+test('counts group media until viewed or skipped', () => {
+  const items = [{ status: null }, { status: 'viewed' }, { status: 'skipped' }, { status: null }];
+  assert.equal(pendingGroupMediaCount(items), 2);
+  items[0].status = 'skipped';
+  items[3].status = 'viewed';
+  assert.equal(pendingGroupMediaCount(items), 0);
+  items[0].status = null;
+  assert.equal(pendingGroupMediaCount(items), 1);
+});
+
+test('selects the newest still-pending group medium in server order', () => {
+  const items = [{ id: 1, status: null }, { id: 2, status: 'viewed' }, { id: 3, status: null }];
+  assert.equal(latestPendingGroupMedium(items)?.id, 3);
+  items[2].status = 'skipped';
+  assert.equal(latestPendingGroupMedium(items)?.id, 1);
+  items[0].status = 'viewed';
+  assert.equal(latestPendingGroupMedium(items), null);
+  assert.equal(latestPendingGroupMedium([]), null);
+});
 
 test('groups available media by distinct type and preserves unknown links', () => {
   const media = [
@@ -8,10 +28,11 @@ test('groups available media by distinct type and preserves unknown links', () =
     { type: 'movie', title: 'Film', language: 'en', url: 'https://example.org/film' },
     { type: 'song', title: 'Second song', language: 'nl', url: 'https://example.org/song2' },
     { type: 'new-type', title: 'Other', language: 'en', url: 'https://example.org/other' },
+    { type: 'shorts', title: 'Short', language: 'en', url: 'https://example.org/short' },
   ];
   const groups = groupMedia(media);
-  assert.deepEqual(groups.map((group) => group.type.id), ['movie', 'other', 'song']);
-  assert.deepEqual(groups[2].items.map((item) => item.title), ['Song', 'Second song']);
-  assert.equal(groups[1].items[0].url, 'https://example.org/other');
+  assert.deepEqual(groups.map((group) => group.type.id), ['shorts', 'movie', 'other', 'song']);
+  assert.deepEqual(groups[3].items.map((item) => item.title), ['Song', 'Second song']);
+  assert.equal(groups[2].items[0].url, 'https://example.org/other');
   assert.deepEqual(groupMedia([]), []);
 });

@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
 import { Image, Pressable, Share, StyleSheet, View } from 'react-native';
 import type { Language, Step } from './catalog';
 import { searchSteps } from './catalog';
 import {
   GroupRequestError, groupFilterQuery, groupRequest, invitationToken, parseGroupDetail, parseGroups,
-  parseArchivedGroups, parseInvitations, parseRequests, parseTreatments,
+  parseArchivedGroups, parseInvitations, parseRequests, parseStepProposals, parseTreatments,
 } from './groups';
-import type { ArchivedGroup, Group, GroupDetail, GroupFilters, GroupNavigation, Invitation, JoinRequest, Treatment } from './groups';
+import type { ArchivedGroup, Group, GroupDetail, GroupDrawing, GroupFilters, GroupNavigation, Invitation, JoinRequest, StepProposal, Treatment } from './groups';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
-import PreparationPanel from './PreparationPanel';
 import FeedbackDialog from './FeedbackDialog';
+import GroupConversations from './GroupConversations';
+import { interactionStyles } from './interactionStyles';
+import { useNotificationSettings } from './notifications';
 
 type Props = {
   language: Language;
@@ -20,18 +23,25 @@ type Props = {
   incomingInvitation: string | null;
   onInvitationHandled: () => void;
   onOpenSnapshot: (step: Record<Language, Step>, context: { token: string; groupId: number; treatmentId: number }) => void;
-  onGroupDrawingChange: (url: string | null) => void;
+  onGroupDrawingChange: (drawing: GroupDrawing | null) => void;
   active: boolean;
+  conversationsActive: boolean;
   navigation: GroupNavigation | null;
   onRequireLogin: () => void;
   onNavigationChanged: () => void;
+  onRevealMessageThread: (y: number) => void;
+  onMeasureMessageScreen: (callback: (top: number, bottom: number) => void) => void;
+  stepNotices: import('./groups').GroupStepNotices | null;
+  onReadStepNotices: (groupId: number, stepId?: number, through?: number) => Promise<void>;
   requestJump: number;
+  welcomeGroup: { noticeId: number; groupId: number } | null;
 };
 
 const copy = {
   en: {
     groups: 'Groups', show: 'Show groups', hide: 'Hide groups', loading: 'Loading groups…',
     retry: 'Try again', error: 'Could not load or update groups. Please try again.',
+    stepNoticeOne: '1 group step notification', stepNoticeMany: '{count} group step notifications',
     unauthorized: 'Your session has expired. Sign out and sign in again.',
     forbidden: 'You no longer have permission for this action.',
     rejected: 'The request could not be completed. Check the group settings and try again.',
@@ -57,6 +67,7 @@ const copy = {
     periods: ['Morning', 'Afternoon', 'Evening'], languages: { en: 'English', nl: 'Dutch' },
     meeting: 'Usual meeting time', discoverable: 'Discoverable', open: 'Accepting new members',
     yes: 'Yes', no: 'No', openGroup: 'Open group', request: 'Request to join',
+    requestPending: 'Your request is pending',
     requested: 'Your request was submitted. A leader must approve it.',
     inviteLabel: 'Invitation link or code', redeem: 'Request to join with invitation',
     groupSettings: 'Group settings', members: 'Members', leader: 'Leader', member: 'Member',
@@ -64,21 +75,33 @@ const copy = {
     removeMember: 'Remove member', leave: 'Leave group', confirm: 'Confirm', cancelAction: 'Cancel action',
     legacySession: 'Sign out and in again to identify your account for leaving this group.',
     requests: 'Join requests', noRequests: 'No pending requests.', approve: 'Approve', reject: 'Reject',
+    approveWithoutHistory: 'Approve without earlier history', approveWithHistory: 'Approve with earlier history',
+    historyChoice: 'Choose whether this new member can see earlier group history.',
+    returningHistory: 'Returning member: the time between memberships remains hidden.',
     invitations: 'Invitations', noInvitations: 'No active invitations.', createInvite: 'Create invitation',
     share: 'Share invitation', revoke: 'Revoke invitation', inviteHelp: 'Invitations require a leader’s approval.',
-    treatments: 'Group steps', noTreatments: 'No group steps yet.', active: 'Active', completed: 'Completed',
+    treatments: 'Steps', noTreatments: 'No group steps yet.', active: 'Active', completed: 'Completed',
     selectStep: 'Select a step', search: 'Search step titles', noSteps: 'No matching steps.',
-    choose: 'Select', complete: 'Complete step', viewStep: 'View saved step',
-    prepare: 'Private preparation', hidePreparation: 'Close preparation',
+    choose: 'Select', complete: 'Complete step', openStep: 'Open saved step {number}: {title}',
     signInToJoin: 'Sign in to request to join',
-    personal: 'Together', manage: 'Leader tools', pending: 'Join requests need your attention',
-    requestsFor: 'Review requests for',
+    personal: 'Together', manage: 'Leaders', pending: 'Join requests need your attention',
+    settingsTab: 'Settings', stepsHelp: 'Open a step to prepare and view its content.',
+    membersHelp: 'See the people in this group.', requestsHelp: 'Review requests to join this group.',
+    leaderStepsHelp: 'Select or complete steps for this group.', settingsHelp: 'Manage this group’s details.',
+    proposeStep: 'Propose a step', propose: 'Propose', proposals: 'Proposed steps',
+    noProposals: 'No steps have been proposed yet.', proposedBy: 'Proposed by',
+    withdrawProposal: 'Withdraw my proposal', selectProposals: 'Start selected steps',
+    proposalSent: 'Your step proposal has been added.', proposalWithdrawn: 'Your step proposal has been withdrawn.',
+    proposalsSelected: 'The selected steps are now active.', proposalChanged: 'Some proposals have changed. The list has been refreshed.',
+    stepNumber: 'Step {number}',
+    requestsFor: 'Review requests for', conversations: 'Messages',
     aboutGroup: 'About this group', filtersShow: 'Show filters', filtersHide: 'Hide filters',
     waitingForApproval: 'Would like to join your group',
   },
   nl: {
     groups: 'Groepen', show: 'Toon groepen', hide: 'Verberg groepen', loading: 'Groepen laden…',
     retry: 'Opnieuw proberen', error: 'Groepen konden niet worden geladen of gewijzigd. Probeer opnieuw.',
+    stepNoticeOne: '1 groepsstapmelding', stepNoticeMany: '{count} groepsstapmeldingen',
     unauthorized: 'Je sessie is verlopen. Log uit en opnieuw in.',
     forbidden: 'Je hebt geen toegang meer tot deze actie.',
     rejected: 'De aanvraag is niet gelukt. Controleer de groepsinstellingen en probeer opnieuw.',
@@ -88,7 +111,7 @@ const copy = {
     lastLeader: 'De groep moet minstens één leider houden. Wijs eerst een andere leider aan.',
     mine: 'Mijn groepen', discover: 'Groepen ontdekken', empty: 'Nog geen groepen.',
     archive: 'Voormalige groepen', archiveHelp: 'Alleen-lezen geschiedenis uit je lidmaatschapsperioden.',
-    create: 'Groep aanmaken', save: 'Groep opslaan', cancel: 'Annuleren', back: 'Terug naar groepen',
+    create: 'Groep aanmaken', save: 'Groep opslaan', cancel: 'Annuleren', back: 'Terug naar groepsoverzicht',
     name: 'Groepsnaam', city: 'Plaats', groupLanguage: 'Groepstaal', description: 'Kenmerken',
     descriptionExample: 'Bijv. Diepgaand, intiem, confronterend', audience: 'Doelgroep',
     audienceExample: 'Bijv. 21-99 jaar', participants: 'Aantal deelnemers',
@@ -104,6 +127,7 @@ const copy = {
     periods: ['Ochtend', 'Middag', 'Avond'], languages: { en: 'Engels', nl: 'Nederlands' },
     meeting: 'Gebruikelijk ontmoetingsmoment', discoverable: 'Vindbaar', open: 'Accepteert nieuwe leden',
     yes: 'Ja', no: 'Nee', openGroup: 'Open groep', request: 'Aanvragen om deel te nemen',
+    requestPending: 'Je aanvraag is in behandeling',
     requested: 'Je aanvraag is verstuurd. Een leider moet deze goedkeuren.',
     inviteLabel: 'Uitnodigingslink of code', redeem: 'Aanmelden met uitnodiging',
     groupSettings: 'Groepsinstellingen', members: 'Leden', leader: 'Leider', member: 'Lid',
@@ -111,15 +135,26 @@ const copy = {
     removeMember: 'Lid verwijderen', leave: 'Groep verlaten', confirm: 'Bevestigen', cancelAction: 'Actie annuleren',
     legacySession: 'Log uit en opnieuw in om je account te herkennen voor het verlaten van deze groep.',
     requests: 'Aanvragen', noRequests: 'Geen openstaande aanvragen.', approve: 'Goedkeuren', reject: 'Afwijzen',
+    approveWithoutHistory: 'Goedkeuren zonder eerdere geschiedenis', approveWithHistory: 'Goedkeuren met eerdere geschiedenis',
+    historyChoice: 'Kies of dit nieuwe lid eerdere groepsgeschiedenis mag zien.',
+    returningHistory: 'Terugkerend lid: de tijd tussen lidmaatschappen blijft verborgen.',
     invitations: 'Uitnodigingen', noInvitations: 'Geen actieve uitnodigingen.', createInvite: 'Uitnodiging maken',
     share: 'Uitnodiging delen', revoke: 'Uitnodiging intrekken', inviteHelp: 'Een leider moet een uitnodiging goedkeuren.',
-    treatments: 'Groepsstappen', noTreatments: 'Nog geen groepsstappen.', active: 'Actief', completed: 'Afgerond',
+    treatments: 'Stappen', noTreatments: 'Nog geen groepsstappen.', active: 'Actief', completed: 'Afgerond',
     selectStep: 'Stap kiezen', search: 'Zoek op staptitel', noSteps: 'Geen stappen gevonden.',
-    choose: 'Kiezen', complete: 'Stap afronden', viewStep: 'Bekijk vastgelegde stap',
-    prepare: 'Privévoorbereiding', hidePreparation: 'Voorbereiding sluiten',
+    choose: 'Kiezen', complete: 'Stap afronden', openStep: 'Open vastgelegde stap {number}: {title}',
     signInToJoin: 'Log in om deelname aan te vragen',
-    personal: 'Samen', manage: 'Leidersgedeelte', pending: 'Er wachten aanvragen op je',
-    requestsFor: 'Bekijk aanvragen voor',
+    personal: 'Samen', manage: 'Leiders', pending: 'Er wachten aanvragen op je',
+    settingsTab: 'Instellingen', stepsHelp: 'Open een stap om je voor te bereiden en de inhoud te bekijken.',
+    membersHelp: 'Bekijk de mensen in deze groep.', requestsHelp: 'Beoordeel aanvragen om deel te nemen.',
+    leaderStepsHelp: 'Kies stappen voor deze groep of rond ze af.', settingsHelp: 'Beheer de gegevens van deze groep.',
+    proposeStep: 'Stap voordragen', propose: 'Voordragen', proposals: 'Voorgedragen stappen',
+    noProposals: 'Er zijn nog geen stappen voorgedragen.', proposedBy: 'Voorgedragen door',
+    withdrawProposal: 'Mijn voordracht intrekken', selectProposals: 'Geselecteerde stappen starten',
+    proposalSent: 'Je stap is voorgedragen.', proposalWithdrawn: 'Je voordracht is ingetrokken.',
+    proposalsSelected: 'De geselecteerde stappen zijn nu actief.', proposalChanged: 'Sommige voordrachten zijn gewijzigd. De lijst is vernieuwd.',
+    stepNumber: 'Stap {number}',
+    requestsFor: 'Bekijk aanvragen voor', conversations: 'Berichten',
     aboutGroup: 'Over deze groep', filtersShow: 'Toon filters', filtersHide: 'Verberg filters',
     waitingForApproval: 'Wil graag deelnemen aan je groep',
   },
@@ -127,6 +162,7 @@ const copy = {
 
 type Draft = Omit<Group, 'id' | 'created_at'>;
 type ConfirmAction = { label: string; run: () => Promise<void> };
+type GroupTab = 'steps' | 'members' | 'requests' | 'invitations' | 'settings' | 'conversations';
 const periods = ['morning', 'afternoon', 'evening'] as const;
 const emptyFilters: GroupFilters = { meeting_frequency: null, meeting_day: null, meeting_period: '' };
 
@@ -147,8 +183,8 @@ function Choice<T extends string | number>({ label, value, options, onChange, di
       {open ? options.map((option) => (
         <Pressable key={String(option.value)} accessibilityRole="radio"
           accessibilityState={{ checked: option.value === value, disabled }} disabled={disabled}
-          onPress={() => { onChange(option.value); setOpen(false); }} style={styles.button}>
-          <Text style={styles.buttonText}>{option.label}</Text>
+          onPress={() => { onChange(option.value); setOpen(false); }} style={interactionStyles.bar}>
+          <Text style={interactionStyles.barLabel}>{option.label}</Text>
         </Pressable>
       )) : null}
     </View>
@@ -162,18 +198,22 @@ function emptyDraft(language: Language): Draft {
 }
 
 export default function GroupPanel({ language, token, userId, steps, incomingInvitation, onInvitationHandled, onOpenSnapshot, onGroupDrawingChange,
-  active, navigation, onRequireLogin, onNavigationChanged, requestJump }: Props) {
+  active, conversationsActive, navigation, onRequireLogin, onNavigationChanged, onRevealMessageThread, onMeasureMessageScreen,
+  stepNotices, onReadStepNotices, requestJump, welcomeGroup }: Props) {
   const t = copy[language];
+  const { values: notificationPreferences } = useNotificationSettings();
   const [expanded, setExpanded] = useState(true);
   const initialized = useRef(false);
   const restored = useRef(false);
-  const [groups, setGroups] = useState<{ mine: Group[]; discoverable: Group[] } | null>(null);
+  const [groups, setGroups] = useState<ReturnType<typeof parseGroups> | null>(null);
   const [archivedGroups, setArchivedGroups] = useState<ArchivedGroup[]>([]);
   const [archive, setArchive] = useState<ArchivedGroup | null>(null);
   const [detail, setDetail] = useState<GroupDetail | null>(null);
   const [requests, setRequests] = useState<JoinRequest[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
+  const [proposals, setProposals] = useState<StepProposal[]>([]);
+  const [selectedProposals, setSelectedProposals] = useState<number[]>([]);
   const [editing, setEditing] = useState<'create' | 'edit' | null>(null);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(language));
   const [invitation, setInvitation] = useState('');
@@ -183,23 +223,28 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   const [filters, setFilters] = useState<GroupFilters>(emptyFilters);
   const [otherMeeting, setOtherMeeting] = useState(false);
   const [selecting, setSelecting] = useState(false);
-  const [preparationId, setPreparationId] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'' | 'error' | 'unauthorized' | 'forbidden' | 'rejected' | 'invalidInvite' | 'scheduleError' | 'shareError' | 'lastLeader'>('');
+  const [error, setError] = useState<'' | 'error' | 'unauthorized' | 'forbidden' | 'rejected' | 'invalidInvite' | 'scheduleError' | 'shareError' | 'lastLeader' | 'proposalChanged'>('');
   const [notice, setNotice] = useState(false);
+  const [proposalNotice, setProposalNotice] = useState<'' | 'proposalSent' | 'proposalWithdrawn' | 'proposalsSelected'>('');
   const [groupSection, setGroupSection] = useState<'personal' | 'manage'>('personal');
+  const [personalTab, setPersonalTab] = useState<GroupTab>('steps');
+  const [leaderTab, setLeaderTab] = useState<GroupTab>('requests');
   const [showProfile, setShowProfile] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const previousJump = useRef(requestJump);
+  const openedWelcome = useRef<number | null>(null);
+  const tabContent = useRef<ComponentRef<typeof View>>(null);
   const groupDrawing = detail?.group.favorite_step
     ? steps.find((step) => step.id === detail.group.favorite_step)?.drawing?.url ?? null
     : null;
+  const drawingGroupId = detail?.group.id;
 
   useEffect(() => {
-    onGroupDrawingChange(groupDrawing);
+    onGroupDrawingChange(drawingGroupId ? { groupId: drawingGroupId, url: groupDrawing } : null);
     return () => onGroupDrawingChange(null);
-  }, [groupDrawing, onGroupDrawingChange]);
+  }, [drawingGroupId, groupDrawing, onGroupDrawingChange]);
 
   useEffect(() => {
     if (requestJump === previousJump.current) return;
@@ -210,7 +255,6 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
     setEditing(null);
     setConfirm(null);
     setSelecting(false);
-    setPreparationId(null);
   }, [requestJump]);
 
   useEffect(() => {
@@ -220,11 +264,18 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   }, [active]);
 
   useEffect(() => {
-    if (!active || !token || !navigation || !groups || busy || restored.current) return;
+    if (!active || !token || !navigation || !groups || busy || restored.current || welcomeGroup) return;
     restored.current = true;
     const groupId = navigation.last_group_id;
     if (groupId) void perform(() => loadDetail(groupId));
-  }, [active, token, navigation, groups, busy]);
+  }, [active, token, navigation, groups, busy, welcomeGroup]);
+
+  useEffect(() => {
+    if (!active || !token || !welcomeGroup || busy || openedWelcome.current === welcomeGroup.noticeId) return;
+    openedWelcome.current = welcomeGroup.noticeId;
+    restored.current = true;
+    void perform(() => openDetail(welcomeGroup.groupId));
+  }, [active, token, welcomeGroup, busy]);
 
   useEffect(() => {
     if (incomingInvitation) {
@@ -251,15 +302,18 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
 
   async function loadDetail(id: number) {
     const next = parseGroupDetail(await groupRequest(token, `groups/${id}/`));
-    const [nextTreatments, nextRequests, nextInvitations] = await Promise.all([
+    const [nextTreatments, nextRequests, nextInvitations, nextProposals] = await Promise.all([
       groupRequest(token, `groups/${id}/treatments/`).then(parseTreatments),
       next.leader ? groupRequest(token, `groups/${id}/requests/`).then(parseRequests) : Promise.resolve([]),
       next.leader ? groupRequest(token, `groups/${id}/invitations/`).then(parseInvitations) : Promise.resolve([]),
+      groupRequest(token, `groups/${id}/step-proposals/`).then(parseStepProposals),
     ]);
     setDetail(next);
     setTreatments(nextTreatments);
     setRequests(nextRequests);
     setInvitations(nextInvitations);
+    setProposals(nextProposals);
+    setSelectedProposals((selected) => selected.filter((stepId) => nextProposals.some((item) => item.step_id === stepId)));
   }
 
   async function openDetail(id: number, management = false) {
@@ -268,32 +322,37 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
     await loadDetail(id);
     await groupRequest(token, 'groups/navigation/', 'PUT', { group_id: id });
     setGroupSection(management ? 'manage' : 'personal');
+    setPersonalTab('steps');
+    setLeaderTab('requests');
+    setSelectedProposals([]);
     onNavigationChanged();
   }
 
-  async function perform(action: () => Promise<void>) {
+  async function perform(action: () => Promise<void>, proposalConflict = false) {
     if (busy) return;
     setBusy(true);
     setError('');
     setNotice(false);
+    setProposalNotice('');
     try {
       await action();
     } catch (cause) {
       console.warn('Group operation failed:', cause instanceof GroupRequestError ? cause.message : 'network or invalid response');
       setError(cause instanceof GroupRequestError
         ? cause.status === 401 ? 'unauthorized' : cause.status === 403 || cause.status === 404 ? 'forbidden'
-          : cause.status === 400 ? 'rejected' : 'error'
+          : cause.status === 400 ? 'rejected' : cause.status === 409 && proposalConflict ? 'proposalChanged' : 'error'
         : 'error');
     } finally {
       setBusy(false);
     }
   }
 
-  function button(label: string, action: () => void, primary = false) {
+  function button(label: string, action: () => void, primary = false, disabled = false) {
     return (
-      <Pressable onPress={action} disabled={busy} accessibilityRole="button"
-        style={({ pressed }) => [styles.button, primary && styles.primaryButton, pressed && styles.pressed]}>
-        <Text style={primary ? styles.primaryText : styles.buttonText}>{label}</Text>
+      <Pressable onPress={action} disabled={busy || disabled} accessibilityRole="button"
+        accessibilityState={{ disabled: busy || disabled }}
+        style={({ pressed }) => [interactionStyles.bar, primary && styles.primaryButton, (busy || disabled) && interactionStyles.disabled, pressed && styles.pressed]}>
+        <Text style={[interactionStyles.barLabel, primary && styles.primaryText]}>{label}</Text>
       </Pressable>
     );
   }
@@ -313,8 +372,8 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   function toggle(label: string, value: boolean, change: (value: boolean) => void) {
     return (
       <Pressable onPress={() => change(!value)} accessibilityRole="switch"
-        accessibilityLabel={label} accessibilityState={{ checked: value, disabled: busy }} disabled={busy} style={styles.button}>
-        <Text style={styles.buttonText}>{label}: {value ? t.yes : t.no}</Text>
+        accessibilityLabel={label} accessibilityState={{ checked: value, disabled: busy }} disabled={busy} style={interactionStyles.bar}>
+        <Text style={interactionStyles.barLabel}>{label}: {value ? t.yes : t.no}</Text>
       </Pressable>
     );
   }
@@ -347,6 +406,58 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   const ownId = userId ?? (detail && !detail.leader ? detail.members.find((item) => item.email)?.id ?? null : null);
   const mine = new Set(groups?.mine.map((item) => item.id) ?? []);
   const detailFavorite = steps.find((step) => step.id === detail?.group.favorite_step);
+  const management = !!detail?.leader && groupSection === 'manage';
+  const currentTab = management ? leaderTab : personalTab;
+  const requestCount = detail && navigation
+    ? navigation.pending_groups.find((group) => group.id === detail.group.id)?.count ?? 0
+    : requests.length;
+  const invitationCount = detail && navigation
+    ? navigation.invitation_groups.find((group) => group.id === detail.group.id)?.count ?? 0
+    : invitations.length;
+  const requestBadge = notificationPreferences?.membership_requests ? requestCount : 0;
+  const invitationBadge = notificationPreferences?.invitations ? invitationCount : 0;
+  const stepNoticeCount = detail ? stepNotices?.groups.find((item) => item.id === detail.group.id)?.unread ?? 0 : 0;
+  const stepNoticeThrough = detail ? stepNotices?.groups.find((item) => item.id === detail.group.id)?.through : undefined;
+
+  useEffect(() => {
+    if (!conversationsActive || !expanded || !detail || currentTab !== 'steps' || editing || busy ||
+        error || notice || proposalNotice || confirm || !token || !stepNoticeThrough) return;
+    let current = true;
+    const groupId = detail.group.id;
+    Promise.all([
+      groupRequest(token, `groups/${groupId}/treatments/`).then(parseTreatments),
+      groupRequest(token, `groups/${groupId}/step-proposals/`).then(parseStepProposals),
+    ]).then(([nextTreatments, nextProposals]) => {
+      if (!current) return;
+      setTreatments(nextTreatments);
+      setProposals(nextProposals);
+      setSelectedProposals((selected) => selected.filter((stepId) => nextProposals.some((item) => item.step_id === stepId)));
+      void onReadStepNotices(groupId, undefined, stepNoticeThrough);
+    }).catch((cause) => {
+      console.warn('Group steps could not be refreshed:', cause);
+      if (current) setError('error');
+    });
+    return () => { current = false; };
+  }, [conversationsActive, expanded, detail?.group.id, currentTab, editing, busy, error, notice, proposalNotice,
+    confirm, token, stepNoticeThrough, onReadStepNotices]);
+
+  async function refreshProposals(groupId: number) {
+    const next = parseStepProposals(await groupRequest(token, `groups/${groupId}/step-proposals/`));
+    setProposals(next);
+    setSelectedProposals((selected) => selected.filter((stepId) => next.some((item) => item.step_id === stepId)));
+  }
+
+  async function refreshRequests(groupId: number) {
+    setRequests(parseRequests(await groupRequest(token, `groups/${groupId}/requests/`)));
+    onNavigationChanged();
+  }
+  function revealTabContent() {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      tabContent.current?.measureInWindow((_x, y, _width, height) => {
+        if (height > 0) onRevealMessageThread(y);
+      });
+    }));
+  }
   const frequencyOptions = [{ value: 0, label: t.none }, ...t.weeks.map((label, index) => ({ value: index + 1, label }))];
   const dayOptions = [{ value: -1, label: t.none }, ...t.days.map((label, value) => ({ value, label }))];
   const periodOptions: { value: Group['meeting_period']; label: string }[] =
@@ -393,17 +504,18 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
       {expanded ? (
         <View style={styles.body}>
           {busy ? <Text style={styles.description}>{t.loading}</Text> : null}
-          <FeedbackDialog language={language} message={error ? t[error] : notice ? t.requested : confirm ? `${confirm.label}?` : ''}
-            onClose={() => { setError(''); setNotice(false); setConfirm(null); }}
-            onConfirm={!error && !notice && confirm ? () => {
+          <FeedbackDialog language={language} message={error ? t[error] : notice ? t.requested : proposalNotice ? t[proposalNotice] : confirm ? `${confirm.label}?` : ''}
+            onClose={() => { setError(''); setNotice(false); setProposalNotice(''); setConfirm(null); }}
+            onConfirm={!error && !notice && !proposalNotice && confirm ? () => {
               const action = confirm.run; setConfirm(null); void perform(action);
             } : undefined} />
           {navigation?.pending_groups.length ? (
             <View style={styles.pendingCard}>
-              <Text accessibilityRole="header" style={styles.subheading}>🔔 {t.pending}</Text>
+              <Text accessibilityRole="header" style={styles.subheading}>{notificationPreferences?.membership_requests ? '🔔 ' : ''}{t.pending}</Text>
               {navigation.pending_groups.map((item) => (
                 <View key={item.id}>
-                  {button(`${t.requestsFor} ${item.name} (${item.count})`, () => void perform(() => openDetail(item.id, true)), true)}
+                  {button(`${t.requestsFor} ${item.name}${notificationPreferences?.membership_requests ? ` (${item.count})` : ''}`,
+                    () => void perform(() => openDetail(item.id, true)), true)}
                 </View>
               ))}
             </View>
@@ -469,17 +581,23 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               <Text style={styles.description}>{t.archiveHelp}</Text>
               {!treatments.length ? <Text style={styles.description}>{t.noTreatments}</Text> : null}
               {treatments.map((item) => (
-                <View key={item.id} style={styles.card}>
-                  <Text style={styles.label}>{item.step_id}. {item.content[language].title}</Text>
-                  {token ? button(t.viewStep, () => onOpenSnapshot(item.content, {
+                <Pressable key={item.id} accessibilityRole="button" disabled={!token}
+                  accessibilityLabel={t.openStep.replace('{number}', String(item.step_id)).replace('{title}', item.content[language].title)}
+                  onPress={() => token && onOpenSnapshot(item.content, {
                     token, groupId: archive.id, treatmentId: item.id,
-                  })) : null}
-                </View>
+                  })} style={[styles.card, styles.stepCard]}>
+                  <Text style={[styles.label, styles.stepText]}>{item.step_id}. {item.content[language].title}</Text>
+                  <Text accessible={false} style={interactionStyles.barIcon}>›</Text>
+                </Pressable>
               ))}
+              {token && conversationsActive ? <GroupConversations token={token} groupId={archive.id} language={language}
+                leader={false} treatments={treatments} active={conversationsActive && !error && !notice && !proposalNotice && !confirm}
+                onRevealThread={onRevealMessageThread}
+                onMeasureScreen={onMeasureMessageScreen} /> : null}
             </View>
           ) : detail ? (
             <View style={styles.body}>
-              {button(t.back, () => { restored.current = true; setDetail(null); setConfirm(null); setSelecting(false); setPreparationId(null); void perform(loadGroups); })}
+              {button(t.back, () => { restored.current = true; setDetail(null); setConfirm(null); setSelecting(false); void perform(loadGroups); })}
               <View style={styles.groupHeader}>
                 {detailFavorite?.drawing && !failedDrawings.includes(detailFavorite.drawing.url) ? (
                   <Image source={{ uri: detailFavorite.drawing.url }} resizeMode="cover"
@@ -499,9 +617,11 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                     ? <Text style={styles.description}>{t.noDrawing}</Text> : null}
                 </View>
               </View>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: showProfile }}
-                onPress={() => setShowProfile(!showProfile)} style={styles.profileToggle}>
-                <Text style={styles.buttonText}>ℹ {t.aboutGroup} {showProfile ? '▴' : '▾'}</Text>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: showProfile }} aria-expanded={showProfile}
+                onPress={() => setShowProfile(!showProfile)} style={interactionStyles.bar}>
+                <Text accessible={false} style={interactionStyles.barIcon}>ℹ</Text>
+                <Text style={interactionStyles.barLabel}>{t.aboutGroup}</Text>
+                <Text accessible={false} style={interactionStyles.barIcon}>{showProfile ? '−' : '+'}</Text>
               </Pressable>
               {showProfile ? (
                 <View style={styles.profileCard}>
@@ -510,26 +630,85 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 </View>
               ) : null}
               {detail.leader ? (
-                <View style={styles.tabs}>
+                <View style={styles.tabs} accessibilityRole="tablist">
                   {(['personal', 'manage'] as const).map((value) => (
                     <Pressable key={value} accessibilityRole="tab"
                       accessibilityState={{ selected: groupSection === value }}
-                      onPress={() => setGroupSection(value)}
-                      style={[styles.tab, groupSection === value && styles.activeTab]}>
-                      <Text style={styles.buttonText}>{value === 'personal' ? `👥 ${t.personal}` : `⚙ ${t.manage}`}</Text>
+                      aria-selected={groupSection === value}
+                      onPress={() => {
+                        setGroupSection(value);
+                        setSelecting(false);
+                        if (value === 'manage' && leaderTab === 'requests') void perform(() => refreshRequests(detail.group.id));
+                      }}
+                      style={[interactionStyles.bar, styles.sectionTab, groupSection === value && styles.activeTab]}>
+                      <Text accessible={false} style={[interactionStyles.barIcon, styles.detailTabIcon]}>{value === 'personal' ? '👥' : '🧭'}</Text>
+                      <Text style={[interactionStyles.barLabel, styles.sectionTabLabel]}>{value === 'personal' ? t.personal : t.manage}</Text>
+                      {value === 'manage' && requestBadge + invitationBadge > 0 ? <Text style={[styles.tabCount, styles.cornerCount]}>{requestBadge + invitationBadge}</Text> : null}
                     </Pressable>
                   ))}
                 </View>
               ) : null}
-              {detail.leader && groupSection === 'manage' ? button(t.groupSettings, () => {
+              <View style={styles.tabs} accessibilityRole="tablist">
+                {(detail.leader && groupSection === 'manage'
+                  ? [
+                    { id: 'requests', label: t.requests, icon: '🔔' },
+                    { id: 'invitations', label: t.invitations, icon: '✉' },
+                    { id: 'members', label: t.members, icon: '👥' },
+                    { id: 'steps', label: t.treatments, icon: '👣' },
+                    { id: 'settings', label: t.settingsTab, icon: '⚙' },
+                  ] as const
+                  : [
+                    { id: 'steps', label: t.treatments, icon: '👣' },
+                    { id: 'members', label: t.members, icon: '👥' },
+                    { id: 'conversations', label: t.conversations, icon: '💬' },
+                  ] as const).map((tab) => {
+                  const management = detail.leader && groupSection === 'manage';
+                  const selected = (management ? leaderTab : personalTab) === tab.id;
+                  return (
+                    <Pressable key={tab.id} accessibilityRole="tab" accessibilityState={{ selected }} aria-selected={selected}
+                      onPress={() => {
+                        if (management) setLeaderTab(tab.id); else setPersonalTab(tab.id);
+                        setSelecting(false);
+                        if (tab.id === 'steps') void perform(() => refreshProposals(detail.group.id));
+                        if (management && tab.id === 'requests') void perform(() => refreshRequests(detail.group.id));
+                        revealTabContent();
+                      }}
+                      style={[interactionStyles.bar, styles.detailTab, selected && styles.activeTab]}>
+                      <Text accessible={false} style={[interactionStyles.barIcon, styles.detailTabIcon]}>{tab.icon}</Text>
+                      <Text style={[interactionStyles.barLabel, styles.detailTabLabel]}>{tab.label}</Text>
+                      {management && ((tab.id === 'requests' && requestBadge > 0) || (tab.id === 'invitations' && invitationBadge > 0)) ? (
+                        <Text style={[styles.tabCount, styles.cornerCount]}>{tab.id === 'requests' ? requestBadge : invitationBadge}</Text>
+                      ) : null}
+                      {tab.id === 'steps' && notificationPreferences?.group_steps && stepNoticeCount > 0 ? (
+                        <Text accessibilityLabel={stepNoticeCount === 1 ? t.stepNoticeOne
+                          : t.stepNoticeMany.replace('{count}', String(stepNoticeCount))} style={styles.tabCount}>{stepNoticeCount}</Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View ref={tabContent} style={styles.body}>
+              {!management && currentTab === 'conversations' && token && conversationsActive ? (
+                <GroupConversations key={detail.group.id} token={token} groupId={detail.group.id} language={language}
+                  leader={detail.leader} treatments={treatments} active={conversationsActive && !error && !notice && !proposalNotice && !confirm}
+                  onRevealThread={onRevealMessageThread}
+                  onMeasureScreen={onMeasureMessageScreen} />
+              ) : null}
+              {detail.leader && groupSection === 'manage' && leaderTab === 'settings' ? (
+                <>
+                <Text style={styles.description}>{t.settingsHelp}</Text>
+                {button(t.groupSettings, () => {
                 const { id, created_at, ...values } = detail.group;
                 setDraft(values);
                 setOtherMeeting(!!values.meeting_time);
                 setEditing('edit');
-              }) : null}
-              {detail.leader && groupSection === 'manage' ? (
+                })}
+                </>
+              ) : null}
+              {detail.leader && groupSection === 'manage' && leaderTab === 'requests' ? (
                 <>
                   <Text accessibilityRole="header" style={styles.subheading}>{t.requests}</Text>
+                  <Text style={styles.description}>{t.requestsHelp}</Text>
                   {!requests.length ? <Text style={styles.description}>{t.noRequests}</Text> : null}
                   {requests.map((item) => (
                     <View key={item.id} style={styles.applicantCard}>
@@ -541,7 +720,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                         </View>
                       </View>
                       <View style={styles.applicantActions}>
-                      <View style={styles.actionItem}>{button(t.approve, () => void perform(async () => {
+                      <View style={styles.actionItem}>{button(item.returning ? t.approve : t.approveWithoutHistory, () => void perform(async () => {
                         await groupRequest(token, `groups/${detail.group.id}/requests/${item.id}/`, 'POST', { approved: true });
                         await loadDetail(detail.group.id);
                         onNavigationChanged();
@@ -552,8 +731,22 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                         onNavigationChanged();
                       } }))}</View>
                       </View>
+                      <Text style={styles.description}>{item.returning ? t.returningHistory : t.historyChoice}</Text>
+                      {!item.returning ? button(t.approveWithHistory, () => setConfirm({
+                        label: t.approveWithHistory,
+                        run: async () => {
+                          await groupRequest(token, `groups/${detail.group.id}/requests/${item.id}/`, 'POST',
+                            { approved: true, include_history: true });
+                          await loadDetail(detail.group.id);
+                          onNavigationChanged();
+                        },
+                      })) : null}
                     </View>
                   ))}
+                </>
+              ) : null}
+              {detail.leader && groupSection === 'manage' && leaderTab === 'invitations' ? (
+                <>
                   <Text accessibilityRole="header" style={styles.subheading}>{t.invitations}</Text>
                   <Text style={styles.description}>{t.inviteHelp}</Text>
                   {!invitations.length ? <Text style={styles.description}>{t.noInvitations}</Text> : null}
@@ -570,16 +763,20 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                       {button(t.revoke, () => setConfirm({ label: t.revoke, run: async () => {
                         await groupRequest(token, `groups/${detail.group.id}/invitations/${item.id}/`, 'DELETE');
                         await loadDetail(detail.group.id);
+                        onNavigationChanged();
                       } }))}
                     </View>
                   ))}
                   {detail.group.open_for_members ? button(t.createInvite, () => void perform(async () => {
                     await groupRequest(token, `groups/${detail.group.id}/invitations/`, 'POST');
                     await loadDetail(detail.group.id);
+                    onNavigationChanged();
                   })) : null}
                 </>
               ) : null}
+              {currentTab === 'members' ? <>
               <Text accessibilityRole="header" style={styles.subheading}>{t.members}</Text>
+              <Text style={styles.description}>{t.membersHelp}</Text>
               {detail.members.map((member) => (
                 <View key={member.id} style={styles.card}>
                   <Text style={styles.label}>{member.email ?? `${t.member} ${member.id}`}{member.id === ownId ? ` (${t.you})` : ''}</Text>
@@ -590,44 +787,96 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 </View>
               ))}
               {detail.leader && ownId === null ? <Text style={styles.description}>{t.legacySession}</Text> : null}
+              </> : null}
+              {currentTab === 'steps' ? <>
               <Text accessibilityRole="header" style={styles.subheading}>{t.treatments}</Text>
-              {!treatments.length ? <Text style={styles.description}>{t.noTreatments}</Text> : null}
-              {treatments.map((item) => (
-                <View key={item.id} style={styles.card}>
-                  <Text style={styles.label}>{item.step_id}. {item.content[language].title}</Text>
-                  <Text style={styles.description}>{item.completed_at ? t.completed : t.active}</Text>
-                  {groupSection === 'personal' && token ? button(t.viewStep, () => onOpenSnapshot(item.content, {
-                    token, groupId: detail.group.id, treatmentId: item.id,
-                  })) : null}
-                  {groupSection === 'personal' ? button(preparationId === item.id ? t.hidePreparation : t.prepare,
-                    () => setPreparationId(preparationId === item.id ? null : item.id)) : null}
-                  {groupSection === 'personal' && preparationId === item.id && token ? (
-                    <PreparationPanel key={item.id} language={language} token={token}
-                      groupId={detail.group.id} treatmentId={item.id} hasReferences={item.content[language].references.length > 0} />
-                  ) : null}
-                  {detail.leader && groupSection === 'manage' && !item.completed_at ? button(t.complete, () => setConfirm({ label: t.complete, run: async () => {
-                    await groupRequest(token, `groups/${detail.group.id}/treatments/${item.id}/complete/`, 'POST');
-                    await loadDetail(detail.group.id);
-                  } })) : null}
-                </View>
-              ))}
-              {detail.leader && groupSection === 'manage' ? button(selecting ? t.cancel : t.selectStep, () => setSelecting(!selecting)) : null}
-              {detail.leader && groupSection === 'manage' && selecting ? (
+              <Text style={styles.description}>{management ? t.leaderStepsHelp : t.stepsHelp}</Text>
+              {button(selecting ? t.cancel : management ? t.selectStep : t.proposeStep, () => {
+                setSelecting(!selecting);
+                setQuery('');
+              })}
+              {selecting ? (
                 <View style={styles.card}>
                   {input(t.search, query, setQuery)}
                   {!searchSteps(steps, query).length ? <Text style={styles.description}>{t.noSteps}</Text> : null}
                   {searchSteps(steps, query).map((step) => (
                     <View key={step.id}>
-                      {button(`${t.choose}: ${step.id}. ${step.title}`, () => void perform(async () => {
-                        await groupRequest(token, `groups/${detail.group.id}/treatments/`, 'POST', { step_id: step.id });
+                      {button(`${management ? t.choose : t.propose}: ${step.id}. ${step.title}`, () => void perform(async () => {
+                        await groupRequest(token, `groups/${detail.group.id}/${management ? 'treatments' : 'step-proposals'}/`, 'POST', { step_id: step.id });
                         setSelecting(false);
                         setQuery('');
                         await loadDetail(detail.group.id);
+                        if (!management) setProposalNotice('proposalSent');
                       }))}
                     </View>
                   ))}
                 </View>
               ) : null}
+              <Text accessibilityRole="header" style={styles.subheading}>{t.proposals}</Text>
+              {!proposals.length ? <Text style={styles.description}>{t.noProposals}</Text> : null}
+              {proposals.map((proposal) => {
+                const title = steps.find((step) => step.id === proposal.step_id)?.title
+                  ?? t.stepNumber.replace('{number}', String(proposal.step_id));
+                const checked = selectedProposals.includes(proposal.step_id);
+                return (
+                  <View key={proposal.step_id} style={styles.card}>
+                    {management ? (
+                      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled: busy }}
+                        aria-checked={checked} disabled={busy}
+                        onPress={() => setSelectedProposals((selected) => checked
+                          ? selected.filter((id) => id !== proposal.step_id) : [...selected, proposal.step_id])}
+                        style={styles.proposalChoice}>
+                        <Text accessible={false} style={interactionStyles.barIcon}>{checked ? '☑' : '☐'}</Text>
+                        <Text style={[styles.label, styles.stepText]}>{proposal.step_id}. {title}</Text>
+                      </Pressable>
+                    ) : <Text style={styles.label}>{proposal.step_id}. {title}</Text>}
+                    <Text style={styles.description}>{t.proposedBy}: {proposal.proposers.map((person) =>
+                      person.name.trim() || `${t.member} ${person.id}`).join(', ')}</Text>
+                    {proposal.mine ? button(t.withdrawProposal, () => void perform(async () => {
+                      await groupRequest(token, `groups/${detail.group.id}/step-proposals/`, 'DELETE', { step_id: proposal.step_id });
+                      await refreshProposals(detail.group.id);
+                      setProposalNotice('proposalWithdrawn');
+                    })) : null}
+                  </View>
+                );
+              })}
+              {management && proposals.length ? button(t.selectProposals, () => void perform(async () => {
+                try {
+                  await groupRequest(token, `groups/${detail.group.id}/step-proposals/select/`, 'POST', { step_ids: selectedProposals });
+                } catch (cause) {
+                  if (cause instanceof GroupRequestError && cause.status === 409) await refreshProposals(detail.group.id);
+                  throw cause;
+                }
+                setSelectedProposals([]);
+                await loadDetail(detail.group.id);
+                setProposalNotice('proposalsSelected');
+              }, true), true, !selectedProposals.length) : null}
+              {!treatments.length ? <Text style={styles.description}>{t.noTreatments}</Text> : null}
+              {treatments.map((item) => (
+                !management && token ? (
+                  <Pressable key={item.id} accessibilityRole="button"
+                    accessibilityLabel={t.openStep.replace('{number}', String(item.step_id)).replace('{title}', item.content[language].title)}
+                    onPress={() => onOpenSnapshot(item.content, { token, groupId: detail.group.id, treatmentId: item.id })}
+                    style={[styles.card, styles.stepCard]}>
+                    <View style={styles.stepText}>
+                      <Text style={styles.label}>{item.step_id}. {item.content[language].title}</Text>
+                      <Text style={styles.description}>{item.completed_at ? t.completed : t.active}</Text>
+                    </View>
+                    <Text accessible={false} style={interactionStyles.barIcon}>›</Text>
+                  </Pressable>
+                ) : (
+                  <View key={item.id} style={styles.card}>
+                    <Text style={styles.label}>{item.step_id}. {item.content[language].title}</Text>
+                    <Text style={styles.description}>{item.completed_at ? t.completed : t.active}</Text>
+                    {management && !item.completed_at ? button(t.complete, () => setConfirm({ label: t.complete, run: async () => {
+                      await groupRequest(token, `groups/${detail.group.id}/treatments/${item.id}/complete/`, 'POST');
+                      await loadDetail(detail.group.id);
+                    } })) : null}
+                  </View>
+                )
+              ))}
+              </> : null}
+              </View>
             </View>
           ) : (
             <View style={styles.body}>
@@ -645,14 +894,19 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {token ? button(t.create, () => { setDraft(emptyDraft(language)); setOtherMeeting(false); setEditing('create'); }) : null}
               {token ? <Text accessibilityRole="header" style={styles.subheading}>{t.mine}</Text> : null}
               {token && groups && !groups.mine.length ? <Text style={styles.description}>{t.empty}</Text> : null}
-              {groups?.mine.map((item) => (
+              {groups?.mine.map((item) => {
+                const count = notificationPreferences?.group_steps
+                 ? stepNotices?.groups.find((group) => group.id === item.id)?.unread ?? 0 : 0;
+                return (
                 <View key={item.id} style={styles.card}>
                   <Text style={styles.label}>{item.name}</Text>
+                  {count ? <Text accessibilityLabel={count === 1 ? t.stepNoticeOne : t.stepNoticeMany.replace('{count}', String(count))}
+                    style={[styles.tabCount, styles.groupCount]}>{count}</Text> : null}
                   <Text style={styles.description}>{item.city} {item.language}</Text>
                   {groupInformation(item)}
                   {button(t.openGroup, () => void perform(() => openDetail(item.id)), true)}
                 </View>
-              ))}
+              );})}
               {archivedGroups.length ? <Text accessibilityRole="header" style={styles.subheading}>{t.archive}</Text> : null}
               {archivedGroups.map((item) => (
                 <View key={item.id} style={styles.card}>
@@ -666,8 +920,9 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               ))}
               <Text accessibilityRole="header" style={styles.subheading}>{t.discover}</Text>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFilters }}
-                onPress={() => setShowFilters(!showFilters)} style={styles.profileToggle}>
-                <Text style={styles.buttonText}>⚙ {showFilters ? t.filtersHide : t.filtersShow}</Text>
+                onPress={() => setShowFilters(!showFilters)} style={interactionStyles.bar}>
+                <Text accessible={false} style={interactionStyles.barIcon}>⚙</Text>
+                <Text style={interactionStyles.barLabel}>{showFilters ? t.filtersHide : t.filtersShow}</Text>
               </Pressable>
               {showFilters ? (
               <>
@@ -691,8 +946,14 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                   {groupInformation(item)}
                   <Text style={styles.description}>{t.open}: {item.open_for_members ? t.yes : t.no}</Text>
                   {item.open_for_members && !token ? button(t.signInToJoin, onRequireLogin, true) : null}
-                  {item.open_for_members && token ? button(t.request, () => void perform(async () => {
+                  {token && groups.requested_group_ids.includes(item.id) ? (
+                    <Pressable accessibilityRole="button" accessibilityState={{ disabled: true }} disabled
+                      style={[interactionStyles.bar, styles.requestPending]}>
+                      <Text style={interactionStyles.barLabel}>{t.requestPending}</Text>
+                    </Pressable>
+                  ) : item.open_for_members && token ? button(t.request, () => void perform(async () => {
                     await groupRequest(token, `groups/${item.id}/requests/`, 'POST');
+                    await loadGroups();
                     setNotice(true);
                   }), true) : null}
                 </View>
@@ -724,11 +985,18 @@ const styles = StyleSheet.create({
   groupLogo: { width: 58, height: 78, borderRadius: 8, backgroundColor: theme.softGold },
   applicantActions: { flexDirection: 'row', gap: 8 },
   actionItem: { flex: 1 },
-  tabs: { flexDirection: 'row', gap: 8 },
-  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8, borderWidth: 1, borderColor: theme.line },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  sectionTab: { flex: 1, width: 'auto', minWidth: 130, paddingHorizontal: 8, gap: 4 },
+  sectionTabLabel: { minWidth: 0 },
+  detailTab: { flexGrow: 1, flexBasis: '45%', width: 'auto', paddingHorizontal: 8, gap: 4 },
+  detailTabIcon: { width: 20 },
+  detailTabLabel: { minWidth: 0, fontSize: 11, letterSpacing: 0.5 },
   activeTab: { backgroundColor: theme.softGold, borderColor: theme.goldDark },
-  profileToggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1,
-    borderColor: theme.line, borderRadius: 8, backgroundColor: theme.surface },
+  requestPending: { backgroundColor: '#f6c783', borderColor: '#9b5b13' },
+  cornerCount: { position: 'absolute', top: -7, right: -7, paddingHorizontal: 4 },
+  tabCount: { minWidth: 18, textAlign: 'center', overflow: 'hidden', borderRadius: 11,
+    color: theme.surface, backgroundColor: theme.error, fontSize: 12, fontWeight: '700' },
+  groupCount: { alignSelf: 'flex-start', paddingHorizontal: 6 },
   profileCard: { padding: 14, gap: 8, backgroundColor: theme.surface, borderRadius: 12, borderWidth: 1, borderColor: theme.line },
   heading: { fontSize: 20, fontWeight: '700', color: theme.heading },
   subheading: { fontSize: 16, fontWeight: '700', color: theme.heading, marginTop: 4 },
@@ -737,9 +1005,11 @@ const styles = StyleSheet.create({
   error: { color: theme.error, lineHeight: 21 },
   input: { borderWidth: 1, borderColor: '#a99b7c', borderRadius: 7, padding: 10, color: theme.ink, backgroundColor: theme.surface },
   logo: { width: 96, height: 128, marginTop: 6 },
-  button: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 7 },
-  primaryButton: { backgroundColor: theme.gold, alignItems: 'center' },
+  stepCard: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  stepText: { flex: 1, minWidth: 0 },
+  proposalChoice: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  primaryButton: { backgroundColor: theme.softGold, borderColor: theme.goldDark },
   pressed: { opacity: 0.75 },
   buttonText: { color: theme.goldDark, letterSpacing: 1 },
-  primaryText: { color: theme.charcoal, letterSpacing: 1 },
+  primaryText: { color: theme.heading },
 });

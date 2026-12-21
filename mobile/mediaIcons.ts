@@ -8,6 +8,7 @@ export const sectionIcons: Record<SectionIcon, ImageSourcePropType> = {
   questions: require('./assets/media-icons/questions.png'),
   wajvideo: require('./assets/media-icons/wajvideo.png'),
   shortmovie: require('./assets/media-icons/shortmovie.png'),
+  shorts: require('./assets/media-icons/shorts.png'),
   song: require('./assets/media-icons/song.png'),
   movie: require('./assets/media-icons/movie.png'),
   testimony: require('./assets/media-icons/testimony.png'),

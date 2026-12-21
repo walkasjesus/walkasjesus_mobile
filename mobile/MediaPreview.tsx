@@ -10,23 +10,27 @@ const copy = {
     loading: 'Loading YouTube preview…',
     unavailable: 'Preview unavailable. Open on YouTube.',
     open: 'Open on YouTube',
+    privateMedia: 'Add an image for a preview.',
   },
   nl: {
     loading: 'YouTube-voorbeeld laden…',
     unavailable: 'Voorbeeld niet beschikbaar. Open op YouTube.',
     open: 'Open op YouTube',
+    privateMedia: 'Voeg een afbeelding toe voor een voorbeeld.',
   },
 };
 
-type Props = { title: string; url: string; language: Language; openLink: (url: string) => void };
+type Props = { title: string; url: string; language: Language; openLink: (url: string) => void;
+  privateMedia?: boolean; privateImage?: string | null };
 
-export default function MediaPreview({ title, url, language, openLink }: Props) {
+export default function MediaPreview({ title, url, language, openLink, privateMedia = false, privateImage }: Props) {
   const id = youtubeVideoId(url);
   const [preview, setPreview] = useState<{ title: string; thumbnail: string } | null>(null);
   const [failed, setFailed] = useState(false);
+  const displayTitle = privateMedia ? title : preview?.title || title;
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || privateMedia) return;
     const controller = new AbortController();
     let active = true;
     const timeout = setTimeout(() => controller.abort(), 10000);
@@ -52,12 +56,14 @@ export default function MediaPreview({ title, url, language, openLink }: Props) 
       })
       .finally(() => clearTimeout(timeout));
     return () => { active = false; clearTimeout(timeout); controller.abort(); };
-  }, [id]);
+  }, [id, privateMedia]);
 
   if (!id) {
     return (
-      <Pressable onPress={() => openLink(url)} accessibilityRole="link" style={styles.link}>
-        <Text style={styles.linkText}>{title} ↗</Text>
+      <Pressable onPress={() => openLink(url)} accessibilityRole="link" accessibilityLabel={title}
+        style={privateImage ? styles.card : styles.link}>
+        {privateImage ? <Image source={{ uri: privateImage }} style={styles.thumbnail} resizeMode="cover" /> : null}
+        <Text style={[styles.linkText, privateImage && styles.privateLink]}>{title} ↗</Text>
       </Pressable>
     );
   }
@@ -65,15 +71,17 @@ export default function MediaPreview({ title, url, language, openLink }: Props) 
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${copy[language].open}: ${preview?.title || title}`}
+      accessibilityLabel={`${copy[language].open}: ${displayTitle}`}
       onPress={() => openLink(url)}
       style={styles.card}
     >
       <View style={styles.caption}>
         <Image source={require('./assets/youtube-small-red-20.png')} style={styles.providerIcon} resizeMode="contain" />
-        <Text style={styles.title}>{preview?.title || title}</Text>
+        <Text style={styles.title}>{displayTitle}</Text>
       </View>
-      {preview && !failed ? (
+      {privateMedia && privateImage ? (
+        <Image source={{ uri: privateImage }} style={styles.thumbnail} resizeMode="cover" />
+      ) : !privateMedia && preview && !failed ? (
         <Image
           source={{ uri: preview.thumbnail }}
           style={styles.thumbnail}
@@ -85,8 +93,8 @@ export default function MediaPreview({ title, url, language, openLink }: Props) 
         />
       ) : (
         <View style={styles.placeholder}>
-          {!failed ? <ActivityIndicator color={theme.surface} accessibilityLabel={copy[language].loading} /> : null}
-          <Text style={styles.placeholderText}>{failed ? copy[language].unavailable : copy[language].loading}</Text>
+          {!privateMedia && !failed ? <ActivityIndicator color={theme.surface} accessibilityLabel={copy[language].loading} /> : null}
+          <Text style={styles.placeholderText}>{privateMedia ? copy[language].privateMedia : failed ? copy[language].unavailable : copy[language].loading}</Text>
         </View>
       )}
     </Pressable>
@@ -96,6 +104,7 @@ export default function MediaPreview({ title, url, language, openLink }: Props) 
 const styles = StyleSheet.create({
   link: { minHeight: 36, justifyContent: 'center' },
   linkText: { color: theme.goldDark, fontSize: 15, fontWeight: '600', textDecorationLine: 'underline' },
+  privateLink: { padding: 12 },
   card: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, overflow: 'hidden', backgroundColor: theme.surface },
   thumbnail: { width: '100%', aspectRatio: 16 / 9, backgroundColor: theme.charcoal },
   placeholder: { minHeight: 100, padding: 14, gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.charcoal },

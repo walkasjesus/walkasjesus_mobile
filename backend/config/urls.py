@@ -20,11 +20,18 @@ from django.urls import path
 from core.views import CatalogView
 from core.youtube import YouTubePreviewView
 from core.kjv import KJVAvailabilityView, KJVStepView
-from core.media_interactions import MediaDiscussionView, MediaReadView, TreatmentProgressView
-from core.accounts import AccountProfileView, ConfirmEmailView, LoginView, LogoutView, RegisterView, ResetPasswordView, SendAccountLinkView
+from core.media_interactions import MediaDiscussionView, MediaMessageImageView, MediaReadView, TreatmentProgressView
+from core.group_step_media import (
+    GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
+    GroupStepMediaView, MediaRemovalView, MediaSubmissionView,
+)
+from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, StepConversationView
+from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, ResetPasswordView, SendAccountLinkView
+from core.private_conversations import PrivateConversationListView, PrivateMessageImageView, PrivateMessagesView, PrivateReadView, PrivateRecipientsView, PrivateSearchView
+from core.question_review import QuestionSubmissionListView, QuestionSubmissionRefreshView
 from core.groups import (
-    ArchivedGroupListView, ArchivedTreatmentListView, CompleteTreatmentView, GroupDetailView, GroupListView, GroupNavigationView, InvitationListView,
-    InvitationView, JoinRequestView, MembershipView, PersonalPreparationView, ResolveJoinRequestView, RevokeInvitationView, TreatmentListView,
+    ArchivedGroupListView, ArchivedTreatmentListView, CompleteTreatmentView, GroupDetailView, GroupListView, GroupNavigationView, GroupStepNoticeView, GroupStepStatusView, GroupWelcomeReadView, InvitationListView,
+    InvitationView, JoinRequestView, MembershipView, PersonalPreparationView, ResolveJoinRequestView, RevokeInvitationView, SelectStepProposalsView, StepProposalListView, TreatmentListView,
 )
 
 urlpatterns = [
@@ -33,11 +40,17 @@ urlpatterns = [
     path('api/v1/media/youtube/<str:video_id>/', YouTubePreviewView.as_view(), name='youtube-preview'),
     path('api/v1/bible/kjv/availability/', KJVAvailabilityView.as_view(), name='kjv-availability'),
     path('api/v1/bible/kjv/steps/<int:step_id>/', KJVStepView.as_view(), name='kjv-step'),
+    path('api/v1/steps/<int:step_id>/question-proposals/', QuestionSubmissionListView.as_view(), name='question-proposals'),
+    path('api/v1/steps/<int:step_id>/question-proposals/<int:submission_id>/refresh/', QuestionSubmissionRefreshView.as_view(), name='question-proposal-refresh'),
     path('api/v1/accounts/register/', RegisterView.as_view(), name='register'),
     path('api/v1/accounts/confirm/', ConfirmEmailView.as_view(), name='confirm-email'),
     path('api/v1/accounts/login/', LoginView.as_view(), name='login'),
     path('api/v1/accounts/logout/', LogoutView.as_view(), name='logout'),
     path('api/v1/accounts/profile/', AccountProfileView.as_view(), name='account-profile'),
+    path('api/v1/accounts/appearance/', AccountAppearanceView.as_view(), name='account-appearance'),
+    path('api/v1/accounts/avatars/', AccountAvatarsView.as_view(), name='account-avatars'),
+    path('api/v1/accounts/notification-preferences/', NotificationPreferencesView.as_view(), name='notification-preferences'),
+    path('api/v1/accounts/privacy/', AccountPrivacyView.as_view(), name='account-privacy'),
     path('api/v1/accounts/resend-confirmation/', SendAccountLinkView.as_view(action='verify'), name='resend-confirmation'),
     path('api/v1/accounts/forgot-password/', SendAccountLinkView.as_view(action='reset'), name='forgot-password'),
     path('api/v1/accounts/reset-password/', ResetPasswordView.as_view(), name='reset-password'),
@@ -45,6 +58,9 @@ urlpatterns = [
     path('api/v1/groups/archive/', ArchivedGroupListView.as_view(), name='archived-groups'),
     path('api/v1/groups/archive/<int:group_id>/treatments/', ArchivedTreatmentListView.as_view(), name='archived-treatments'),
     path('api/v1/groups/navigation/', GroupNavigationView.as_view(), name='group-navigation'),
+    path('api/v1/groups/welcomes/<int:welcome_id>/read/', GroupWelcomeReadView.as_view(), name='group-welcome-read'),
+    path('api/v1/groups/step-status/', GroupStepStatusView.as_view(), name='group-step-status'),
+    path('api/v1/groups/step-notifications/', GroupStepNoticeView.as_view(), name='group-step-notifications'),
     path('api/v1/groups/<int:group_id>/', GroupDetailView.as_view(), name='group'),
     path('api/v1/groups/<int:group_id>/requests/', JoinRequestView.as_view(), name='join-requests'),
     path('api/v1/groups/<int:group_id>/requests/<int:request_id>/', ResolveJoinRequestView.as_view(), name='resolve-request'),
@@ -53,10 +69,36 @@ urlpatterns = [
     path('api/v1/invitations/redeem/', InvitationView.as_view(), name='invitation'),
     path('api/v1/groups/<int:group_id>/members/<int:user_id>/', MembershipView.as_view(), name='membership'),
     path('api/v1/groups/<int:group_id>/treatments/', TreatmentListView.as_view(), name='treatments'),
+    path('api/v1/groups/<int:group_id>/step-proposals/', StepProposalListView.as_view(), name='step-proposals'),
+    path('api/v1/groups/<int:group_id>/step-proposals/select/', SelectStepProposalsView.as_view(), name='select-step-proposals'),
+    path('api/v1/groups/<int:group_id>/conversations/', GroupConversationListView.as_view(), name='group-conversations'),
+    path('api/v1/groups/<int:group_id>/private-recipients/', PrivateRecipientsView.as_view(), name='private-recipients'),
+    path('api/v1/private-conversations/', PrivateConversationListView.as_view(), name='private-conversations'),
+    path('api/v1/private-conversations/<int:conversation_id>/messages/', PrivateMessagesView.as_view(), name='private-messages'),
+    path('api/v1/private-conversations/<int:conversation_id>/messages/<int:message_id>/image/', PrivateMessageImageView.as_view(), name='private-message-image'),
+    path('api/v1/private-conversations/<int:conversation_id>/messages/read/', PrivateReadView.as_view(), name='private-messages-read'),
+    path('api/v1/private-conversations/<int:conversation_id>/messages/search/', PrivateSearchView.as_view(), name='private-messages-search'),
+    path('api/v1/groups/<int:group_id>/steps/<int:step_id>/conversation/', StepConversationView.as_view(), name='step-conversation'),
+    path('api/v1/groups/<int:group_id>/conversations/<int:conversation_id>/messages/', ConversationMessagesView.as_view(), name='conversation-messages'),
+    path('api/v1/groups/<int:group_id>/conversations/<int:conversation_id>/messages/<int:message_id>/image/', ConversationMessageImageView.as_view(), name='conversation-message-image'),
+    path('api/v1/groups/<int:group_id>/conversations/<int:conversation_id>/messages/search/', ConversationSearchView.as_view(), name='conversation-search'),
+    path('api/v1/groups/<int:group_id>/conversations/<int:conversation_id>/messages/read/', ConversationReadView.as_view(), name='conversation-read'),
+    path('api/v1/groups/<int:group_id>/conversations/<int:conversation_id>/image/', ConversationImageView.as_view(), name='conversation-image'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/complete/', CompleteTreatmentView.as_view(), name='complete-treatment'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/preparation/', PersonalPreparationView.as_view(), name='personal-preparation'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/progress/', TreatmentProgressView.as_view(), name='treatment-progress'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/media/<int:index>/discussion/', MediaDiscussionView.as_view(), name='media-discussion'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/media/<int:index>/discussion/<int:message_id>/image/', MediaMessageImageView.as_view(), name='media-message-image'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/media/<int:index>/read/', MediaReadView.as_view(), name='media-read'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/', MediaDiscussionView.as_view(), name='step-questions'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/<int:message_id>/image/', MediaMessageImageView.as_view(), name='question-message-image'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/read/', MediaReadView.as_view(), name='step-questions-read'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/', GroupStepMediaView.as_view(), name='group-step-media'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:index>/discussion/', GroupMediaDiscussionView.as_view(), name='group-media-discussion'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:index>/discussion/<int:message_id>/image/', GroupMediaMessageImageView.as_view(), name='group-media-message-image'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:index>/read/', GroupMediaReadView.as_view(), name='group-media-read'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/progress/', GroupMediaProgressView.as_view(), name='group-media-progress'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/image/', GroupMediaImageView.as_view(), name='group-media-image'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/review/', MediaSubmissionView.as_view(), name='group-media-review'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/review/removal/', MediaRemovalView.as_view(), name='group-media-removal'),
 ]
