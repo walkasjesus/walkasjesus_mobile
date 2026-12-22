@@ -53,6 +53,28 @@ Private replies open the private messages tab using existing recipient
 permissions and do not automatically copy group content. Group steps have
 separate new/proposed, active and completed tabs.
 
+Group media accept an optional source creator/author, also transferred during
+explicit website review. Update the website review endpoint before the app
+backend when using that field. YouTube group previews use the existing
+`YOUTUBE_DATA_API_KEY` and verify membership/history before reading metadata.
+Uploaded group preview images take priority; preview metadata are never saved
+by the app's offline cache.
+
+Discovery includes spoken language, audience, city, current member count and
+optional group capacity filters. The lazy map uses Leaflet 1.9.4 from jsDelivr
+and attributed OpenStreetMap tiles. Leaders explicitly search for and confirm
+a city location; existing groups are not geocoded automatically and hidden
+groups never appear on the map. Nominatim searches are button-triggered,
+server-rate-limited across processes and temporarily cached. No offline map
+downloads or autocomplete are provided. See the [tile policy](https://operations.osmfoundation.org/policies/tiles/)
+and [search policy](https://operations.osmfoundation.org/policies/nominatim/);
+these shared services are approved only for low-volume development, not release.
+`GROUP_PLACE_SEARCH_URL` and `GROUP_MAP_TILE_URL` allow server-side provider
+changes; replacement providers still need their own rights/privacy review.
+The map uses the configured `DEV_WEB_ORIGINS` for browser embedding permissions.
+Apply migration `0037` before starting the updated backend. Draft terms version
+`2026-12-22-draft-4` requires explicit renewed acceptance, preserving old texts.
+
 Photo uploads accept JPEG, PNG and WebP files up to 10 MB. The backend
 validates and reduces them to at most 1600 pixels per side, removes metadata
 and limits the stored copy to 1.5 MB. Existing animation and pixel-count

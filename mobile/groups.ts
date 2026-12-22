@@ -9,6 +9,11 @@ export type Group = {
   description: string;
   audience: string;
   participant_count: string;
+  max_participants: number | null;
+  active_member_count: number | null;
+  map_latitude: number | null;
+  map_longitude: number | null;
+  map_label: string;
   goal: string;
   favorite_step: number | null;
   meeting_time: string;
@@ -69,10 +74,22 @@ function group(value: unknown): Group {
       !(value.meeting_period === '' || value.meeting_period === 'morning' || value.meeting_period === 'afternoon' || value.meeting_period === 'evening') ||
       typeof value.discoverable !== 'boolean' || typeof value.open_for_members !== 'boolean' ||
       typeof value.created_at !== 'string') throw new Error('Invalid group');
+  const capacity = value.max_participants ?? null;
+  const members = value.active_member_count ?? null;
+  const latitude = value.map_latitude ?? null;
+  const longitude = value.map_longitude ?? null;
+  const mapLabel = value.map_label === undefined ? '' : value.map_label;
+  if (!(capacity === null || integer(capacity)) ||
+      !(members === null || (typeof members === 'number' && Number.isInteger(members) && members >= 0)) ||
+      !((latitude === null && longitude === null) ||
+        (typeof latitude === 'number' && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
+         typeof longitude === 'number' && Number.isFinite(longitude) && Math.abs(longitude) <= 180)) ||
+      typeof mapLabel !== 'string') throw new Error('Invalid group size or map location');
   return {
     id: value.id, name: value.name, city: value.city, language: value.language,
     description: value.description, meeting_time: value.meeting_time,
     audience: value.audience, participant_count: value.participant_count, goal: value.goal,
+    max_participants: capacity, active_member_count: members, map_latitude: latitude, map_longitude: longitude, map_label: mapLabel,
     favorite_step: value.favorite_step, meeting_frequency: value.meeting_frequency,
     meeting_day: value.meeting_day, meeting_period: value.meeting_period,
     discoverable: value.discoverable, open_for_members: value.open_for_members, created_at: value.created_at,
@@ -83,6 +100,11 @@ export type GroupFilters = {
   meeting_frequency: number | null;
   meeting_day: number | null;
   meeting_period: Group['meeting_period'];
+  language?: string;
+  audience?: string;
+  city?: string;
+  max_participants?: number | null;
+  max_members?: number | null;
 };
 
 export function parsePreparation(value: unknown): { notes: string; prepared: boolean; notes_document: unknown } {
@@ -175,6 +197,13 @@ export function groupFilterQuery(filters: GroupFilters): string {
   if (filters.meeting_frequency !== null) params.set('meeting_frequency', String(filters.meeting_frequency));
   if (filters.meeting_day !== null) params.set('meeting_day', String(filters.meeting_day));
   if (filters.meeting_period) params.set('meeting_period', filters.meeting_period);
+  for (const name of ['language', 'audience', 'city'] as const) {
+    const value = filters[name]?.trim();
+    if (value) params.set(name, value);
+  }
+  for (const name of ['max_participants', 'max_members'] as const) {
+    if (filters[name] !== null && filters[name] !== undefined) params.set(name, String(filters[name]));
+  }
   const query = params.toString();
   return query ? `?${query}` : '';
 }

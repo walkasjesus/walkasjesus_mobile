@@ -23,7 +23,7 @@ import { useOffline } from './useOffline';
 type Props = { context: InteractionContext; language: Language; openLink: (url: string) => void;
   groupDrawing: string | null; onPendingChange: (count: number | null) => void;
   jumpRequest: number; onJumpToOffset: (offset: number) => void; canWrite?: boolean };
-type ItemBase = { id: number; title: string; url: string; media_type: string; language: string };
+type ItemBase = { id: number; title: string; author: string; url: string; media_type: string; language: string };
 type Item = ItemBase & { status: 'viewed' | 'skipped' | null; summary: MediaSummary; image_updated_at: string | null };
 type ReviewStatus = 'not_submitted' | 'unsent' | 'failed' | 'pending' | 'approved' | 'rejected';
 type Review = { status: ReviewStatus; rejection_reason: string; is_public: boolean };
@@ -35,7 +35,8 @@ const copy = {
   en: {
     title: 'Group media', description: 'These links are visible to active group members only.',
     archive: 'Historical group media: read-only within your permitted history.',
-    empty: 'No group media yet.', add: 'Add media', name: 'Title', url: 'Link',
+    empty: 'No group media yet.', add: 'Add media', name: 'Title', author: 'Creator / author (optional)', url: 'Link',
+    previewPrivacy: 'YouTube previews contact Google and may share your IP address and the public video ID, never group or account details.',
     type: 'Media type', language: 'Language', any: 'Language independent', save: 'Save link',
     error: 'Could not load or save group media. Check the link and try again.', retry: 'Try again',
     shortsError: 'Check the title, language and link. Use a YouTube Shorts, Instagram Reel, TikTok video or Facebook Reel link.',
@@ -51,7 +52,7 @@ const copy = {
     subjects: { song: 'this song', movie: 'this movie', shortmovie: 'this short video', shorts: 'this Short',
       wajvideo: 'this Walk as Jesus video', sermon: 'this sermon', podcast: 'this podcast',
       testimony: 'this testimony', blog: 'this blog', book: 'this book', other: 'this resource' },
-    confirmReview: 'Share the step number, title, link, media type and language with the website for public review? No account, group or chat details are sent. By confirming, you declare that sharing and the proposed publication are permitted. A reviewer will check the source and rights.',
+    confirmReview: 'Share the step number, title, creator/author, link, media type and language with the website for public review? No account, group or chat details are sent. By confirming, you declare that sharing and the proposed publication are permitted. A reviewer will check the source and rights.',
     noLongerPublic: 'Not currently public',
     reviewStates: { not_submitted: 'Not proposed', unsent: 'Not yet sent', failed: 'Sending failed; please retry',
       pending: 'Awaiting review', approved: 'Approved', rejected: 'Rejected' },
@@ -61,7 +62,8 @@ const copy = {
   nl: {
     title: 'Media van de groep', description: 'Deze links zijn alleen zichtbaar voor actieve groepsleden.',
     archive: 'Historische groepsmedia: alleen lezen binnen je toegestane geschiedenis.',
-    empty: 'Nog geen groepsmedia.', add: 'Media toevoegen', name: 'Titel', url: 'Link',
+    empty: 'Nog geen groepsmedia.', add: 'Media toevoegen', name: 'Titel', author: 'Maker / auteur (optioneel)', url: 'Link',
+    previewPrivacy: 'YouTube-voorbeelden maken verbinding met Google en kunnen je IP-adres en de openbare video-ID delen, nooit groeps- of accountgegevens.',
     type: 'Mediatype', language: 'Taal', any: 'Taalonafhankelijk', save: 'Link opslaan',
     error: 'Groepsmedia konden niet worden geladen of opgeslagen. Controleer de link en probeer opnieuw.',
     shortsError: 'Controleer de titel, taal en link. Gebruik een link naar een YouTube Short, Instagram Reel, TikTok-video of Facebook Reel.',
@@ -77,7 +79,7 @@ const copy = {
     subjects: { song: 'dit lied', movie: 'deze film', shortmovie: 'deze korte video', shorts: 'deze Short',
       wajvideo: 'deze Wandel als Jezus-video', sermon: 'deze preek', podcast: 'deze podcast',
       testimony: 'deze getuigenis', blog: 'deze blog', book: 'dit boek', other: 'dit media-item' },
-    confirmReview: 'Stapnummer, titel, link, mediatype en taal met de website delen voor openbare review? Er worden geen account-, groeps- of chatgegevens verstuurd. Door te bevestigen verklaar je dat delen en de voorgestelde publicatie zijn toegestaan. Een beoordelaar controleert de bron en rechten.',
+    confirmReview: 'Stapnummer, titel, maker/auteur, link, mediatype en taal met de website delen voor openbare review? Er worden geen account-, groeps- of chatgegevens verstuurd. Door te bevestigen verklaar je dat delen en de voorgestelde publicatie zijn toegestaan. Een beoordelaar controleert de bron en rechten.',
     noLongerPublic: 'Momenteel niet openbaar',
     reviewStates: { not_submitted: 'Niet voorgesteld', unsent: 'Nog niet verzonden', failed: 'Verzenden mislukt; probeer opnieuw',
       pending: 'Wacht op beoordeling', approved: 'Goedgekeurd', rejected: 'Afgewezen' },
@@ -91,8 +93,10 @@ function parseItem(item: unknown): ItemBase {
         !Number.isInteger(item.id) || item.id < 1 || !('title' in item) || typeof item.title !== 'string' ||
         !item.title.trim() || !('url' in item) || typeof item.url !== 'string' ||
         !/^https?:\/\//i.test(item.url) || !('media_type' in item) || typeof item.media_type !== 'string' ||
-        !('language' in item) || typeof item.language !== 'string') throw new Error('Invalid group medium');
-    return { id: item.id, title: item.title, url: item.url, media_type: item.media_type, language: item.language };
+        !('language' in item) || typeof item.language !== 'string' ||
+        ('author' in item && typeof item.author !== 'string')) throw new Error('Invalid group medium');
+    return { id: item.id, title: item.title, author: 'author' in item ? String(item.author) : '',
+      url: item.url, media_type: item.media_type, language: item.language };
 }
 
 function parseItems(value: unknown): Item[] {
@@ -133,6 +137,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
   const [shortsError, setShortsError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [title, setTitle] = useState('');
+  const [author, setAuthor] = useState('');
   const [url, setUrl] = useState('');
   const [mediaType, setMediaType] = useState<string>('song');
   const [mediaLanguage, setMediaLanguage] = useState<string>(language);
@@ -232,10 +237,11 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
     setShortsError(false);
     try {
       parseItem(await groupRequest(context.token, path, 'POST', {
-        title, url, media_type: mediaType, language: mediaLanguage,
+        title, author, url, media_type: mediaType, language: mediaLanguage,
       }));
       revision.current += 1;
       setTitle('');
+      setAuthor('');
       setUrl('');
       setAdding(false);
       setAttempt((value) => value + 1);
@@ -313,6 +319,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
         <GroupMediaPreview title={item.title} url={item.url} language={language} openLink={openLink}
           token={context.token} path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at} canWrite={canWrite}
           onChanged={() => { revision.current += 1; setAttempt((value) => value + 1); }} />
+        {item.author ? <Text style={styles.muted}>{item.author}</Text> : null}
         <Pressable accessibilityRole="button" onPress={() => setReport({
           kind: 'group_media', id: item.id, text: `${item.title}\n${item.url}`,
           ...(item.image_updated_at ? { imagePath: `${path}${item.id}/image/` } : {}),
@@ -379,6 +386,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
           jumpToTarget();
         }}>
           <Text style={styles.muted}>{remoteCanWrite ? t.description : t.archive}</Text>
+          <Text style={styles.muted}>{t.previewPrivacy}</Text>
           {canWrite ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: adding }}
             onPress={() => setAdding(!adding)} style={[interactionStyles.bar, styles.addButton]}>
             <Text style={styles.addButtonText}>{t.add} {adding ? '−' : '+'}</Text>
@@ -386,6 +394,8 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
           {canWrite && adding ? <>
             <Text style={styles.label}>{t.name}</Text>
             <TextInput accessibilityLabel={t.name} value={title} onChangeText={setTitle} maxLength={128} style={styles.input} />
+            <Text style={styles.label}>{t.author}</Text>
+            <TextInput accessibilityLabel={t.author} value={author} onChangeText={setAuthor} maxLength={64} style={styles.input} />
             <Text style={styles.label}>{t.url}</Text>
             <TextInput accessibilityLabel={t.url} value={url} onChangeText={setUrl}
               autoCapitalize="none" autoCorrect={false} maxLength={300} style={styles.input} />
@@ -406,8 +416,9 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
                 <CheckIndicator checked={mediaLanguage === option.value} round /><Text style={styles.action}>{option.label}</Text>
               </Pressable>
             ))}</View>
-            <Pressable accessibilityRole="button" disabled={loading || !title.trim() || !url.trim()} onPress={() => void save()} style={styles.link}>
-              <Text style={[styles.action, (loading || !title.trim() || !url.trim()) && styles.disabled]}>{t.save}</Text>
+            <Pressable accessibilityRole="button" disabled={loading || !title.trim() || !url.trim()} onPress={() => void save()}
+              style={[interactionStyles.bar, styles.addButton, (loading || !title.trim() || !url.trim()) && styles.disabled]}>
+              <Text style={styles.addButtonText}>{t.save}</Text>
             </Pressable>
           </> : null}
           {canWrite && items?.length ? <CompletionControls progress={{ can_write: canWrite, statuses }}

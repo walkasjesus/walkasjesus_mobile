@@ -24,6 +24,7 @@ from core.media_interactions import (
 from core.images import GroupMediaImageSerializer
 from core.models import GroupMediaImage, GroupMediaSubmission, GroupStepMedia, TreatmentProgress
 from core.shorts_urls import is_short_video_url
+from core.youtube import youtube_preview, youtube_video_id
 
 
 MEDIA_TYPES = ('song', 'movie', 'shortmovie', 'shorts', 'wajvideo', 'sermon', 'podcast', 'testimony', 'blog', 'book')
@@ -70,6 +71,8 @@ def website_review(submission, method):
     media = submission.media
     payload = {'step_id': media.step_id, 'title': media.title, 'url': media.url,
                'media_type': media.media_type, 'language': media.language}
+    if media.author:
+        payload['author'] = media.author
     data = review_request(
         f'media-review/{submission.submission_id}/', method, payload,
     )
@@ -103,7 +106,7 @@ class GroupStepMediaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = GroupStepMedia
-        fields = ('id', 'title', 'url', 'media_type', 'language', 'created_at')
+        fields = ('id', 'title', 'author', 'url', 'media_type', 'language', 'created_at')
         read_only_fields = ('id', 'created_at')
 
     def validate_url(self, value):
@@ -199,6 +202,17 @@ class GroupMediaContextMixin:
     def get_context(self, request, group_id, treatment_id, index, *, write=False):
         group, treatment, periods, active, media = group_media_context(request, group_id, treatment_id, index, write=write)
         return group, treatment, periods, active, str(group_media_identity(media))
+
+
+class GroupMediaYouTubePreviewView(APIView):
+    permission_classes = [AcceptedTerms]
+
+    def get(self, request, group_id, treatment_id, media_id):
+        _, _, _, _, media = group_media_context(request, group_id, treatment_id, media_id, write=False)
+        video_id = youtube_video_id(media.url)
+        if not video_id:
+            return no_store(Response({'detail': 'This link is not a YouTube video.'}, status=404))
+        return no_store(youtube_preview(video_id))
 
 
 class GroupMediaDiscussionView(GroupMediaContextMixin, MediaDiscussionView):

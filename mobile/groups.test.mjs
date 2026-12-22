@@ -6,10 +6,12 @@ import { initialMessagePage, messageLinks, messagePagePath, parseConversation, p
 import { parsePrivateConversation, parsePrivateRecipients } from './privateChatData.ts';
 import { messageIsVisible } from './messageVisibility.ts';
 import { grantPage, reportDetail, reportPage } from './privacyData.ts';
+import { groupMapUrl, parseMapMessage, parsePlaces } from './groupMapData.ts';
 
 const group = {
   id: 1, name: 'Group', city: '', language: 'nl', description: '', meeting_time: '',
   audience: '', participant_count: '', goal: '', favorite_step: null,
+  active_member_count: 1, max_participants: null, map_latitude: null, map_longitude: null, map_label: '',
   meeting_frequency: null, meeting_day: null, meeting_period: '',
   discoverable: true, open_for_members: true, created_at: '2026-01-01T00:00:00Z',
 };
@@ -206,6 +208,39 @@ test('builds filters including Monday and omits unset values', () => {
   assert.equal(groupFilterQuery({ meeting_frequency: 2, meeting_day: 0, meeting_period: 'evening' }),
     '?meeting_frequency=2&meeting_day=0&meeting_period=evening');
   assert.equal(groupFilterQuery({ meeting_frequency: null, meeting_day: null, meeting_period: '' }), '');
+});
+
+test('discovery and map use the same encoded text and independent size filters', () => {
+  const filters = { meeting_frequency: null, meeting_day: 0, meeting_period: '',
+    language: 'nl', audience: 'Young & old', city: 'Test city', max_members: 5, max_participants: 12 };
+  const query = groupFilterQuery(filters);
+  assert.equal(query, '?meeting_day=0&language=nl&audience=Young+%26+old&city=Test+city&max_participants=12&max_members=5');
+  const url = new URL(groupMapUrl('http://127.0.0.1:8001/', filters, 'nl'));
+  assert.equal(url.pathname, '/groups/map/');
+  assert.equal(url.searchParams.get('max_members'), '5');
+  assert.equal(url.searchParams.get('max_participants'), '12');
+  assert.equal(url.searchParams.get('locale'), 'nl');
+});
+
+test('group locations and membership counts reject malformed data and preserve old payloads', () => {
+  const parse = (item) => parseGroups({ mine: [], discoverable: [item], requested_group_ids: [] }).discoverable[0];
+  assert.equal(parse({ ...group, active_member_count: 0, max_participants: 8, map_latitude: 0, map_longitude: 0 }).map_latitude, 0);
+  for (const fields of [{ map_latitude: 91, map_longitude: 0 }, { map_latitude: 1, map_longitude: null },
+    { max_participants: -1 }, { active_member_count: 1.5 }, { map_label: 7 }]) {
+    assert.throws(() => parse({ ...group, ...fields }));
+  }
+  const { active_member_count, max_participants, map_latitude, map_longitude, map_label, ...oldGroup } = group;
+  assert.equal(parse(oldGroup).active_member_count, null);
+});
+
+test('city choices and map messages validate coordinates and selected group IDs', () => {
+  const place = { token: 'signed-place', label: 'Fictional town', latitude: 52.1, longitude: 5.2 };
+  assert.deepEqual(parsePlaces({ places: [place] }), [place]);
+  assert.throws(() => parsePlaces({ places: [{ ...place, latitude: Infinity }] }));
+  assert.throws(() => parsePlaces({ places: [{ ...place, token: '' }] }));
+  assert.deepEqual(parseMapMessage('{"type":"group","id":2}'), { type: 'group', id: 2 });
+  assert.deepEqual(parseMapMessage('{"type":"ready"}'), { type: 'ready' });
+  assert.throws(() => parseMapMessage('{"type":"group","id":-1}'));
 });
 
 test('validates private preparation responses', () => {

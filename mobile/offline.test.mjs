@@ -108,7 +108,8 @@ test('logout rejects late reads and cannot repopulate cleared storage', async ()
 
 test('writes are not queued and restricted content is never persisted', async () => {
   const { client, server, entries } = fixture();
-  for (const excluded of ['bible/kjv/', 'media/youtube/preview/', 'admin/reports/']) {
+  for (const excluded of ['bible/kjv/', 'media/youtube/preview/', 'admin/reports/',
+    'groups/1/treatments/2/group-media/3/youtube/']) {
     await client.request(base, token, excluded);
     assert.ok([...entries.values()].every((scope) => [...scope.keys()].every((key) => !key.startsWith(excluded))));
     server.offline = true;

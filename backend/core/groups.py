@@ -1,6 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, Exists, Max, OuterRef, Q
+from django.db.models import Count, Exists, Max, OuterRef, Prefetch, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from core.media_interactions import no_store, treatment_visibility
 from core.history import membership_periods
 from core.rich_notes import notes_text, validate_notes_document
+from core.group_places import decode_place
 from core.models import ActiveCatalog, GroupNavigation, GroupStepNotice, GroupStepProposal, GroupTreatment, GroupWelcome, Invitation, JoinRequest, Membership, PersonalPreparation, StepVersion, StudyGroup
 
 
@@ -21,19 +22,39 @@ class GroupSerializer(serializers.ModelSerializer):
     favorite_step = serializers.IntegerField(min_value=1, max_value=77, allow_null=True, required=False)
     meeting_frequency = serializers.IntegerField(min_value=1, max_value=6, allow_null=True, required=False)
     meeting_day = serializers.IntegerField(min_value=0, max_value=6, allow_null=True, required=False)
+    max_participants = serializers.IntegerField(min_value=1, max_value=100000, allow_null=True, required=False)
+    active_member_count = serializers.SerializerMethodField()
+    map_place = serializers.CharField(max_length=2048, allow_null=True, required=False, write_only=True)
+
+    def get_active_member_count(self, obj):
+        if hasattr(obj, 'active_member_count'):
+            return obj.active_member_count
+        return obj.memberships.filter(ended_at__isnull=True).values('user_id').distinct().count()
 
     class Meta:
         model = StudyGroup
         fields = (
             'id', 'name', 'city', 'language', 'description', 'meeting_time',
             'audience', 'participant_count', 'goal', 'favorite_step',
+            'max_participants', 'active_member_count', 'map_latitude', 'map_longitude', 'map_label', 'map_place',
             'meeting_frequency', 'meeting_day', 'meeting_period',
             'discoverable', 'open_for_members', 'created_at',
         )
-        read_only_fields = ('id', 'created_at')
+        read_only_fields = ('id', 'created_at', 'map_latitude', 'map_longitude', 'map_label')
 
     def validate(self, attrs):
         instance = self.instance
+        if 'map_place' in attrs:
+            token = attrs.pop('map_place')
+            if token is None:
+                attrs.update(map_latitude=None, map_longitude=None, map_label='')
+            else:
+                place = decode_place(token)
+                if place['city'] != attrs.get('city', getattr(instance, 'city', '')):
+                    raise serializers.ValidationError({'map_place': 'Select the map city again after changing the city.'})
+                attrs.update(map_latitude=place['latitude'], map_longitude=place['longitude'], map_label=place['label'])
+        elif instance and attrs.get('city', instance.city) != instance.city:
+            attrs.update(map_latitude=None, map_longitude=None, map_label='')
         schedule_fields = ('meeting_frequency', 'meeting_day', 'meeting_period')
         if instance and 'meeting_time' in attrs and attrs['meeting_time'] != instance.meeting_time and not any(
             name in attrs for name in schedule_fields
@@ -59,6 +80,27 @@ class GroupFilterSerializer(serializers.Serializer):
     meeting_frequency = serializers.IntegerField(min_value=1, max_value=6, required=False)
     meeting_day = serializers.IntegerField(min_value=0, max_value=6, required=False)
     meeting_period = serializers.ChoiceField(choices=('morning', 'afternoon', 'evening'), required=False)
+    language = serializers.CharField(max_length=20, required=False)
+    audience = serializers.CharField(max_length=150, required=False)
+    city = serializers.CharField(max_length=150, required=False)
+    max_participants = serializers.IntegerField(min_value=1, max_value=100000, required=False)
+    max_members = serializers.IntegerField(min_value=1, max_value=100000, required=False)
+
+
+def groups_with_member_counts():
+    return StudyGroup.objects.annotate(active_member_count=Count(
+        'memberships__user_id', filter=Q(memberships__ended_at__isnull=True), distinct=True,
+    ))
+
+
+def discoverable_groups(params):
+    filters = GroupFilterSerializer(data=params)
+    filters.is_valid(raise_exception=True)
+    lookups = {'language': 'language__iexact', 'audience': 'audience__icontains', 'city': 'city__icontains',
+               'max_participants': 'max_participants__lte', 'max_members': 'active_member_count__lte'}
+    return groups_with_member_counts().filter(
+        discoverable=True, **{lookups.get(name, name): value for name, value in filters.validated_data.items()},
+    ).order_by('name', 'id')
 
 
 class TreatmentSerializer(serializers.ModelSerializer):
@@ -171,12 +213,10 @@ class GroupListView(APIView):
         return [AllowAny()] if self.request.method == 'GET' else [AcceptedTerms()]
 
     def get(self, request):
-        filters = GroupFilterSerializer(data=request.query_params)
-        filters.is_valid(raise_exception=True)
-        public = StudyGroup.objects.filter(discoverable=True, **filters.validated_data).order_by('name', 'id')
+        public = discoverable_groups(request.query_params)
         mine = StudyGroup.objects.none()
         if request.user.is_authenticated:
-            mine = StudyGroup.objects.filter(
+            mine = groups_with_member_counts().filter(
                 memberships__user=request.user, memberships__ended_at__isnull=True,
             ).distinct().order_by('name', 'id')
         pending = set()
@@ -245,7 +285,9 @@ class GroupNavigationView(APIView):
         ).values('group_id').annotate(count=Count('id', distinct=True)).order_by('group_id'))
         welcomes = GroupWelcome.objects.filter(
             membership__user=request.user, membership__ended_at__isnull=True, read_at__isnull=True,
-        ).select_related('membership__group').order_by('id')
+        ).select_related('membership').prefetch_related(Prefetch(
+            'membership__group', queryset=groups_with_member_counts(),
+        )).order_by('id')
         response = Response({
             'last_group_id': last_group_id,
             'pending_count': sum(group['count'] for group in pending_groups),

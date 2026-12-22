@@ -92,7 +92,8 @@ export default function GroupMediaPreview({ token, path, title, url, imageUpdate
           if (confirmation) void changeImage(confirmation);
           setConfirmation(null);
         }} />
-      <MediaPreview title={title} url={url} language={language} openLink={openLink} privateMedia privateImage={image} />
+      <MediaPreview title={title} url={url} language={language} openLink={openLink} privateMedia privateImage={image}
+        groupPreview={!imageUpdatedAt ? { token, path: `${path}youtube/` } : undefined} />
       {busy ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
       {error ? <View>
         <Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>

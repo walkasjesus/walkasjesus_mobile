@@ -16,6 +16,8 @@ import FeedbackDialog from './FeedbackDialog';
 import GroupConversations from './GroupConversations';
 import { interactionStyles } from './interactionStyles';
 import { useNotificationSettings } from './notifications';
+import GroupMap from './GroupMap';
+import GroupPlacePicker from './GroupPlacePicker';
 
 type Props = {
   language: Language;
@@ -49,6 +51,12 @@ const copy = {
     rejected: 'The request could not be completed. Check the group settings and try again.',
     invalidInvite: 'Enter a valid invitation link or code.',
     scheduleError: 'Select a frequency, day and time of day together, or leave them all empty.',
+    sizeError: 'Enter a whole number between 1 and 100000, or leave the size empty.',
+    spokenLanguage: 'Spoken language', maxParticipants: 'Maximum group size (optional)',
+    currentMembers: 'Current members', capacity: 'Maximum group size', maxMembersFilter: 'At most this many current members',
+    maxCapacityFilter: 'Maximum group size up to', applyFilters: 'Apply filters', clearFilters: 'Clear filters',
+    mapShow: 'Search on map', mapHide: 'Hide map',
+    mapPrivacy: 'The map uses OpenStreetMap and Leaflet (jsDelivr CDN); these services receive your IP address. Pins show confirmed city locations, never meeting addresses. Groups without a map location remain in the list.',
     shareError: 'The share dialog could not be opened. You can select and copy the link below.',
     lastLeader: 'The group must keep at least one leader. Assign another leader first.',
     mine: 'My groups', discover: 'Discover groups', empty: 'No groups yet.',
@@ -110,6 +118,12 @@ const copy = {
     rejected: 'De aanvraag is niet gelukt. Controleer de groepsinstellingen en probeer opnieuw.',
     invalidInvite: 'Vul een geldige uitnodigingslink of code in.',
     scheduleError: 'Kies samen een frequentie, dag en dagdeel, of laat ze alle drie leeg.',
+    sizeError: 'Vul een heel getal tussen 1 en 100000 in, of laat het aantal leeg.',
+    spokenLanguage: 'Gesproken taal', maxParticipants: 'Maximale groepsgrootte (optioneel)',
+    currentMembers: 'Huidige leden', capacity: 'Maximale groepsgrootte', maxMembersFilter: 'Hoogstens dit aantal huidige leden',
+    maxCapacityFilter: 'Maximale groepsgrootte tot en met', applyFilters: 'Filters toepassen', clearFilters: 'Filters wissen',
+    mapShow: 'Zoek op kaart', mapHide: 'Verberg kaart',
+    mapPrivacy: 'De kaart gebruikt OpenStreetMap en Leaflet (jsDelivr-CDN); deze diensten ontvangen je IP-adres. Pins tonen bevestigde plaatslocaties, nooit ontmoetingsadressen. Groepen zonder kaartlocatie blijven in de lijst.',
     shareError: 'Het deelvenster kon niet worden geopend. Je kunt de link hieronder selecteren en kopiëren.',
     lastLeader: 'De groep moet minstens één leider houden. Wijs eerst een andere leider aan.',
     mine: 'Mijn groepen', discover: 'Groepen ontdekken', empty: 'Nog geen groepen.',
@@ -164,11 +178,13 @@ const copy = {
   },
 } as const;
 
-type Draft = Omit<Group, 'id' | 'created_at'>;
+type Draft = Omit<Group, 'id' | 'created_at' | 'active_member_count'> & { map_place?: string | null };
 type ConfirmAction = { label: string; run: () => Promise<void> };
 type GroupTab = 'steps' | 'members' | 'requests' | 'invitations' | 'settings' | 'conversations';
 const periods = ['morning', 'afternoon', 'evening'] as const;
 const emptyFilters: GroupFilters = { meeting_frequency: null, meeting_day: null, meeting_period: '' };
+const emptyFilterInputs = { city: '', audience: '', max_participants: '', max_members: '' };
+const validSize = (value: string) => value === '' || (/^[1-9]\d*$/.test(value) && Number(value) <= 100000);
 
 function Choice<T extends string | number>({ label, value, options, onChange, disabled }: {
   label: string; value: T; options: { value: T; label: string }[];
@@ -198,6 +214,7 @@ function Choice<T extends string | number>({ label, value, options, onChange, di
 
 function emptyDraft(language: Language): Draft {
   return { name: '', city: '', language, description: '', audience: '', participant_count: '', goal: '',
+    max_participants: null, map_latitude: null, map_longitude: null, map_label: '',
     favorite_step: null, meeting_time: '', meeting_frequency: null, meeting_day: null, meeting_period: '',
     discoverable: false, open_for_members: true };
 }
@@ -226,11 +243,15 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   const [focusedInput, setFocusedInput] = useState<string | null>(null);
   const [failedDrawings, setFailedDrawings] = useState<string[]>([]);
   const [filters, setFilters] = useState<GroupFilters>(emptyFilters);
+  const [filterInputs, setFilterInputs] = useState(emptyFilterInputs);
+  const [capacityInput, setCapacityInput] = useState('');
+  const [showMap, setShowMap] = useState(false);
+  const [mapSelection, setMapSelection] = useState<number | null>(null);
   const [otherMeeting, setOtherMeeting] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'' | 'error' | 'unauthorized' | 'forbidden' | 'rejected' | 'invalidInvite' | 'scheduleError' | 'shareError' | 'lastLeader' | 'proposalChanged'>('');
+  const [error, setError] = useState<'' | 'error' | 'unauthorized' | 'forbidden' | 'rejected' | 'invalidInvite' | 'scheduleError' | 'sizeError' | 'shareError' | 'lastLeader' | 'proposalChanged'>('');
   const [notice, setNotice] = useState(false);
   const [proposalNotice, setProposalNotice] = useState<'' | 'proposalSent' | 'proposalWithdrawn' | 'proposalsSelected'>('');
   const [groupSection, setGroupSection] = useState<'personal' | 'manage'>('personal');
@@ -364,11 +385,11 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
     );
   }
 
-  function input(label: string, value: string, change: (value: string) => void, placeholder?: string) {
+  function input(label: string, value: string, change: (value: string) => void, placeholder?: string, numeric = false) {
     return (
       <View>
         <Text style={styles.label}>{label}</Text>
-        <TextInput accessibilityLabel={label} value={value} onChangeText={change}
+        <TextInput accessibilityLabel={label} value={value} onChangeText={change} inputMode={numeric ? 'numeric' : 'text'}
           placeholder={focusedInput === label ? undefined : placeholder}
           onFocus={() => setFocusedInput(label)} onBlur={() => setFocusedInput(null)}
           placeholderTextColor={theme.muted} style={styles.input} />
@@ -488,6 +509,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
     [{ value: '', label: t.none }, ...periods.map((value, index) => ({ value, label: t.periods[index] }))];
 
   function changeFilters(next: GroupFilters) {
+    setMapSelection(null);
     setFilters(next);
     void perform(() => loadGroups(next));
   }
@@ -513,13 +535,42 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
         {group.description ? <Text style={styles.description}>✨ {t.description}: {group.description}</Text> : null}
         {group.audience ? <Text style={styles.description}>🎯 {t.audience}: {group.audience}</Text> : null}
         {group.participant_count ? <Text style={styles.description}>👥 {t.participants}: {group.participant_count}</Text> : null}
+        {group.active_member_count !== null ? <Text style={styles.description}>{t.currentMembers}: {group.active_member_count}</Text> : null}
+        {group.max_participants !== null ? <Text style={styles.description}>{t.capacity}: {group.max_participants}</Text> : null}
         {group.goal ? <Text style={styles.description}>🌱 {t.goal}: {group.goal}</Text> : null}
         {group.meeting_time ? <Text style={styles.description}>🗓 {t.meeting}: {group.meeting_time}</Text> : null}
         {group.meeting_frequency !== null && group.meeting_day !== null && group.meeting_period ? (
           <Text style={styles.description}>🗓 {t.meeting}: {t.weeks[group.meeting_frequency - 1]} · {t.days[group.meeting_day]} · {t.periods[periods.indexOf(group.meeting_period)]}</Text>
         ) : null}
+        <Text style={styles.description}>{t.spokenLanguage}: {languageName(group.language)}</Text>
       </>
     );
+  }
+
+  function languageName(code: string) {
+    return Object.entries(t.languages).find(([value]) => value === code)?.[1] ?? code;
+  }
+
+  function discoveryCard(item: Group) {
+    return <View key={item.id} style={styles.discoveryCard}>
+      <Text style={styles.discoveryTitle}>👥 {item.name}</Text>
+      <Text style={styles.chip}>📍 {item.city || '—'}  ·  {languageName(item.language)}</Text>
+      {groupInformation(item)}
+      {mine.has(item.id) ? button(t.openGroup, () => void perform(() => openDetail(item.id)), true) : <>
+      <Text style={styles.description}>{t.open}: {item.open_for_members ? t.yes : t.no}</Text>
+      {item.open_for_members && !token ? button(t.signInToJoin, onRequireLogin, true) : null}
+      {token && groups?.requested_group_ids.includes(item.id) ? (
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: true }} disabled
+          style={[interactionStyles.bar, styles.requestPending]}>
+          <Text style={interactionStyles.barLabel}>{t.requestPending}</Text>
+        </Pressable>
+      ) : item.open_for_members && token ? button(t.request, () => void perform(async () => {
+        await groupRequest(token, `groups/${item.id}/requests/`, 'POST');
+        await loadGroups();
+        setNotice(true);
+      }), true) : null}
+      </>}
+    </View>;
   }
 
   return (
@@ -548,13 +599,18 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
             <View style={styles.card}>
               <Text accessibilityRole="header" style={styles.subheading}>{editing === 'create' ? t.create : t.groupSettings}</Text>
               {input(t.name, draft.name, (value) => setDraft({ ...draft, name: value }))}
-              {input(t.city, draft.city, (value) => setDraft({ ...draft, city: value }))}
+              {input(t.city, draft.city, (value) => setDraft({ ...draft, city: value,
+                map_place: null, map_latitude: null, map_longitude: null, map_label: '' }))}
+              {token ? <GroupPlacePicker token={token} city={draft.city} label={draft.map_label} language={language} disabled={busy}
+                onSelect={(place) => setDraft({ ...draft, map_place: place?.token ?? null,
+                  map_latitude: place?.latitude ?? null, map_longitude: place?.longitude ?? null, map_label: place?.label ?? '' })} /> : null}
               <Choice label={t.groupLanguage} value={draft.language} disabled={busy}
                 options={Object.entries(t.languages).map(([value, label]) => ({ value, label }))}
                 onChange={(value) => setDraft({ ...draft, language: value })} />
               {input(t.description, draft.description, (value) => setDraft({ ...draft, description: value }), t.descriptionExample)}
               {input(t.audience, draft.audience, (value) => setDraft({ ...draft, audience: value }), t.audienceExample)}
               {input(t.participants, draft.participant_count, (value) => setDraft({ ...draft, participant_count: value }), t.participantsExample)}
+              {input(t.maxParticipants, capacityInput, setCapacityInput, undefined, true)}
               {input(t.goal, draft.goal, (value) => setDraft({ ...draft, goal: value }), t.goalExample)}
               <Choice label={t.favorite} value={draft.favorite_step ?? 0} disabled={busy}
                 options={[{ value: 0, label: t.noFavorite }, ...steps.map((step) => ({ value: step.id, label: `${step.id}. ${step.title}` }))]}
@@ -580,16 +636,18 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {button(t.save, () => {
                 const parts = [draft.meeting_frequency !== null, draft.meeting_day !== null, !!draft.meeting_period];
                 if (parts.some(Boolean) && !parts.every(Boolean)) { setError('scheduleError'); return; }
+                if (!validSize(capacityInput.trim())) { setError('sizeError'); return; }
+                const payload = { ...draft, max_participants: capacityInput.trim() ? Number(capacityInput) : null };
                 void perform(async () => {
                 if (editing === 'create') {
-                  const created = await groupRequest(token, 'groups/', 'POST', draft);
+                  const created = await groupRequest(token, 'groups/', 'POST', payload);
                   if (!created || typeof created !== 'object' || !('id' in created) || typeof created.id !== 'number') {
                     throw new Error('Invalid created group');
                   }
                   await loadGroups();
                   await openDetail(created.id);
                 } else if (detail) {
-                  await groupRequest(token, `groups/${detail.group.id}/`, 'PATCH', draft);
+                  await groupRequest(token, `groups/${detail.group.id}/`, 'PATCH', payload);
                   await loadGroups();
                   await loadDetail(detail.group.id);
                 }
@@ -724,6 +782,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 {button(t.groupSettings, () => {
                 const { id, created_at, ...values } = detail.group;
                 setDraft(values);
+                setCapacityInput(values.max_participants === null ? '' : String(values.max_participants));
                 setOtherMeeting(!!values.meeting_time);
                 setEditing('edit');
                 })}
@@ -953,7 +1012,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                   await loadGroups();
                 });
               }) : null}
-              {token ? button(t.create, () => { setDraft(emptyDraft(language)); setOtherMeeting(false); setEditing('create'); }) : null}
+              {token ? button(t.create, () => { setDraft(emptyDraft(language)); setCapacityInput(''); setOtherMeeting(false); setEditing('create'); }) : null}
               {token ? <Text accessibilityRole="header" style={styles.subheading}>{t.mine}</Text> : null}
               {token && groups && !groups.mine.length ? <Text style={styles.description}>{t.empty}</Text> : null}
               {groups?.mine.map((item) => {
@@ -988,6 +1047,16 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {showFilters ? (
               <>
               <Text style={styles.label}>{t.filters}</Text>
+              <Choice label={t.spokenLanguage} value={filters.language ?? ''} disabled={busy}
+                options={[{ value: '', label: t.all }, ...[...new Set([
+                  ...Object.keys(t.languages), ...(groups?.discoverable.map((item) => item.language) ?? []),
+                  ...(filters.language ? [filters.language] : []),
+                ])].map((value) => ({ value, label: languageName(value) }))]}
+                onChange={(value) => changeFilters({ ...filters, language: value })} />
+              {input(t.city, filterInputs.city, (value) => setFilterInputs({ ...filterInputs, city: value }))}
+              {input(t.audience, filterInputs.audience, (value) => setFilterInputs({ ...filterInputs, audience: value }))}
+              {input(t.maxMembersFilter, filterInputs.max_members, (value) => setFilterInputs({ ...filterInputs, max_members: value }), undefined, true)}
+              {input(t.maxCapacityFilter, filterInputs.max_participants, (value) => setFilterInputs({ ...filterInputs, max_participants: value }), undefined, true)}
               <Choice label={t.frequency} value={filters.meeting_frequency ?? 0}
                 options={[{ value: 0, label: t.all }, ...frequencyOptions.slice(1)]} disabled={busy}
                 onChange={(value) => changeFilters({ ...filters, meeting_frequency: value || null })} />
@@ -997,28 +1066,25 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               <Choice label={t.period} value={filters.meeting_period}
                 options={[{ value: '', label: t.all }, ...periodOptions.slice(1)]} disabled={busy}
                 onChange={(value) => changeFilters({ ...filters, meeting_period: value })} />
+              {button(t.applyFilters, () => {
+                if (!validSize(filterInputs.max_members.trim()) || !validSize(filterInputs.max_participants.trim())) {
+                  setError('sizeError'); return;
+                }
+                changeFilters({ ...filters, city: filterInputs.city, audience: filterInputs.audience,
+                  max_members: filterInputs.max_members.trim() ? Number(filterInputs.max_members) : null,
+                  max_participants: filterInputs.max_participants.trim() ? Number(filterInputs.max_participants) : null });
+              }, true)}
+              {button(t.clearFilters, () => { setFilterInputs(emptyFilterInputs); changeFilters(emptyFilters); })}
               </>
               ) : null}
+              <Text style={styles.description}>{t.mapPrivacy}</Text>
+              {button(showMap ? t.mapHide : t.mapShow, () => { setShowMap(!showMap); setMapSelection(null); })}
+              {showMap ? <>
+                <GroupMap filters={filters} language={language} onSelect={setMapSelection} />
+                {groups?.discoverable.filter((item) => item.id === mapSelection).map(discoveryCard)}
+              </> : null}
               {groups && !groups.discoverable.filter((item) => !mine.has(item.id)).length ? <Text style={styles.description}>{t.empty}</Text> : null}
-              {groups?.discoverable.filter((item) => !mine.has(item.id)).map((item) => (
-                <View key={item.id} style={styles.discoveryCard}>
-                  <Text style={styles.discoveryTitle}>👥 {item.name}</Text>
-                  <Text style={styles.chip}>📍 {item.city || '—'}  ·  {item.language.toUpperCase()}</Text>
-                  {groupInformation(item)}
-                  <Text style={styles.description}>{t.open}: {item.open_for_members ? t.yes : t.no}</Text>
-                  {item.open_for_members && !token ? button(t.signInToJoin, onRequireLogin, true) : null}
-                  {token && groups.requested_group_ids.includes(item.id) ? (
-                    <Pressable accessibilityRole="button" accessibilityState={{ disabled: true }} disabled
-                      style={[interactionStyles.bar, styles.requestPending]}>
-                      <Text style={interactionStyles.barLabel}>{t.requestPending}</Text>
-                    </Pressable>
-                  ) : item.open_for_members && token ? button(t.request, () => void perform(async () => {
-                    await groupRequest(token, `groups/${item.id}/requests/`, 'POST');
-                    await loadGroups();
-                    setNotice(true);
-                  }), true) : null}
-                </View>
-              ))}
+              {groups?.discoverable.filter((item) => !mine.has(item.id) && (!showMap || item.id !== mapSelection)).map(discoveryCard)}
             </View>
           )}
         </View>

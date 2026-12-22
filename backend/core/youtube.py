@@ -53,41 +53,45 @@ class YouTubePreviewView(APIView):
     def get(self, request, video_id):
         if not VIDEO_ID.fullmatch(video_id) or not _is_catalog_video(video_id):
             return Response({'detail': 'Video not found in the catalog.'}, status=404)
-        key = settings.YOUTUBE_DATA_API_KEY
-        if not key:
-            return Response({'detail': 'YouTube preview is not configured.'}, status=503)
-        cache_key = f'youtube-preview:{video_id}'
-        preview = cache.get(cache_key)
-        if preview is None:
-            query = urlencode({
-                'part': 'snippet', 'id': video_id, 'key': key,
-                'fields': 'items(id,snippet(title,thumbnails))',
-            })
-            try:
-                with urlopen(f'https://www.googleapis.com/youtube/v3/videos?{query}', timeout=10) as response:
-                    document = json.load(response)
-                items = document['items']
-                if len(items) != 1 or items[0]['id'] != video_id:
-                    return Response({'detail': 'YouTube video is unavailable.'}, status=404)
-                snippet = items[0]['snippet']
-                title = snippet['title']
-                thumbnails = snippet['thumbnails']
-                thumbnail = next(
-                    (thumbnails[name]['url'] for name in ('high', 'medium', 'default')
-                     if isinstance(thumbnails.get(name), dict) and thumbnails[name].get('url')),
-                    None,
-                )
-                parsed = urlsplit(thumbnail)
-                if (not isinstance(title, str) or not title.strip() or parsed.scheme != 'https'
-                        or parsed.hostname != 'i.ytimg.com' or parsed.username or parsed.password
-                        or parsed.port or not parsed.path.startswith(f'/vi/{video_id}/')):
-                    raise ValueError('Invalid YouTube metadata')
-                preview = {'title': title.strip(), 'thumbnail': thumbnail}
-            except (HTTPError, URLError, TimeoutError, OSError, ValueError, KeyError, TypeError):
-                # Never log the request URL: it contains the API key.
-                logger.warning('YouTube preview request failed for video %s.', video_id)
-                return Response({'detail': 'YouTube preview is unavailable.'}, status=503)
-            cache.set(cache_key, preview, timeout=3600)
-        result = Response(preview)
-        result['Cache-Control'] = 'private, max-age=3600'
-        return result
+        return youtube_preview(video_id)
+
+
+def youtube_preview(video_id):
+    key = settings.YOUTUBE_DATA_API_KEY
+    if not key:
+        return Response({'detail': 'YouTube preview is not configured.'}, status=503)
+    cache_key = f'youtube-preview:{video_id}'
+    preview = cache.get(cache_key)
+    if preview is None:
+        query = urlencode({
+            'part': 'snippet', 'id': video_id, 'key': key,
+            'fields': 'items(id,snippet(title,thumbnails))',
+        })
+        try:
+            with urlopen(f'https://www.googleapis.com/youtube/v3/videos?{query}', timeout=10) as response:
+                document = json.load(response)
+            items = document['items']
+            if len(items) != 1 or items[0]['id'] != video_id:
+                return Response({'detail': 'YouTube video is unavailable.'}, status=404)
+            snippet = items[0]['snippet']
+            title = snippet['title']
+            thumbnails = snippet['thumbnails']
+            thumbnail = next(
+                (thumbnails[name]['url'] for name in ('high', 'medium', 'default')
+                 if isinstance(thumbnails.get(name), dict) and thumbnails[name].get('url')),
+                None,
+            )
+            parsed = urlsplit(thumbnail)
+            if (not isinstance(title, str) or not title.strip() or parsed.scheme != 'https'
+                    or parsed.hostname != 'i.ytimg.com' or parsed.username or parsed.password
+                    or parsed.port or not parsed.path.startswith(f'/vi/{video_id}/')):
+                raise ValueError('Invalid YouTube metadata')
+            preview = {'title': title.strip(), 'thumbnail': thumbnail}
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError, KeyError, TypeError):
+            # Never log the request URL: it contains the API key.
+            logger.warning('YouTube preview request failed for video %s.', video_id)
+            return Response({'detail': 'YouTube preview is unavailable.'}, status=503)
+        cache.set(cache_key, preview, timeout=3600)
+    result = Response(preview)
+    result['Cache-Control'] = 'private, max-age=3600'
+    return result

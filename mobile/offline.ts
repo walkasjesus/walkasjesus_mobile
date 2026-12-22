@@ -37,6 +37,7 @@ function metadata(value: unknown): value is Metadata {
 }
 function cacheable(path: string, token: string | null) {
   if (/^(?:bible\/|media\/youtube\/|admin\/)/.test(path)) return false;
+  if (/^groups\/\d+\/treatments\/\d+\/group-media\/\d+\/youtube\/(?:\?|$)/.test(path)) return false;
   return path === 'catalog/' || path.startsWith('groups/') ||
     (!!token && /^(?:accounts\/|private-conversations\/|calendar\/)/.test(path));
 }

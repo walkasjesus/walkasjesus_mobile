@@ -119,6 +119,10 @@ class StudyGroup(models.Model):
     description = models.TextField(blank=True)
     audience = models.CharField(max_length=150, blank=True)
     participant_count = models.CharField(max_length=150, blank=True)
+    max_participants = models.PositiveIntegerField(null=True, blank=True)
+    map_latitude = models.FloatField(null=True, blank=True)
+    map_longitude = models.FloatField(null=True, blank=True)
+    map_label = models.CharField(max_length=300, blank=True)
     goal = models.TextField(blank=True)
     favorite_step = models.PositiveSmallIntegerField(null=True, blank=True)
     meeting_time = models.CharField(max_length=150, blank=True)
@@ -140,6 +144,10 @@ class Membership(models.Model):
     started_at = models.DateTimeField(auto_now_add=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     history_start = models.DateTimeField(null=True, blank=True)
+
+
+class PlaceSearchGate(models.Model):
+    next_request_at = models.DateTimeField()
 
 
 class GroupWelcome(models.Model):
@@ -317,6 +325,7 @@ class GroupStepMedia(models.Model):
     step_id = models.PositiveSmallIntegerField()
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='group_step_media')
     title = models.CharField(max_length=128)
+    author = models.CharField(max_length=64, blank=True, default='')
     url = models.URLField(max_length=300)
     media_type = models.CharField(max_length=32)
     language = models.CharField(max_length=8)

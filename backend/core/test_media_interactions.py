@@ -82,6 +82,40 @@ class MediaInteractionTests(TestCase):
     def path(self, treatment=None):
         return f'/api/v1/groups/{self.group.id}/treatments/{(treatment or self.treatment).id}/'
 
+    def test_optional_group_media_author_is_saved_and_validated(self):
+        path = self.path() + 'group-media/'
+        payload = {'title': 'Example', 'url': 'https://example.org/song', 'media_type': 'song', 'language': 'en'}
+        self.assertEqual(self.client.post(path, payload, format='json').data['author'], '')
+        response = self.client.post(path, {**payload, 'author': 'Fictional creator'}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.client.get(path).data[-1]['author'], 'Fictional creator')
+        self.assertEqual(self.client.post(path, {**payload, 'author': 'x' * 65}, format='json').status_code, 400)
+
+    @patch('core.group_step_media.youtube_preview')
+    def test_group_youtube_previews_require_visible_media_even_when_metadata_are_cached(self, preview):
+        video_id = 'M7lc1UVf-VE'
+        media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Private title',
+            url=f'https://www.youtube.com/shorts/{video_id}', media_type='shorts', language='en')
+        path = self.path() + f'group-media/{media.pk}/youtube/'
+        preview.side_effect = lambda value: Response({'title': 'Public title', 'thumbnail': f'https://i.ytimg.com/vi/{value}/hqdefault.jpg'})
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        preview.assert_called_once_with(video_id)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(preview.call_count, 1)
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(path).status_code, 200)
+        self.client.force_authenticate(self.leader)
+        later = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.leader, title='Later',
+            url=f'https://youtu.be/{video_id}', media_type='movie', language='en')
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(self.path() + f'group-media/{later.pk}/youtube/').status_code, 404)
+        self.assertEqual(preview.call_count, 2)
+
     def test_discussion_photo_and_message_reactions_follow_history(self):
         path = self.path() + 'questions/'
         output = io.BytesIO()
@@ -435,7 +469,8 @@ class MediaInteractionTests(TestCase):
     @override_settings(MOBILE_REVIEW_WEBSITE_URL='https://example.org', MOBILE_REVIEW_SERVICE_KEY='test-key')
     def test_review_transfer_contains_only_approved_fields(self):
         media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Example',
-                                              url='https://example.org/video', media_type='song', language='en')
+                                              url='https://example.org/video', media_type='song', language='en',
+                                              author='Source creator')
         submission = GroupMediaSubmission.objects.create(media=media, submitted_by=self.member)
         with patch('core.group_step_media.build_opener') as opener:
             response = opener.return_value.open.return_value.__enter__.return_value
@@ -443,7 +478,7 @@ class MediaInteractionTests(TestCase):
             self.assertEqual(website_review(submission, 'POST')['status'], 'pending')
             sent = opener.return_value.open.call_args.args[0]
             self.assertEqual(json.loads(sent.data), {'step_id': 1, 'title': 'Example', 'url': 'https://example.org/video',
-                                                    'media_type': 'song', 'language': 'en'})
+                                                    'media_type': 'song', 'language': 'en', 'author': 'Source creator'})
         with override_settings(MOBILE_REVIEW_WEBSITE_URL='http://example.org'):
             with self.assertRaises(ReviewUnavailable):
                 website_review(submission, 'POST')

@@ -26,11 +26,13 @@ from core.moderation import ContentReportView, ReportAdministrationView
 from core.web_deletion import account_deletion_page
 from core.calendar import CalendarAnswerView, CalendarEntryView, CalendarView, GroupCalendarView
 from core.youtube import YouTubePreviewView
+from core.group_places import PlaceSearchView
+from core.group_map import GroupMapView
 from core.kjv import KJVAvailabilityView, KJVStepView
 from core.media_interactions import GroupQuestionShareView, MediaDiscussionView, MediaMessageImageView, MediaReadView, TreatmentProgressView
 from core.group_step_media import (
     GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
-    GroupStepMediaView, MediaSubmissionView,
+    GroupMediaYouTubePreviewView, GroupStepMediaView, MediaSubmissionView,
 )
 from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, StepConversationView
 from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, ResetPasswordView, SendAccountLinkView
@@ -42,6 +44,7 @@ from core.groups import (
 )
 
 urlpatterns = [
+    path('groups/map/', GroupMapView.as_view(), name='group-map'),
     path('account/delete/', account_deletion_page, name='account-deletion-page'),
     path('api/v1/sync/', SyncStateView.as_view(), name='sync'),
     path('api/v1/accounts/deletion/', AccountErasureView.as_view(), name='account-deletion'),
@@ -79,6 +82,7 @@ urlpatterns = [
     path('api/v1/accounts/forgot-password/', SendAccountLinkView.as_view(action='reset'), name='forgot-password'),
     path('api/v1/accounts/reset-password/', ResetPasswordView.as_view(), name='reset-password'),
     path('api/v1/groups/', GroupListView.as_view(), name='groups'),
+    path('api/v1/groups/places/', PlaceSearchView.as_view(), name='group-places'),
     path('api/v1/groups/archive/', ArchivedGroupListView.as_view(), name='archived-groups'),
     path('api/v1/groups/archive/<int:group_id>/treatments/', ArchivedTreatmentListView.as_view(), name='archived-treatments'),
     path('api/v1/groups/navigation/', GroupNavigationView.as_view(), name='group-navigation'),
@@ -124,5 +128,6 @@ urlpatterns = [
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:index>/read/', GroupMediaReadView.as_view(), name='group-media-read'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/progress/', GroupMediaProgressView.as_view(), name='group-media-progress'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/image/', GroupMediaImageView.as_view(), name='group-media-image'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/youtube/', GroupMediaYouTubePreviewView.as_view(), name='group-media-youtube'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/review/', MediaSubmissionView.as_view(), name='group-media-review'),
 ]

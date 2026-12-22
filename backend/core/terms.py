@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from core.models import TermsAcceptance
 
 
-CURRENT_TERMS = '2026-12-21-draft-3'
+CURRENT_TERMS = '2026-12-22-draft-4'
 # Published versions must remain immutable; keep their text when adding a new version.
 TERMS = {
     '2026-12-21-draft-1': {
@@ -57,8 +57,8 @@ TERMS['2026-12-21-draft-2']['nl']['sections'].append((
     'Je naam, e-mailadres en optionele telefoonnummer zijn zichtbaar voor huidige leden van je groepen, niet voor het publiek of oud-leden. Je kunt je telefoonnummer wijzigen of leegmaken bij je account. Privénotities kunnen eenvoudige tekstopmaak bevatten en blijven uitsluitend toegankelijk voor de eigenaar. Een vraag delen met je groep maakt haar daar direct zichtbaar, met je profielnaam en avatar. Delen met alle groepen deelt haar ook met je eigen groep als die beschikbaar is, maar bredere publicatie vereist nog steeds beoordeling; alleen de vraag, taal, het stapnummer en de profielnaam worden daarvoor doorgestuurd.',
 ))
 
-TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-21-draft-2'])
-TERMS[CURRENT_TERMS]['en']['sections'].extend([
+TERMS['2026-12-21-draft-3'] = deepcopy(TERMS['2026-12-21-draft-2'])
+TERMS['2026-12-21-draft-3']['en']['sections'].extend([
     ('Offline copies and synchronization',
      'Previously loaded permitted content can be read offline. Saved app copies are encrypted and separated by account and app server; login secrets use secure device storage, while web sign-in remains in memory. Offline changes are not queued. Reconnecting checks current access and erasure state before reusing saved copies. Signing out clears local account copies. Offline devices and screenshots cannot be erased remotely. KJV passages, YouTube preview metadata and administrator report snapshots are not saved by this offline cache. Device storage can be cleared by the operating system; saved copies are not a backup.'),
     ('Reporting and blocking',
@@ -66,7 +66,7 @@ TERMS[CURRENT_TERMS]['en']['sections'].extend([
     ('Account deletion, closed groups and recovery',
      'You can delete your account in the app or through the development account-deletion website, choosing erasure of app contributions or retention without your account name. Retained text and photos may still identify you. Your profile, contact details, private notes and login access are removed either way. A last leader must appoint a successor or explicitly close the affected groups; closure stops new participation and writing while permitted history remains read-only. Website submitter-name cleanup is retried separately; already approved website publications require a separate removal review. Erasure and revoked history grants take priority over archives and database recovery. Fictional development data have no automatic expiry; production retention rules and responsible contacts remain subject to review.'),
 ])
-TERMS[CURRENT_TERMS]['nl']['sections'].extend([
+TERMS['2026-12-21-draft-3']['nl']['sections'].extend([
     ('Offline kopieën en synchronisatie',
      'Eerder geladen toegestane inhoud kan offline worden gelezen. Opgeslagen appkopieën zijn versleuteld en gescheiden per account en appserver; inloggeheimen staan in beveiligde toestelopslag, terwijl webinlog alleen in het geheugen blijft. Offline wijzigingen worden niet in een wachtrij gezet. Opnieuw verbinden controleert actuele toegang en verwijderstatus vóór hergebruik van opgeslagen kopieën. Uitloggen wist lokale accountkopieën. Offline apparaten en schermafbeeldingen kunnen niet op afstand worden gewist. KJV-teksten, YouTube-previewmetadata en beheerderskopieën van meldingen worden niet in deze offlinecache opgeslagen. Het besturingssysteem kan toestelopslag opruimen; opgeslagen kopieën zijn geen back-up.'),
     ('Melden en blokkeren',
@@ -74,6 +74,16 @@ TERMS[CURRENT_TERMS]['nl']['sections'].extend([
     ('Accountverwijdering, gesloten groepen en herstel',
      'Je kunt je account verwijderen in de app of via de ontwikkelwebsite voor accountverwijdering, met wissen van appbijdragen of behouden zonder accountnaam. Behouden tekst en foto’s kunnen je nog herkenbaar maken. Je profiel, contactgegevens, privénotities en inlogtoegang worden in beide gevallen verwijderd. Een laatste leider moet een opvolger aanwijzen of de betreffende groepen expliciet sluiten; sluiten stopt nieuwe deelname en schrijven, terwijl toegestane historie alleen-lezen blijft. Het wissen van indienersnamen op de website wordt afzonderlijk opnieuw geprobeerd; al goedgekeurde websitepublicaties vereisen een aparte verwijderbeoordeling. Wissen en ingetrokken historietoekenningen gaan vóór archieven en databaseherstel. Fictieve ontwikkelgegevens verlopen niet automatisch; productiebewaartermijnen en verantwoordelijke contactpersonen moeten nog worden beoordeeld.'),
 ])
+
+TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-21-draft-3'])
+TERMS[CURRENT_TERMS]['en']['sections'].append((
+    'Group discovery, maps and media credits',
+    'Discoverable group information includes the current member count, optional maximum group size and a city-level map location explicitly selected by a leader. Hidden groups are not shown on the public map. Never enter a private meeting address for city search. Only an explicitly submitted city and optional country are sent by the server to OpenStreetMap/Nominatim; search results are temporarily cached. Opening the map contacts OpenStreetMap for map tiles and jsDelivr for the Leaflet library, disclosing your IP address and general map area, not group membership or account details. No offline map downloads are provided. YouTube previews for permitted group media use only the public video identifier; group names, member details and chats are not sent to Google. An uploaded group preview image takes priority. An optional source creator/author is visible with group media and is included when you explicitly submit that resource for website review; it is not the submitting account name. These development services have usage limits and no availability guarantee.',
+))
+TERMS[CURRENT_TERMS]['nl']['sections'].append((
+    'Groepen ontdekken, kaarten en media-auteurs',
+    'Vindbare groepsinformatie omvat het huidige ledenaantal, een optionele maximale groepsgrootte en een door een leider expliciet gekozen kaartlocatie op plaatsniveau. Verborgen groepen staan niet op de openbare kaart. Vul bij plaatszoeken nooit een privé-ontmoetingsadres in. Alleen een bewust opgegeven plaats en optioneel land worden door de server naar OpenStreetMap/Nominatim gestuurd; zoekresultaten worden tijdelijk gecachet. De kaart openen maakt verbinding met OpenStreetMap voor kaarttegels en jsDelivr voor de Leaflet-bibliotheek, waarbij je IP-adres en het globale kaartgebied worden gedeeld, niet je groepslidmaatschap of accountgegevens. Er zijn geen offline kaartdownloads. YouTube-voorbeelden bij toegestane groepsmedia gebruiken alleen de openbare video-ID; groepsnamen, ledengegevens en chats gaan niet naar Google. Een geüploade groepsafbeelding heeft voorrang. Een optionele maker/auteur van de bron is zichtbaar bij groepsmedia en gaat mee als je die bron expliciet indient voor website-review; dit is niet de naam van het indienende account. Deze ontwikkeldiensten hebben gebruikslimieten en geen beschikbaarheidsgarantie.',
+))
 
 
 def terms_language(request):
@@ -112,6 +122,11 @@ class TermsView(APIView):
             'links': [
                 {'title': 'YouTube-voorwaarden' if terms_language(request) == 'nl' else 'YouTube Terms of Service', 'url': 'https://www.youtube.com/t/terms'},
                 {'title': 'Google Privacybeleid' if terms_language(request) == 'nl' else 'Google Privacy Policy', 'url': 'https://policies.google.com/privacy'},
+                {'title': 'OpenStreetMap (ODbL)', 'url': 'https://www.openstreetmap.org/copyright'},
+                {'title': 'OpenStreetMap Privacy Policy', 'url': 'https://osmfoundation.org/wiki/Privacy_Policy'},
+                {'title': 'Nominatim Usage Policy', 'url': 'https://operations.osmfoundation.org/policies/nominatim/'},
+                {'title': 'OpenStreetMap Tile Usage Policy', 'url': 'https://operations.osmfoundation.org/policies/tiles/'},
+                {'title': 'Leaflet (BSD-2-Clause)', 'url': 'https://github.com/Leaflet/Leaflet/blob/v1.9.4/LICENSE'},
             ],
             'accepted': request.user.is_authenticated and TermsAcceptance.objects.filter(
                 user=request.user, version=CURRENT_TERMS,

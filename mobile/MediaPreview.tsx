@@ -4,6 +4,7 @@ import { Language } from './catalog';
 import { Text } from './ReadableText';
 import { parseYoutubePreview, youtubePreviewUrl, youtubeVideoId } from './youtubePreview';
 import { theme } from './theme';
+import { groupRequest } from './groups';
 
 const copy = {
   en: {
@@ -21,33 +22,38 @@ const copy = {
 };
 
 type Props = { title: string; url: string; language: Language; openLink: (url: string) => void;
-  privateMedia?: boolean; privateImage?: string | null };
+  privateMedia?: boolean; privateImage?: string | null; groupPreview?: { token: string; path: string } };
 
-export default function MediaPreview({ title, url, language, openLink, privateMedia = false, privateImage }: Props) {
+export default function MediaPreview({ title, url, language, openLink, privateMedia = false, privateImage, groupPreview }: Props) {
   const id = youtubeVideoId(url);
   const [preview, setPreview] = useState<{ title: string; thumbnail: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const displayTitle = privateMedia ? title : preview?.title || title;
+  const externalPreview = !privateMedia || !!groupPreview;
+  const groupToken = groupPreview?.token;
+  const groupPath = groupPreview?.path;
 
   useEffect(() => {
-    if (!id || privateMedia) return;
+    setPreview(null);
+    setFailed(false);
+    if (!id || !externalPreview) return;
     const controller = new AbortController();
     let active = true;
     const timeout = setTimeout(() => controller.abort(), 10000);
-    setPreview(null);
-    setFailed(false);
     const base = process.env.EXPO_PUBLIC_API_URL;
-    if (!base) {
+    if (!base && !groupPath) {
       setFailed(true);
       clearTimeout(timeout);
       return () => { active = false; controller.abort(); };
     }
-    fetch(youtubePreviewUrl(base, id), { signal: controller.signal })
+    const request = groupPath && groupToken
+      ? groupRequest(groupToken, groupPath, 'GET', undefined, { signal: controller.signal }).then((value) => parseYoutubePreview(value, id))
+      : fetch(youtubePreviewUrl(base!, id), { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(`YouTube preview HTTP ${response.status}`);
         return parseYoutubePreview(await response.json(), id);
-      })
-      .then((result) => { if (active) setPreview(result); })
+      });
+    request.then((result) => { if (active) setPreview(result); })
       .catch((cause) => {
         if (active) {
           console.warn('YouTube preview unavailable:', cause);
@@ -56,7 +62,7 @@ export default function MediaPreview({ title, url, language, openLink, privateMe
       })
       .finally(() => clearTimeout(timeout));
     return () => { active = false; clearTimeout(timeout); controller.abort(); };
-  }, [id, privateMedia]);
+  }, [id, externalPreview, groupPath, groupToken]);
 
   if (!id) {
     return (
@@ -81,7 +87,7 @@ export default function MediaPreview({ title, url, language, openLink, privateMe
       </View>
       {privateMedia && privateImage ? (
         <Image source={{ uri: privateImage }} style={styles.thumbnail} resizeMode="cover" />
-      ) : !privateMedia && preview && !failed ? (
+      ) : externalPreview && preview && !failed ? (
         <Image
           source={{ uri: preview.thumbnail }}
           style={styles.thumbnail}
@@ -93,8 +99,8 @@ export default function MediaPreview({ title, url, language, openLink, privateMe
         />
       ) : (
         <View style={styles.placeholder}>
-          {!privateMedia && !failed ? <ActivityIndicator color={theme.surface} accessibilityLabel={copy[language].loading} /> : null}
-          <Text style={styles.placeholderText}>{privateMedia ? copy[language].privateMedia : failed ? copy[language].unavailable : copy[language].loading}</Text>
+          {externalPreview && !failed ? <ActivityIndicator color={theme.surface} accessibilityLabel={copy[language].loading} /> : null}
+          <Text style={styles.placeholderText}>{!externalPreview ? copy[language].privateMedia : failed ? copy[language].unavailable : copy[language].loading}</Text>
         </View>
       )}
     </Pressable>

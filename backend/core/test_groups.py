@@ -1,9 +1,16 @@
+import io
+import json
+from datetime import timedelta
+from unittest.mock import patch
+from urllib.error import URLError
+
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from core.models import AccountContact, ActiveCatalog, GroupStepProposal, Membership, PersonalPreparation
+from core.models import AccountContact, ActiveCatalog, GroupStepProposal, Membership, PersonalPreparation, PlaceSearchGate, StudyGroup
 from core.tests import accept_terms, catalog, initialize_test_privacy
 
 
@@ -436,6 +443,45 @@ class GroupWorkflowTests(TestCase):
         self.assertEqual(self.client.get('/api/v1/groups/', {'meeting_day': 1}).data['discoverable'], [])
         self.assertEqual(self.client.get('/api/v1/groups/', {'meeting_day': 7}).status_code, 400)
 
+    def test_discovery_filters_match_text_capacity_and_current_members_independently(self):
+        self.join()
+        Membership.objects.create(group_id=self.group_id, user=self.outsider, ended_at=timezone.now())
+        self.client.patch(self.base, {'city': 'Example Town', 'audience': 'Young adults', 'max_participants': 12}, format='json')
+        StudyGroup.objects.create(name='Unknown capacity', language='nl', city='Example Town', discoverable=True)
+        StudyGroup.objects.create(name='Hidden', language='nl', city='Example Town', discoverable=False, max_participants=8)
+        self.client.force_authenticate(None)
+        matching = {'language': 'NL', 'city': 'town', 'audience': 'ADULT', 'max_participants': 12, 'max_members': 2}
+        response = self.client.get('/api/v1/groups/', matching)
+        self.assertEqual([item['id'] for item in response.data['discoverable']], [self.group_id])
+        self.assertEqual(response.data['discoverable'][0]['active_member_count'], 2)
+        self.assertEqual(self.client.get('/api/v1/groups/', {**matching, 'max_members': 1}).data['discoverable'], [])
+        self.assertEqual(self.client.get('/api/v1/groups/', {**matching, 'max_participants': 11}).data['discoverable'], [])
+        self.assertEqual(self.client.get('/api/v1/groups/', {'max_participants': 12}).data['discoverable'][0]['id'], self.group_id)
+        for filters in ({'max_members': 0}, {'max_participants': 'bad'}, {'max_members': 1.5}):
+            self.assertEqual(self.client.get('/api/v1/groups/', filters).status_code, 400)
+        self.client.force_authenticate(self.leader)
+        response = self.client.get('/api/v1/groups/', {'language': 'en'})
+        self.assertEqual([item['id'] for item in response.data['mine']], [self.group_id])
+        self.assertEqual(response.data['mine'][0]['active_member_count'], 2)
+
+    def test_public_map_uses_discovery_filters_and_never_exposes_unlocated_or_hidden_groups(self):
+        StudyGroup.objects.filter(pk=self.group_id).update(
+            map_latitude=52.1, map_longitude=5.2, map_label='Example Town', max_participants=8,
+        )
+        StudyGroup.objects.create(name='SecretMarker', language='nl', map_latitude=52.1, map_longitude=5.2)
+        StudyGroup.objects.create(name='Unlocated', language='nl', discoverable=True)
+        response = self.client.get('/groups/map/', {'language': 'nl', 'max_members': 1, 'locale': 'nl'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item['id'] for item in response.context['groups']], [self.group_id])
+        self.assertNotContains(response, 'SecretMarker')
+        self.assertNotContains(response, 'Unlocated')
+        self.assertContains(response, 'OpenStreetMap contributors')
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertNotIn('X-Frame-Options', response)
+        self.assertIn('frame-ancestors', response['Content-Security-Policy'])
+        self.assertEqual(self.client.get('/groups/map/', {'language': 'en'}).context['groups'], [])
+        self.assertEqual(self.client.get('/groups/map/', {'max_members': -1}).status_code, 400)
+
     def test_meeting_options_and_legacy_free_text_are_preserved(self):
         self.assertEqual(self.client.patch(self.base, {'meeting_frequency': 2}, format='json').status_code, 400)
         self.assertEqual(self.client.patch(self.base, {
@@ -485,3 +531,75 @@ class GroupWorkflowTests(TestCase):
         self.assertEqual(self.client.delete(self.base + f'members/{self.member.pk}/').status_code, 204)
         self.assertEqual(self.client.get(url).data['notes'], 'Plain again')
         self.assertEqual(self.client.put(url, {'notes': 'No access', 'prepared': True}, format='json').status_code, 404)
+
+
+class GroupPlaceTests(TestCase):
+    def setUp(self):
+        initialize_test_privacy(self)
+        cache.clear()
+        self.user = get_user_model().objects.create_user(username='place-leader')
+        accept_terms(self.user)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.query = {'city': 'Example Town', 'country': 'Example Country'}
+        self.result = [{'lat': '52.123456', 'lon': '5.234567', 'display_name': 'Example Town, Example Country',
+                        'addresstype': 'town'}]
+
+    def mock_places(self, opener):
+        opener.return_value.open.return_value.__enter__.return_value = io.BytesIO(json.dumps(self.result).encode())
+
+    @patch('core.group_places.build_opener')
+    def test_explicit_city_search_is_cached_bounded_and_app_identified(self, opener):
+        self.mock_places(opener)
+        response = self.client.post('/api/v1/groups/places/', self.query, format='json')
+        self.assertEqual(response.status_code, 200)
+        place = response.data['places'][0]
+        self.assertEqual(place['latitude'], 52.123)
+        self.assertEqual(place['longitude'], 5.235)
+        self.assertTrue(place['token'])
+        sent = opener.return_value.open.call_args.args[0]
+        self.assertIn('city=Example+Town', sent.full_url)
+        self.assertIn('country=Example+Country', sent.full_url)
+        self.assertNotIn('place-leader', sent.full_url)
+        self.assertIn('WalkAsJesusDevelopment', sent.get_header('User-agent'))
+        self.assertEqual(self.client.post('/api/v1/groups/places/', self.query, format='json').status_code, 200)
+        self.assertEqual(opener.return_value.open.call_count, 1)
+        other = self.client.post('/api/v1/groups/places/', {'city': 'Another town'}, format='json')
+        self.assertEqual(other.status_code, 429)
+        self.assertIn('Retry-After', other)
+        self.assertEqual(opener.return_value.open.call_count, 1)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.post('/api/v1/groups/places/', self.query, format='json').status_code, 401)
+
+    @patch('core.group_places.build_opener')
+    def test_only_confirmed_place_results_can_set_locations_and_city_changes_clear_them(self, opener):
+        self.mock_places(opener)
+        place = self.client.post('/api/v1/groups/places/', self.query, format='json').data['places'][0]
+        response = self.client.post('/api/v1/groups/', {
+            'name': 'Mapped group', 'city': self.query['city'], 'language': 'en', 'map_place': place['token'],
+        }, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['map_label'], place['label'])
+        self.assertNotIn('map_place', response.data)
+        path = f'/api/v1/groups/{response.data["id"]}/'
+        self.assertEqual(self.client.patch(path, {'map_place': 'forged'}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(path, {'map_latitude': 1.234}, format='json').data['map_latitude'], 52.123)
+        self.assertEqual(self.client.patch(path, {'city': 'Other', 'map_place': place['token']}, format='json').status_code, 400)
+        self.assertIsNone(self.client.patch(path, {'city': 'Other'}, format='json').data['map_latitude'])
+        self.assertEqual(self.client.patch(path, {'city': self.query['city'], 'map_place': place['token']}, format='json').status_code, 200)
+        self.assertIsNone(self.client.patch(path, {'map_place': None}, format='json').data['map_latitude'])
+        self.assertEqual(self.client.patch(path, {'max_participants': 0}, format='json').status_code, 400)
+
+    @patch('core.group_places.build_opener')
+    def test_invalid_or_unavailable_search_is_explicit_and_never_cached_as_success(self, opener):
+        opener.return_value.open.side_effect = URLError('unavailable')
+        with self.assertLogs('core.group_places', level='WARNING'):
+            response = self.client.post('/api/v1/groups/places/', self.query, format='json')
+        self.assertEqual(response.status_code, 503)
+        PlaceSearchGate.objects.update(next_request_at=timezone.now() - timedelta(seconds=1))
+        opener.return_value.open.side_effect = None
+        self.result[0]['lat'] = 'nan'
+        self.mock_places(opener)
+        with self.assertLogs('core.group_places', level='WARNING'):
+            self.assertEqual(self.client.post('/api/v1/groups/places/', self.query, format='json').status_code, 503)
+        self.assertEqual(opener.return_value.open.call_count, 2)
