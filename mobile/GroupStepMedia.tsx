@@ -26,7 +26,7 @@ type Props = { context: InteractionContext; language: Language; openLink: (url: 
 type ItemBase = { id: number; title: string; url: string; media_type: string; language: string };
 type Item = ItemBase & { status: 'viewed' | 'skipped' | null; summary: MediaSummary; image_updated_at: string | null };
 type ReviewStatus = 'not_submitted' | 'unsent' | 'failed' | 'pending' | 'approved' | 'rejected';
-type Review = { status: ReviewStatus; rejection_reason: string; removal_requested: boolean; can_request_removal: boolean; is_public: boolean };
+type Review = { status: ReviewStatus; rejection_reason: string; is_public: boolean };
 const allowedTypes = mediaTypes.filter((type) => type.id !== 'other' && type.id !== 'wajvideo');
 const shortWidth = 200;
 const shortGap = 10;
@@ -35,7 +35,7 @@ const copy = {
   en: {
     title: 'Group media', description: 'These links are visible to active group members only.',
     archive: 'Historical group media: read-only within your permitted history.',
-    empty: 'No group media yet.', add: 'Add a link', name: 'Title', url: 'Link',
+    empty: 'No group media yet.', add: 'Add media', name: 'Title', url: 'Link',
     type: 'Media type', language: 'Language', any: 'Language independent', save: 'Save link',
     error: 'Could not load or save group media. Check the link and try again.', retry: 'Try again',
     shortsError: 'Check the title, language and link. Use a YouTube Shorts, Instagram Reel, TikTok video or Facebook Reel link.',
@@ -43,12 +43,15 @@ const copy = {
     loading: 'Loading group media…',
     pending: '{count} remaining',
     itemPending: 'Not yet viewed or skipped',
-    viewed: 'Viewed', listened: 'Listened', skipped: 'Skipped',
-    review: 'Website review', submit: 'Propose for public review', reviewError: 'The review request or status could not be loaded. Please try again.',
+    viewed: 'Viewed', listened: 'Listened', skipped: 'Skipped', allViewed: 'All viewed', allSkipped: 'All skipped',
+    review: 'Share with all groups', reviewError: 'The review request or status could not be loaded. Please try again.',
+    reflect: 'A good fit for this step?', rights: 'Sharing and usage rights',
+    fit: 'Do you think {type} would be a valuable addition to this step?',
+    compact: 'Do you think {type} is compact enough for people coming to this without prior knowledge?',
+    subjects: { song: 'this song', movie: 'this movie', shortmovie: 'this short video', shorts: 'this Short',
+      wajvideo: 'this Walk as Jesus video', sermon: 'this sermon', podcast: 'this podcast',
+      testimony: 'this testimony', blog: 'this blog', book: 'this book', other: 'this resource' },
     confirmReview: 'Share the step number, title, link, media type and language with the website for public review? No account, group or chat details are sent. By confirming, you declare that sharing and the proposed publication are permitted. A reviewer will check the source and rights.',
-    requestRemoval: 'Request removal from website',
-    confirmRemoval: 'Send a removal request to the website reviewer? The resource remains public until the reviewer handles it.',
-    removalPending: 'Removal request awaiting review',
     noLongerPublic: 'Not currently public',
     reviewStates: { not_submitted: 'Not proposed', unsent: 'Not yet sent', failed: 'Sending failed; please retry',
       pending: 'Awaiting review', approved: 'Approved', rejected: 'Rejected' },
@@ -58,7 +61,7 @@ const copy = {
   nl: {
     title: 'Media van de groep', description: 'Deze links zijn alleen zichtbaar voor actieve groepsleden.',
     archive: 'Historische groepsmedia: alleen lezen binnen je toegestane geschiedenis.',
-    empty: 'Nog geen groepsmedia.', add: 'Link toevoegen', name: 'Titel', url: 'Link',
+    empty: 'Nog geen groepsmedia.', add: 'Media toevoegen', name: 'Titel', url: 'Link',
     type: 'Mediatype', language: 'Taal', any: 'Taalonafhankelijk', save: 'Link opslaan',
     error: 'Groepsmedia konden niet worden geladen of opgeslagen. Controleer de link en probeer opnieuw.',
     shortsError: 'Controleer de titel, taal en link. Gebruik een link naar een YouTube Short, Instagram Reel, TikTok-video of Facebook Reel.',
@@ -66,12 +69,15 @@ const copy = {
     retry: 'Opnieuw proberen', loading: 'Groepsmedia laden…',
     pending: '{count} nog te doen',
     itemPending: 'Nog niet bekeken of geskipt',
-    viewed: 'Bekeken', listened: 'Geluisterd', skipped: 'Skipped',
-    review: 'Website-review', submit: 'Voorstellen voor openbare review', reviewError: 'Het reviewverzoek of de status kon niet worden opgehaald. Probeer opnieuw.',
+    viewed: 'Bekeken', listened: 'Geluisterd', skipped: 'Skipped', allViewed: 'Alles bekeken', allSkipped: 'Alles geskipt',
+    review: 'Deel met alle groepen', reviewError: 'Het reviewverzoek of de status kon niet worden opgehaald. Probeer opnieuw.',
+    reflect: 'Een mooie aanvulling op deze stap?', rights: 'Delen en gebruiksrechten',
+    fit: 'Denk je dat {type} echt een mooie aanvulling is op deze stap?',
+    compact: 'Is {type} denk je compact genoeg voor mensen die hier blanco inkomen?',
+    subjects: { song: 'dit lied', movie: 'deze film', shortmovie: 'deze korte video', shorts: 'deze Short',
+      wajvideo: 'deze Wandel als Jezus-video', sermon: 'deze preek', podcast: 'deze podcast',
+      testimony: 'deze getuigenis', blog: 'deze blog', book: 'dit boek', other: 'dit media-item' },
     confirmReview: 'Stapnummer, titel, link, mediatype en taal met de website delen voor openbare review? Er worden geen account-, groeps- of chatgegevens verstuurd. Door te bevestigen verklaar je dat delen en de voorgestelde publicatie zijn toegestaan. Een beoordelaar controleert de bron en rechten.',
-    requestRemoval: 'Verwijdering van website aanvragen',
-    confirmRemoval: 'Een verwijderverzoek naar de websitebeoordelaar sturen? De media blijven openbaar totdat de beoordelaar het verzoek behandelt.',
-    removalPending: 'Verwijderverzoek wacht op beoordeling',
     noLongerPublic: 'Momenteel niet openbaar',
     reviewStates: { not_submitted: 'Niet voorgesteld', unsent: 'Nog niet verzonden', failed: 'Verzenden mislukt; probeer opnieuw',
       pending: 'Wacht op beoordeling', approved: 'Goedgekeurd', rejected: 'Afgewezen' },
@@ -107,13 +113,10 @@ function parseReview(value: unknown): Review {
   if (!value || typeof value !== 'object' || !('status' in value) ||
       typeof value.status !== 'string' || !states.some((status) => status === value.status) ||
       !('rejection_reason' in value) || typeof value.rejection_reason !== 'string' ||
-      !('removal_requested' in value) || typeof value.removal_requested !== 'boolean' ||
-      !('can_request_removal' in value) || typeof value.can_request_removal !== 'boolean' ||
       !('is_public' in value) || typeof value.is_public !== 'boolean') throw new Error('Invalid review status');
   const status = states.find((item) => item === value.status);
   if (!status) throw new Error('Invalid review status');
-  return { status, rejection_reason: value.rejection_reason, removal_requested: value.removal_requested,
-    can_request_removal: value.can_request_removal, is_public: value.is_public };
+  return { status, rejection_reason: value.rejection_reason, is_public: value.is_public };
 }
 
 export default function GroupStepMedia({ context, language, openLink, groupDrawing, onPendingChange, jumpRequest, onJumpToOffset, canWrite: remoteCanWrite = true }: Props) {
@@ -137,7 +140,6 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState(false);
   const [confirmId, setConfirmId] = useState<number | null>(null);
-  const [confirmRemovalId, setConfirmRemovalId] = useState<number | null>(null);
   const [progressBusy, setProgressBusy] = useState(false);
   const [progressError, setProgressError] = useState(false);
   const revision = useRef(0);
@@ -149,6 +151,9 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
   const shortsList = useRef<FlatList<Item>>(null);
   const path = `${interactionPath(context)}group-media/`;
   const pending = !canWrite ? 0 : items === null ? null : pendingGroupMediaCount(items);
+  const statuses: Record<string, 'viewed' | 'skipped'> = {};
+  for (const item of items ?? []) if (item.status) statuses[String(item.id)] = item.status;
+  const reviewType = mediaTypes.find((type) => type.id === items?.find((item) => item.id === confirmId)?.media_type)?.id ?? 'other';
 
   useEffect(() => {
     onPendingChange(pending);
@@ -242,18 +247,24 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
     }
   }
 
-  async function changeProgress(item: Item, status: 'viewed' | 'skipped' | 'pending') {
+  async function changeProgress(keys: string[], status: 'viewed' | 'skipped' | 'pending') {
     if (progressBusy) return;
     setProgressBusy(true);
     setError(false);
     revision.current += 1;
     try {
-      const result = await groupRequest(context.token, `${path}${item.id}/progress/`, 'PUT', { status });
-      if (!result || typeof result !== 'object' || !('status' in result) ||
-          result.status !== (status === 'pending' ? null : status)) throw new Error('Invalid group media status');
-      revision.current += 1;
-      setItems((current) => current?.map((value) => value.id === item.id
-        ? { ...value, status: status === 'pending' ? null : status } : value) ?? null);
+      for (let offset = 0; offset < keys.length; offset += 500) {
+        const batch = new Set(keys.slice(offset, offset + 500));
+        const result = await groupRequest(context.token, path, 'PUT', { ids: [...batch].map(Number), status });
+        if (!result || typeof result !== 'object' || !('statuses' in result) ||
+            !result.statuses || typeof result.statuses !== 'object' ||
+            Object.keys(result.statuses).length !== batch.size ||
+            !Object.entries(result.statuses).every(([id, value]) =>
+              batch.has(id) && value === (status === 'pending' ? null : status))) throw new Error('Invalid group media status');
+        revision.current += 1;
+        setItems((current) => current?.map((value) => batch.has(String(value.id))
+          ? { ...value, status: status === 'pending' ? null : status } : value) ?? null);
+      }
     } catch (failure) {
       console.warn('Group media progress could not be saved:', failure);
       if (failure instanceof GroupRequestError && (failure.status === 403 || failure.status === 404)) setItems(null);
@@ -264,14 +275,17 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
     }
   }
 
-  async function review(itemId: number, action: 'status' | 'submit' | 'remove' = 'status') {
+  async function review(itemId: number, action: 'status' | 'submit' = 'status') {
     if (reviewBusy) return;
     setReviewBusy(true);
+    setReviewError(false);
     try {
-      const value = await groupRequest(context.token, `${path}${itemId}/review/${action === 'remove' ? 'removal/' : ''}`,
+      const value = await groupRequest(context.token, `${path}${itemId}/review/`,
         action === 'status' ? 'GET' : 'POST',
-        action === 'submit' ? { rights_confirmed: true } : action === 'remove' ? { confirmed: true } : undefined);
-      setReviews((current) => ({ ...current, [itemId]: parseReview(value) }));
+        action === 'submit' ? { rights_confirmed: true } : undefined);
+      const state = parseReview(value);
+      setReviews((current) => ({ ...current, [itemId]: state }));
+      if (action === 'status' && ['not_submitted', 'unsent', 'failed'].includes(state.status)) setConfirmId(itemId);
     } catch (failure) {
       console.warn('Website review request failed:', failure);
       setReviewError(true);
@@ -312,23 +326,13 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
         <CompletionControls progress={{ can_write: canWrite, statuses: item.status ? { [String(item.id)]: item.status } : {} }}
           keys={[String(item.id)]} busy={progressBusy} stacked={item.media_type === 'shorts'}
           viewedLabel={item.media_type === 'song' || item.media_type === 'podcast' ? t.listened : t.viewed}
-          skippedLabel={t.skipped} onChange={(_, status) => void changeProgress(item, status)} />
-        {canWrite ? <Pressable accessibilityRole="button" disabled={reviewBusy} onPress={() => void review(item.id)} style={styles.link}>
-          <Text style={styles.action}>{t.review}</Text>
+          skippedLabel={t.skipped} onChange={(keys, status) => void changeProgress(keys, status)} />
+        {canWrite ? <Pressable accessibilityRole="button" disabled={reviewBusy} onPress={() => void review(item.id)}
+          style={[interactionStyles.bar, reviewBusy && styles.disabled]}>
+          <Text style={interactionStyles.barLabel}>{t.review}</Text>
         </Pressable> : null}
         {state ? <Text style={styles.muted}>{t.reviewStates[state.status]}{reason ? `: ${reason}` : ''}</Text> : null}
         {state?.status === 'approved' && !state.is_public ? <Text style={styles.muted}>{t.noLongerPublic}</Text> : null}
-        {state?.removal_requested ? <Text style={styles.muted}>{t.removalPending}</Text> : null}
-        {canWrite && state?.status === 'approved' && state.is_public && state.can_request_removal && !state.removal_requested ? (
-          <Pressable accessibilityRole="button" disabled={reviewBusy} onPress={() => setConfirmRemovalId(item.id)} style={styles.link}>
-            <Text style={styles.action}>{t.requestRemoval}</Text>
-          </Pressable>
-        ) : null}
-        {canWrite && state && ['not_submitted', 'unsent', 'failed'].includes(state.status) ? (
-          <Pressable accessibilityRole="button" disabled={reviewBusy} onPress={() => setConfirmId(item.id)} style={styles.link}>
-            <Text style={styles.action}>{t.submit}</Text>
-          </Pressable>
-        ) : null}
       </View>
     );
   }
@@ -338,16 +342,16 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
       {report ? <ReportContribution token={context.token} language={language} target={report} onClose={() => setReport(null)} /> : null}
       <FeedbackDialog language={language} message={reviewError ? t.reviewError : ''} onClose={() => setReviewError(false)} />
       <FeedbackDialog language={language} message={progressError ? t.error : ''} onClose={() => setProgressError(false)} />
-      <FeedbackDialog language={language} message={confirmId === null ? '' : t.confirmReview}
+      <FeedbackDialog language={language} message={confirmId === null ? '' : t.confirmReview} compact
         onClose={() => setConfirmId(null)} onConfirm={() => {
           if (confirmId !== null) void review(confirmId, 'submit');
           setConfirmId(null);
-        }} />
-      <FeedbackDialog language={language} message={confirmRemovalId === null ? '' : t.confirmRemoval}
-        onClose={() => setConfirmRemovalId(null)} onConfirm={() => {
-          if (confirmRemovalId !== null) void review(confirmRemovalId, 'remove');
-          setConfirmRemovalId(null);
-        }} />
+        }}>
+        <Text accessibilityRole="header" style={styles.reviewHeading}>{t.reflect}</Text>
+        <Text style={styles.reviewQuestion}>{t.fit.replace('{type}', t.subjects[reviewType])}</Text>
+        <Text style={styles.reviewQuestion}>{t.compact.replace('{type}', t.subjects[reviewType])}</Text>
+        <Text accessibilityRole="header" style={styles.reviewHeading}>{t.rights}</Text>
+      </FeedbackDialog>
       <Pressable onPress={() => {
         if (expanded) {
           contentPosition.current = null;
@@ -375,30 +379,9 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
           jumpToTarget();
         }}>
           <Text style={styles.muted}>{remoteCanWrite ? t.description : t.archive}</Text>
-          {loading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
-          {error ? <View>
-            <Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
-            <Pressable accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)}>
-              <Text style={styles.action}>{t.retry}</Text>
-            </Pressable>
-          </View> : null}
-          {shortsError ? <Text accessibilityRole="alert" style={styles.error}>{t.shortsError}</Text> : null}
-          {!loading && items && !items.length ? <Text style={styles.muted}>{t.empty}</Text> : null}
-          {items?.filter((item) => item.media_type !== 'shorts').map(renderItem)}
-          {items?.some((item) => item.media_type === 'shorts') ? <View onLayout={(event) => {
-            shortsPosition.current = event.nativeEvent.layout.y;
-            jumpToTarget();
-          }}>
-            <Text style={styles.label}>Shorts</Text>
-            <FlatList ref={shortsList} horizontal data={items.filter((item) => item.media_type === 'shorts')}
-              renderItem={({ item }) => renderItem(item)} keyExtractor={(item) => String(item.id)}
-              getItemLayout={(_, index) => ({ length: shortWidth, offset: shortPadding + (shortWidth + shortGap) * index, index })}
-              onLayout={jumpToTarget}
-              initialNumToRender={2} maxToRenderPerBatch={2} windowSize={3}
-              showsHorizontalScrollIndicator accessibilityLabel="Shorts" contentContainerStyle={styles.shortsStrip} />
-          </View> : null}
-          {canWrite ? <Pressable accessibilityRole="button" onPress={() => setAdding(!adding)} style={styles.link}>
-            <Text style={styles.action}>{t.add} {adding ? '−' : '+'}</Text>
+          {canWrite ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: adding }}
+            onPress={() => setAdding(!adding)} style={[interactionStyles.bar, styles.addButton]}>
+            <Text style={styles.addButtonText}>{t.add} {adding ? '−' : '+'}</Text>
           </Pressable> : null}
           {canWrite && adding ? <>
             <Text style={styles.label}>{t.name}</Text>
@@ -427,6 +410,32 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
               <Text style={[styles.action, (loading || !title.trim() || !url.trim()) && styles.disabled]}>{t.save}</Text>
             </Pressable>
           </> : null}
+          {canWrite && items?.length ? <CompletionControls progress={{ can_write: canWrite, statuses }}
+            keys={items.map((item) => String(item.id))} busy={progressBusy}
+            viewedLabel={t.allViewed} skippedLabel={t.allSkipped}
+            onChange={(keys, status) => void changeProgress(keys, status)} /> : null}
+          {loading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
+          {error ? <View>
+            <Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
+            <Pressable accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)}>
+              <Text style={styles.action}>{t.retry}</Text>
+            </Pressable>
+          </View> : null}
+          {shortsError ? <Text accessibilityRole="alert" style={styles.error}>{t.shortsError}</Text> : null}
+          {!loading && items && !items.length ? <Text style={styles.muted}>{t.empty}</Text> : null}
+          {items?.filter((item) => item.media_type !== 'shorts').map(renderItem)}
+          {items?.some((item) => item.media_type === 'shorts') ? <View onLayout={(event) => {
+            shortsPosition.current = event.nativeEvent.layout.y;
+            jumpToTarget();
+          }}>
+            <Text style={styles.label}>Shorts</Text>
+            <FlatList ref={shortsList} horizontal data={items.filter((item) => item.media_type === 'shorts')}
+              renderItem={({ item }) => renderItem(item)} keyExtractor={(item) => String(item.id)}
+              getItemLayout={(_, index) => ({ length: shortWidth, offset: shortPadding + (shortWidth + shortGap) * index, index })}
+              onLayout={jumpToTarget}
+              initialNumToRender={2} maxToRenderPerBatch={2} windowSize={3}
+              showsHorizontalScrollIndicator accessibilityLabel="Shorts" contentContainerStyle={styles.shortsStrip} />
+          </View> : null}
         </View>
       ) : null}
     </View>
@@ -436,6 +445,10 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
 const styles = StyleSheet.create({
   section: { backgroundColor: theme.surface, borderRadius: 10, padding: 16 },
   content: { gap: 8, paddingTop: 10 },
+  addButton: { backgroundColor: theme.gold, borderColor: theme.goldDark, justifyContent: 'center' },
+  addButtonText: { color: theme.charcoal, fontWeight: '700', textAlign: 'center' },
+  reviewHeading: { color: theme.heading, fontSize: 15, fontWeight: '700', lineHeight: 21 },
+  reviewQuestion: { color: theme.ink, fontSize: 14, lineHeight: 20 },
   muted: { color: theme.muted, lineHeight: 20 },
   error: { color: theme.error, lineHeight: 20 },
   action: { color: theme.goldDark, letterSpacing: 0.5 },

@@ -12,7 +12,7 @@ from core.terms import AcceptedTerms
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.images import GroupMediaImageSerializer, forward_image
+from core.images import GroupMediaImageSerializer, MAX_IMAGE_BASE64_LENGTH, forward_image
 from core.history import membership_periods
 from core.models import (
     ActiveCatalog, GroupTreatment, MediaMessage, MediaMessageEdit, MediaMessageImage, MediaMessageReaction, MediaMessageRead, MediaReaction, Membership,
@@ -247,7 +247,7 @@ class DiscussionSerializer(serializers.Serializer):
     emoji = serializers.ChoiceField(choices=('', *EMOJI), required=False, allow_blank=True)
     reply_to = serializers.IntegerField(min_value=1, required=False, allow_null=True)
     message_id = serializers.IntegerField(min_value=1, required=False)
-    image = serializers.CharField(max_length=2000000, trim_whitespace=False, required=False)
+    image = serializers.CharField(max_length=MAX_IMAGE_BASE64_LENGTH, trim_whitespace=False, required=False)
     rights_confirmed = serializers.BooleanField(required=False)
 
     def validate(self, attrs):

@@ -305,5 +305,5 @@ const styles = StyleSheet.create({
   link: { color: theme.goldDark, textDecorationLine: 'underline', paddingVertical: 8 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center', padding: 10 },
   dialog: { width: '100%', maxWidth: 820, maxHeight: '92%', backgroundColor: theme.background, borderRadius: 12, padding: 12, gap: 8 },
-  dialogContent: { gap: 10, paddingBottom: 14 },
+  dialogContent: { gap: 10, padding: 10, paddingBottom: 14 },
 });

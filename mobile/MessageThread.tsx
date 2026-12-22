@@ -22,6 +22,7 @@ import ReplyQuote from './ReplyQuote';
 import ForwardPicker from './ForwardPicker';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
+import { imageUploadData } from './imageUploads';
 
 type Props = {
   token: string; path: string; language: Language; active: boolean; firstUnread: number | null;
@@ -45,7 +46,7 @@ const copy = {
     readonly: 'You can read your accessible history.',
     sent: 'Sent', read: 'Read by recipient', member: 'Member {id}', whoReacted: 'Who reacted?', hideReactions: 'Hide reactions',
     photo: 'Add photo', photoSelected: 'Photo selected', removePhoto: 'Remove selected photo',
-    photoError: 'The photo could not be selected. Choose a JPEG, PNG or WebP up to 1.5 MB.',
+    photoError: 'The photo could not be selected. Choose a JPEG, PNG or WebP up to 10 MB. Large photos are reduced automatically.',
     shared: 'Photos and links', backToMessages: 'Back to messages', sharedEmpty: 'No photos or links on this page.',
     moreShared: 'More photos and links', sharedError: 'Photos and links could not be loaded. Try again.',
     linkError: 'The link could not be opened.',
@@ -62,7 +63,7 @@ const copy = {
     readonly: 'Je kunt je toegankelijke geschiedenis lezen.',
     sent: 'Verstuurd', read: 'Gelezen door ontvanger', member: 'Lid {id}', whoReacted: 'Wie reageerde?', hideReactions: 'Reacties verbergen',
     photo: 'Foto toevoegen', photoSelected: 'Foto gekozen', removePhoto: 'Gekozen foto verwijderen',
-    photoError: 'De foto kon niet worden gekozen. Kies een JPEG, PNG of WebP van maximaal 1,5 MB.',
+    photoError: 'De foto kon niet worden gekozen. Kies een JPEG, PNG of WebP van maximaal 10 MB. Grote foto’s worden automatisch verkleind.',
     shared: 'Foto’s en links', backToMessages: 'Terug naar berichten', sharedEmpty: 'Geen foto’s of links op deze pagina.',
     moreShared: 'Meer foto’s en links', sharedError: 'Foto’s en links konden niet worden geladen. Probeer opnieuw.',
     linkError: 'De link kon niet worden geopend.',
@@ -338,9 +339,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.8 });
       if (result.canceled) return;
-      const value = result.assets[0]?.base64;
-      if (!value || value.length > 2_000_000) throw new Error('Image missing or too large');
-      setPhoto(value);
+      setPhoto(imageUploadData(result.assets[0]));
     } catch (cause) {
       console.warn('Message photo could not be selected:', cause);
       setPhotoError(true);
@@ -538,12 +537,12 @@ export default function MessageThread({ token, path, language, active, firstUnre
       {reply ? <ReplyQuote language={language} name={reply.name || t.member.replace('{id}', String(reply.user_id))}
         text={reply.text} hasImage={reply.has_image} /> : null}
       {reply || edit !== null ? button(t.cancel, () => { setText(''); setReply(null); setEdit(null); setPhoto(null); }) : null}
-      <View style={styles.composer}>
+      <View style={messageStyles.composer}>
         {edit === null ? <Pressable accessibilityRole="button" accessibilityLabel={t.photo} disabled={busy || pickingPhoto}
-          onPress={() => void choosePhoto()} style={styles.composerButton}>
+          onPress={() => void choosePhoto()} style={messageStyles.composerButton}>
           <Text accessible={false} style={styles.composerIcon}>📎</Text>
         </Pressable> : null}
-        <TextInput accessibilityLabel={t.input} placeholder={t.input} value={text} onChangeText={setText} multiline maxLength={5000} style={[styles.input, styles.composerInput]} />
+        <TextInput accessibilityLabel={t.input} placeholder={t.input} value={text} onChangeText={setText} multiline maxLength={5000} style={[styles.input, messageStyles.composerInput]} />
         <Pressable accessibilityRole="button" accessibilityLabel={edit === null ? t.send : t.save}
           disabled={busy || (!text.trim() && (edit !== null || !photo))}
           onPress={() => void run(async () => {
@@ -552,7 +551,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
               edit === null ? { text, reply_to: reply?.id ?? null, ...(photo ? { image: photo, rights_confirmed: true } : {}) } : { id: edit, text });
             if (sending && !search) setViewLatest(true);
             setText(''); setReply(null); setEdit(null); setPhoto(null);
-          })} style={[styles.composerButton, (busy || (!text.trim() && (edit !== null || !photo))) && styles.disabled]}>
+          })} style={[messageStyles.composerButton, (busy || (!text.trim() && (edit !== null || !photo))) && styles.disabled]}>
           <Text accessible={false} style={styles.composerIcon}>➤</Text>
         </Pressable>
       </View>
@@ -576,8 +575,5 @@ const styles = StyleSheet.create({
   action: { color: theme.goldDark, paddingVertical: 6 },
   input: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, color: theme.ink, backgroundColor: theme.surface },
   disabled: { opacity: 0.5 },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
-  composerInput: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 140 },
-  composerButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   composerIcon: { color: theme.goldDark, fontSize: 22 },
 });

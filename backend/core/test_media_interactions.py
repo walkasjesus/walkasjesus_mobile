@@ -6,7 +6,7 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
@@ -14,7 +14,37 @@ from rest_framework.response import Response
 
 from core.models import ActiveCatalog, GroupMediaImage, GroupMediaSubmission, GroupStepMedia, GroupTreatment, JoinRequest, MediaMessage, MediaReaction, Membership, StepVersion, StudyGroup
 from core.group_step_media import ReviewUnavailable, group_media_identity, submit_or_refresh, website_review
+from core.images import GroupMediaImageSerializer
+from core.conversations import ConversationMessageSerializer
+from core.media_interactions import DiscussionSerializer
 from core.tests import accept_terms, catalog, initialize_test_privacy
+
+
+class ImageUploadTests(SimpleTestCase):
+    def test_ten_mb_photos_are_accepted_by_all_message_serializers_and_reduced(self):
+        output = io.BytesIO()
+        Image.new('RGB', (1800, 100), 'red').save(output, format='PNG')
+        image = base64.b64encode(output.getvalue().ljust(10_000_000, b'\0')).decode('ascii')
+        for serializer_class, fields in (
+            (GroupMediaImageSerializer, {}),
+            (ConversationMessageSerializer, {'text': ''}),
+            (DiscussionSerializer, {'kind': 'comment', 'text': ''}),
+        ):
+            with self.subTest(serializer=serializer_class.__name__):
+                serializer = serializer_class(data={**fields, 'image': image, 'rights_confirmed': True})
+                self.assertTrue(serializer.is_valid(), serializer.errors)
+                data = serializer.validated_data['image']
+                self.assertLessEqual(len(data), 1_500_000)
+                with Image.open(io.BytesIO(data)) as reduced:
+                    self.assertLessEqual(max(reduced.size), 1600)
+                    self.assertEqual(reduced.format, 'JPEG')
+
+    def test_photo_just_over_ten_mb_is_rejected_even_when_encoded_length_fits(self):
+        output = io.BytesIO()
+        Image.new('RGB', (2, 2), 'red').save(output, format='PNG')
+        image = base64.b64encode(output.getvalue().ljust(10_000_001, b'\0')).decode('ascii')
+        serializer = GroupMediaImageSerializer(data={'image': image, 'rights_confirmed': True})
+        self.assertFalse(serializer.is_valid())
 
 
 class MediaInteractionTests(TestCase):
@@ -81,6 +111,22 @@ class MediaInteractionTests(TestCase):
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(image_path).status_code, 403)
 
+    def test_large_discussion_upload_is_resized_before_storage(self):
+        output = io.BytesIO()
+        Image.effect_noise((1800, 1800), 100).convert('RGB').save(output, format='PNG')
+        self.assertGreater(len(output.getvalue()), 1_500_000)
+        path = self.path() + 'media/0/discussion/'
+        response = self.client.post(path, {
+            'kind': 'comment', 'text': '', 'image': base64.b64encode(output.getvalue()).decode('ascii'),
+            'rights_confirmed': True,
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        message = response.data['messages'][0]
+        stored = base64.b64decode(self.client.get(path + f'{message["id"]}/image/').data['image'])
+        self.assertLessEqual(len(stored), 1_500_000)
+        with Image.open(io.BytesIO(stored)) as reduced:
+            self.assertLessEqual(max(reduced.size), 1600)
+
     def test_progress_is_private_per_treatment_and_bulk_updates_validate_all_keys(self):
         path = self.path() + 'progress/'
         response = self.client.get(path)
@@ -110,6 +156,40 @@ class MediaInteractionTests(TestCase):
         self.assertEqual(self.client.put(path, {'keys': [self.id1], 'status': 'unknown'}, format='json').status_code, 400)
         self.assertEqual(self.client.put(path, {'keys': [self.id1], 'status': 'viewed', 'completed': True},
                                          format='json').status_code, 400)
+
+    def test_group_media_bulk_progress_is_private_scoped_and_atomic(self):
+        path = self.path() + 'group-media/'
+        media = [GroupStepMedia.objects.create(
+            group=self.group, step_id=1, user=self.member, title=f'Example {index}',
+            url=f'https://example.org/{index}', media_type='song', language='en',
+        ) for index in range(2)]
+        ids = [item.pk for item in media]
+        response = self.client.put(path, {'ids': ids, 'status': 'viewed'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {'statuses': {str(pk): 'viewed' for pk in ids}})
+        self.assertTrue(all(item['status'] == 'viewed' for item in self.client.get(path).data))
+        hidden = GroupStepMedia.objects.create(
+            group=self.group, step_id=2, user=self.member, title='Different step',
+            url='https://example.org/hidden', media_type='song', language='en',
+        )
+        self.assertEqual(self.client.put(path, {'ids': [ids[0], hidden.pk], 'status': 'skipped'},
+                                         format='json').status_code, 400)
+        self.assertTrue(all(item['status'] == 'viewed' for item in self.client.get(path).data))
+        self.client.force_authenticate(self.leader)
+        self.assertTrue(all(item['status'] is None for item in self.client.get(path).data))
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.put(path, {'ids': ids, 'status': 'skipped'}, format='json').status_code, 200)
+        self.assertTrue(all(item['status'] == 'skipped' for item in self.client.get(path).data))
+        repeated = self.make_treatment()
+        self.assertTrue(all(item['status'] is None for item in self.client.get(
+            self.path(repeated) + 'group-media/').data))
+        self.assertEqual(self.client.put(path, {'ids': ids, 'status': 'pending'}, format='json').status_code, 200)
+        self.assertTrue(all(item['status'] is None for item in self.client.get(path).data))
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.assertEqual(self.client.put(path, {'ids': ids, 'status': 'viewed'}, format='json').status_code, 403)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.put(path, {'ids': ids, 'status': 'viewed'}, format='json').status_code, 403)
 
     def test_explicit_prior_history_excludes_previously_deleted_messages_and_rejoin_gap(self):
         path = self.path() + 'questions/'
@@ -368,25 +448,15 @@ class MediaInteractionTests(TestCase):
             with self.assertRaises(ReviewUnavailable):
                 website_review(submission, 'POST')
 
-    def test_removal_requires_submitter_confirmation_and_active_membership(self):
+    def test_submitted_media_cannot_be_withdrawn_from_the_app(self):
         media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Example',
                                               url='https://example.org/video', media_type='song', language='en')
         GroupMediaSubmission.objects.create(media=media, submitted_by=self.member, status='approved')
         path = self.path() + f'group-media/{media.pk}/review/removal/'
-        self.assertEqual(self.client.post(path, {}, format='json').status_code, 400)
-        self.client.force_authenticate(self.leader)
-        self.assertEqual(self.client.post(path, {'confirmed': True}, format='json').status_code, 403)
-        self.client.force_authenticate(self.member)
-        with patch('core.group_step_media.website_review', return_value={
-            'status': 'approved', 'rejection_reason': '', 'removal_requested': True, 'is_public': True,
-        }) as transfer:
-            response = self.client.post(path, {'confirmed': True}, format='json')
-            self.assertEqual(response.status_code, 200)
-            self.assertTrue(response.data['removal_requested'])
-            self.assertEqual(transfer.call_args.args[1], 'REMOVE')
-        self.member_period.ended_at = timezone.now()
-        self.member_period.save(update_fields=['ended_at'])
-        self.assertEqual(self.client.post(path, {'confirmed': True}, format='json').status_code, 403)
+        with patch('core.group_step_media.website_review') as transfer:
+            self.assertEqual(self.client.post(path, {'confirmed': True}, format='json').status_code, 404)
+            transfer.assert_not_called()
+        self.assertTrue(GroupMediaSubmission.objects.filter(media=media, status='approved').exists())
 
     def test_late_status_response_does_not_overwrite_newer_status(self):
         media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Example',

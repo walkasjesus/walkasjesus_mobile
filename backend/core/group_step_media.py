@@ -70,10 +70,8 @@ def website_review(submission, method):
     media = submission.media
     payload = {'step_id': media.step_id, 'title': media.title, 'url': media.url,
                'media_type': media.media_type, 'language': media.language}
-    removal = method == 'REMOVE'
     data = review_request(
-        f'media-review/{submission.submission_id}/' + ('removal/' if removal else ''),
-        'POST' if removal else method, {} if removal else payload,
+        f'media-review/{submission.submission_id}/', method, payload,
     )
     if (not isinstance(data, dict) or data.get('status') not in ('pending', 'approved', 'rejected') or
             not isinstance(data.get('rejection_reason'), str) or len(data['rejection_reason']) > 64 or
@@ -156,6 +154,31 @@ class GroupStepMediaView(APIView):
         media = serializer.save(group=group, step_id=treatment.version.step_id, user=request.user)
         return no_store(Response(GroupStepMediaSerializer(media).data, status=201))
 
+    @transaction.atomic
+    def put(self, request, group_id, treatment_id):
+        group, treatment, periods, _ = context(request, group_id, treatment_id, write=True)
+        serializer = GroupMediaBulkProgressSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ids = set(serializer.validated_data['ids'])
+        visible_ids = set(GroupStepMedia.objects.filter(
+            visible_periods(periods), group=group, step_id=treatment.version.step_id, pk__in=ids,
+        ).values_list('pk', flat=True))
+        if ids != visible_ids:
+            return no_store(Response({'detail': 'Unknown or unavailable group media.'}, status=400))
+        status = serializer.validated_data['status']
+        keys = {f'group:{media_id}' for media_id in ids}
+        progress = TreatmentProgress.objects.filter(treatment=treatment, user=request.user, key__in=keys)
+        if status == 'pending':
+            progress.delete()
+        else:
+            existing = set(progress.values_list('key', flat=True))
+            progress.update(status=status)
+            TreatmentProgress.objects.bulk_create([
+                TreatmentProgress(treatment=treatment, user=request.user, key=key, status=status)
+                for key in keys - existing
+            ])
+        return no_store(Response({'statuses': {str(media_id): None if status == 'pending' else status for media_id in ids}}))
+
 
 def group_media_identity(media):
     return uuid.uuid5(uuid.NAMESPACE_URL, f'walkasjesus:group-media:{media.group_id}:{media.step_id}:{media.pk}')
@@ -213,6 +236,13 @@ class GroupMediaProgressSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=('viewed', 'skipped', 'pending'))
 
 
+class GroupMediaBulkProgressSerializer(GroupMediaProgressSerializer):
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1, max_value=9223372036854775807),
+        allow_empty=False, max_length=500,
+    )
+
+
 class GroupMediaImageView(APIView):
     permission_classes = [AcceptedTerms]
 
@@ -258,7 +288,7 @@ class MediaSubmissionView(APIView):
         result = submit_or_refresh(submission, 'GET')
         if result is None:
             return no_store(Response({'detail': 'Review status unavailable.'}, status=503))
-        result['can_request_removal'] = submission.submitted_by_id == request.user.pk
+        result['can_request_removal'] = False
         return no_store(Response(result))
 
     def post(self, request, group_id, treatment_id, media_id):
@@ -273,26 +303,10 @@ class MediaSubmissionView(APIView):
             result = submit_or_refresh(submission, 'GET')
             if result is None:
                 return no_store(Response({'detail': 'Review status unavailable.'}, status=503))
-            result['can_request_removal'] = submission.submitted_by_id == request.user.pk
+            result['can_request_removal'] = False
             return no_store(Response(result))
         result = submit_or_refresh(submission, 'POST')
         if result is None:
             return no_store(Response({'detail': 'Submission failed. It can be retried.'}, status=503))
-        result['can_request_removal'] = submission.submitted_by_id == request.user.pk
-        return no_store(Response(result))
-
-
-class MediaRemovalView(MediaSubmissionView):
-    def post(self, request, group_id, treatment_id, media_id):
-        if request.data != {'confirmed': True}:
-            return no_store(Response({'detail': 'Confirmation is required.'}, status=400))
-        with transaction.atomic():
-            media = self.get_media(request, group_id, treatment_id, media_id)
-            submission = get_object_or_404(GroupMediaSubmission, media=media)
-            if submission.submitted_by_id != request.user.pk:
-                return no_store(Response({'detail': 'Only the submitter can request removal.'}, status=403))
-        result = submit_or_refresh(submission, 'REMOVE')
-        if result is None:
-            return no_store(Response({'detail': 'Removal request failed. It can be retried.'}, status=503))
-        result['can_request_removal'] = True
+        result['can_request_removal'] = False
         return no_store(Response(result))

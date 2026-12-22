@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
@@ -12,7 +12,9 @@ import ReactionPicker from './ReactionPicker';
 import { theme } from './theme';
 import { useNotificationSettings } from './notifications';
 import Avatar, { useAvatars } from './Avatar';
-import { MessageActions, MessageStamp, messageStyles } from './MessagePresentation';
+import { MessageActions, MessageDay, MessageStamp, messageStyles } from './MessagePresentation';
+import { messageDay } from './messageDates';
+import { imageUploadData } from './imageUploads';
 import { offlineClient } from './offline';
 import ReportContribution from './ReportContribution';
 import type { ReportTarget } from './privacyData';
@@ -38,6 +40,7 @@ const copy = {
     actions: 'Message actions', copy: 'Copy', forward: 'Forward', photo: 'Add photo', removePhoto: 'Remove photo',
     react: 'Choose a reaction',
     photoSelected: 'Photo selected', avatarError: 'Some avatars could not be loaded.',
+    photoError: 'Choose a JPEG, PNG or WebP up to 10 MB. Large photos are reduced automatically.',
   },
   nl: {
     loading: 'Reacties en vragen laden…', error: 'Reacties en vragen konden niet worden geladen of opgeslagen. Probeer opnieuw.',
@@ -55,6 +58,7 @@ const copy = {
     actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen', photo: 'Foto toevoegen', removePhoto: 'Foto verwijderen',
     react: 'Kies een reactie',
     photoSelected: 'Foto gekozen', avatarError: 'Sommige avatars konden niet worden geladen.',
+    photoError: 'Kies een JPEG, PNG of WebP van maximaal 10 MB. Grote foto’s worden automatisch verkleind.',
   },
 } as const;
 
@@ -83,6 +87,7 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [feedback, setFeedback] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [moreEmoji, setMoreEmoji] = useState(false);
@@ -207,22 +212,23 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
   const sections: Section[] = index === null ? ['question'] : ['comment'];
 
   async function choosePhoto(value: Section) {
+    setPhotoError(false);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.8 });
       if (result.canceled) return;
-      const image = result.assets[0]?.base64;
-      if (!image || image.length > 2_000_000) throw new Error('Image missing or too large');
+      const image = imageUploadData(result.assets[0]);
       setPhotos((current) => ({ ...current, [value]: image }));
     } catch (cause) {
       console.warn('Discussion photo could not be selected:', cause);
-      setError(true); setFeedback(true);
+      setPhotoError(true); setFeedback(true);
     }
   }
 
   return (
     <View style={styles.container}>
       {report ? <ReportContribution token={token} language={language} target={report} onClose={() => setReport(null)} /> : null}
-      <FeedbackDialog language={language} message={feedback ? t.error : ''} onClose={() => setFeedback(false)} />
+      <FeedbackDialog language={language} message={feedback ? photoError ? t.photoError : t.error : ''}
+        onClose={() => { setFeedback(false); setPhotoError(false); }} />
       <FeedbackDialog language={language} message={deleteId === null ? '' : t.confirmRemove}
         onClose={() => setDeleteId(null)} onConfirm={() => {
           if (deleteId !== null) void submit({ id: deleteId }, section ?? undefined, 'DELETE');
@@ -300,10 +306,13 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                 {discussion && !loading ? (
                   <>
                     {!messages.length ? <Text style={styles.muted}>{value === 'comment' ? t.emptyComments : t.emptyQuestions}</Text> : null}
-                    {messages.map((message) => {
+                    {messages.map((message, messageIndex) => {
                       const parent = discussion.messages.find((candidate) => candidate.id === message.reply_to);
                       return (
-                        <View key={message.id} style={[messageStyles.bubble, message.own && messageStyles.own]}>
+                        <Fragment key={message.id}>
+                        {messageIndex === 0 || messageDay(message.created_at) !== messageDay(messages[messageIndex - 1].created_at)
+                          ? <MessageDay createdAt={message.created_at} language={language} /> : null}
+                        <View style={[messageStyles.bubble, message.own && messageStyles.own]}>
                           <View style={styles.messageHeader}>
                             <Avatar name={message.name} data={avatars.values[message.user_id]} />
                             <Text style={[styles.meta, styles.messageAuthor]}>{memberName(message.user_id, message.name)} · {value === 'question' && parent ? t.answer : t[message.kind]}</Text>
@@ -366,7 +375,7 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                             imagePath={message.has_image ? `${discussionPath}${message.id}/image/` : undefined}
                             onClose={() => setForwardId(null)} /> : null}
                           <MessageStamp createdAt={message.created_at} language={language} />
-                        </View>
+                        </View></Fragment>
                       );
                     })}
                     {canWrite ? (
@@ -380,22 +389,22 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                             <Text style={styles.action}>{draft.editId ? t.cancelEdit : t.cancelReply}</Text>
                           </Pressable>
                         </View> : null}
-                        <View style={styles.composer}>
+                        <View style={messageStyles.composer}>
                           {!draft.editId ? <Pressable accessibilityRole="button" accessibilityLabel={t.photo} disabled={busy}
-                            onPress={() => void choosePhoto(value)} style={styles.composerButton}>
+                            onPress={() => void choosePhoto(value)} style={messageStyles.composerButton}>
                             <Text accessible={false} style={styles.composerIcon}>📎</Text>
                           </Pressable> : null}
                           <TextInput value={draft.text} onChangeText={(text) => setDrafts((current) => ({
                             ...current, [value]: { ...current[value], text },
                           }))} accessibilityLabel={draft.editId ? t.editInput : draft.reply ? t.replyInput : value === 'comment' ? t.commentInput : t.questionInput}
-                            multiline maxLength={5000} editable={!busy} style={styles.input} />
+                            multiline maxLength={5000} editable={!busy} style={[styles.input, messageStyles.composerInput]} />
                           <Pressable accessibilityRole="button" accessibilityLabel={draft.editId ? t.save : t.send}
                             disabled={busy || (!draft.text.trim() && (draft.editId !== null || !photos[value]))}
                             onPress={() => void submit(draft.editId ? { id: draft.editId, text: draft.text } : {
                               kind: draft.reply ? 'comment' : value, text: draft.text,
                               ...(draft.reply ? { reply_to: draft.reply.id } : {}),
                               ...(photos[value] ? { image: photos[value], rights_confirmed: true } : {}),
-                            }, value, draft.editId ? 'PATCH' : 'POST')} style={styles.composerButton}>
+                            }, value, draft.editId ? 'PATCH' : 'POST')} style={messageStyles.composerButton}>
                             <Text accessible={false} style={[styles.composerIcon, (busy || (!draft.text.trim() && (draft.editId !== null || !photos[value]))) && styles.disabled]}>➤</Text>
                           </Pressable>
                         </View>
@@ -420,7 +429,7 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
 
 const styles = StyleSheet.create({
   container: { gap: 6 },
-  panel: { padding: 10, borderWidth: 1, borderColor: theme.line, borderRadius: 8, gap: 10 },
+  panel: { paddingVertical: 10, paddingHorizontal: 8, borderWidth: 1, borderColor: theme.line, borderRadius: 8, gap: 10 },
   unreadBadge: { position: 'absolute', top: -9, left: -9, minWidth: 22, height: 22,
     borderRadius: 11, overflow: 'hidden', backgroundColor: '#bd3434', color: '#fff',
     textAlign: 'center', fontSize: 12, fontWeight: '700', lineHeight: 22, zIndex: 1 },
@@ -443,8 +452,6 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   input: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 140, borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10,
     textAlignVertical: 'top', color: theme.ink, backgroundColor: theme.surface },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
-  composerButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   composerIcon: { color: theme.goldDark, fontSize: 22 },
   actions: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 4 },
 });

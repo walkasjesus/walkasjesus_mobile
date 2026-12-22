@@ -30,7 +30,7 @@ from core.kjv import KJVAvailabilityView, KJVStepView
 from core.media_interactions import GroupQuestionShareView, MediaDiscussionView, MediaMessageImageView, MediaReadView, TreatmentProgressView
 from core.group_step_media import (
     GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
-    GroupStepMediaView, MediaRemovalView, MediaSubmissionView,
+    GroupStepMediaView, MediaSubmissionView,
 )
 from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, StepConversationView
 from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, ResetPasswordView, SendAccountLinkView
@@ -125,5 +125,4 @@ urlpatterns = [
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/progress/', GroupMediaProgressView.as_view(), name='group-media-progress'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/image/', GroupMediaImageView.as_view(), name='group-media-image'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/review/', MediaSubmissionView.as_view(), name='group-media-review'),
-    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/review/removal/', MediaRemovalView.as_view(), name='group-media-removal'),
 ]

@@ -6,6 +6,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from rest_framework import serializers
 
 
+MAX_IMAGE_BYTES = 10_000_000
+MAX_IMAGE_BASE64_LENGTH = 4 * ((MAX_IMAGE_BYTES + 2) // 3)
+
+
 def forward_image(data):
     if len(data) <= 1_500_000:
         return data
@@ -23,7 +27,7 @@ def forward_image(data):
 
 
 class GroupMediaImageSerializer(serializers.Serializer):
-    image = serializers.CharField(max_length=2000000, trim_whitespace=False)
+    image = serializers.CharField(max_length=MAX_IMAGE_BASE64_LENGTH, trim_whitespace=False)
     rights_confirmed = serializers.BooleanField()
 
     def validate(self, attrs):
@@ -31,7 +35,7 @@ class GroupMediaImageSerializer(serializers.Serializer):
             raise serializers.ValidationError('Image sharing rights must be confirmed.')
         try:
             data = base64.b64decode(attrs['image'], validate=True)
-            if len(data) > 1_500_000:
+            if len(data) > MAX_IMAGE_BYTES:
                 raise ValueError('Image is too large.')
             with Image.open(io.BytesIO(data)) as original:
                 if (original.format not in ('JPEG', 'PNG', 'WEBP') or
@@ -44,5 +48,5 @@ class GroupMediaImageSerializer(serializers.Serializer):
                 image.save(output, format='JPEG', quality=85, optimize=True)
         except (binascii.Error, ValueError, OSError, Image.DecompressionBombError, UnidentifiedImageError) as error:
             raise serializers.ValidationError('Invalid or unsupported image.') from error
-        attrs['image'] = output.getvalue()
+        attrs['image'] = forward_image(output.getvalue())
         return attrs

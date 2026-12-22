@@ -43,6 +43,9 @@ export function ReadReceipt({ read, label }: { read: boolean; label: string }) {
 }
 
 export const messageStyles = StyleSheet.create({
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 0, marginHorizontal: -8 },
+  composerInput: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 140, paddingHorizontal: 6 },
+  composerButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   bubble: { width: '85%', alignSelf: 'flex-start', borderWidth: 1, borderColor: theme.line, borderRadius: 10,
     borderBottomLeftRadius: 2, padding: 10, gap: 5, marginBottom: 8, backgroundColor: theme.surface },
   own: { alignSelf: 'flex-end', backgroundColor: theme.softGold, borderBottomLeftRadius: 10, borderBottomRightRadius: 2 },

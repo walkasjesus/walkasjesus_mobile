@@ -9,6 +9,7 @@ import { interactionStyles } from './interactionStyles';
 import { Text } from './ReadableText';
 import { theme } from './theme';
 import AvatarColorPicker from './AvatarColorPicker';
+import { imageUploadData } from './imageUploads';
 
 const copy = {
   en: { title: 'Profile picture', choose: 'Choose photo', remove: 'Remove photo', color: 'Avatar color', preview: 'Color preview',
@@ -41,8 +42,7 @@ export default function AvatarSettings({ token, language, name, appearance, onCh
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.8 });
       if (result.canceled) return;
-      const image = result.assets[0]?.base64;
-      if (!image || image.length > 2_000_000) throw new Error('Image missing or too large');
+      const image = imageUploadData(result.assets[0]);
       await save({ image });
     } catch (cause) { console.warn('Avatar could not be selected:', cause); setError(true); }
   }

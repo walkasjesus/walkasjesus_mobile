@@ -8,6 +8,7 @@ import FeedbackDialog from './FeedbackDialog';
 import MediaPreview from './MediaPreview';
 import { Text } from './ReadableText';
 import { theme } from './theme';
+import { imageUploadData } from './imageUploads';
 
 type Props = {
   token: string;
@@ -26,14 +27,14 @@ const copy = {
     add: 'Add preview image', replace: 'Replace preview image', remove: 'Remove preview image',
     confirm: 'Replace the current preview image for everyone, including any image outside your visible history?',
     confirmRemove: 'Remove the preview image for everyone in the group?',
-    error: 'The image could not be loaded or saved. Choose a JPEG, PNG or WebP up to 1.5 MB and try again.',
+    error: 'The image could not be loaded or saved. Choose a JPEG, PNG or WebP up to 10 MB. Large photos are reduced automatically.',
     retry: 'Try again', loading: 'Loading preview image…',
   },
   nl: {
     add: 'Voorbeeldafbeelding toevoegen', replace: 'Voorbeeldafbeelding vervangen', remove: 'Voorbeeldafbeelding verwijderen',
     confirm: 'De huidige voorbeeldafbeelding voor iedereen vervangen, ook als die buiten je zichtbare geschiedenis valt?',
     confirmRemove: 'De voorbeeldafbeelding voor iedereen in de groep verwijderen?',
-    error: 'De afbeelding kon niet worden geladen of opgeslagen. Kies een JPEG, PNG of WebP van maximaal 1,5 MB en probeer opnieuw.',
+    error: 'De afbeelding kon niet worden geladen of opgeslagen. Kies een JPEG, PNG of WebP van maximaal 10 MB. Grote foto’s worden automatisch verkleind.',
     retry: 'Opnieuw proberen', loading: 'Voorbeeldafbeelding laden…',
   },
 } as const;
@@ -69,8 +70,7 @@ export default function GroupMediaPreview({ token, path, title, url, imageUpdate
       if (action === 'upload') {
         const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.8 });
         if (result.canceled) return;
-        const data = result.assets[0]?.base64;
-        if (!data || data.length > 2_000_000) throw new Error('Image missing or too large');
+        const data = imageUploadData(result.assets[0]);
         await groupRequest(token, `${path}image/`, 'PUT', { image: data, rights_confirmed: true });
       } else {
         await groupRequest(token, `${path}image/`, 'DELETE');

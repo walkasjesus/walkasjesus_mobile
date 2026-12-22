@@ -59,7 +59,7 @@ const storageKey = 'walkasjesus-session';
 const messages = {
   en: {
     account: 'Your account', name: 'Name', email: 'Email', password: 'Password', newPassword: 'New password',
-    login: 'Sign in', register: 'Create account', forgot: 'Forgot password', resend: 'Resend confirmation',
+    login: 'Sign in', register: 'New account', forgot: 'Forgot password', resend: 'Resend confirmation',
     loginDescription: 'Sign in to prepare and walk together.',
     registerDescription: 'Create an account with your name, email address and a password of at least 8 characters.',
     forgotDescription: 'Enter your email address to receive a password reset link.',
@@ -92,7 +92,7 @@ const messages = {
   },
   nl: {
     account: 'Je account', name: 'Naam', email: 'E-mailadres', password: 'Wachtwoord', newPassword: 'Nieuw wachtwoord',
-    login: 'Inloggen', register: 'Account aanmaken', forgot: 'Wachtwoord vergeten', resend: 'Bevestiging opnieuw sturen',
+    login: 'Inloggen', register: 'Nieuw account', forgot: 'Wachtwoord vergeten', resend: 'Bevestiging opnieuw sturen',
     loginDescription: 'Log in om je samen voor te bereiden en samen op weg te gaan.',
     registerDescription: 'Maak een account met je naam, e-mailadres en een wachtwoord van minimaal 8 tekens.',
     forgotDescription: 'Vul je e-mailadres in om een link voor wachtwoordherstel te ontvangen.',
@@ -645,7 +645,8 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
             ? input(mode === 'link' ? t.newPassword : t.password, password, setPassword, true) : null}
           {mode === 'register' ? <TermsAgreement language={language} onConsentChange={setRegistrationTerms} /> : null}
           {button(mode === 'link' ? t.confirm : mode === 'login' ? t.login : mode === 'register' ? t.register : t.send, submit, true)}
-          {(['login', 'register', 'forgot', 'resend', 'link'] as const).filter((item) => item !== mode).map((item) => (
+          {(mode === 'login' ? ['register', 'forgot'] as const : mode === 'forgot' ? ['login', 'link'] as const :
+            ['login', 'register', 'resend', 'link'] as const).filter((item) => item !== mode).map((item) => (
             <View key={item}>{button(t[item], () => { setMode(item); setPassword(''); setMessage(''); })}</View>
           ))}
         </View>

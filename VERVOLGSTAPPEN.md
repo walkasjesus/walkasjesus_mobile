@@ -5,6 +5,40 @@
 Deze ontwikkelronde sluit af met een **ontwikkelprototype**, geen openbare
 release. Stap 02 is **nog niet klaar**.
 
+### Verbeteringen groepsmedia en gesprekken
+
+- Bovenaan groepsmedia staat een opvallende knop **Media toevoegen**, met
+  het invoerformulier direct eronder. **Alles bekeken** en **Alles geskipt**
+  werken voor alle zichtbare groepsmedia, persoonlijk per behandeling.
+  De collectie-API accepteert `PUT` met `ids` en `status`; maximaal 500
+  IDs worden per atomair gecontroleerd verzoek verwerkt. Grotere selecties
+  worden zonder extra gebruikershandeling in opeenvolgende batches verwerkt.
+- **Deel met alle groepen** opent direct de bestaande reviewroute, met
+  twee type-afhankelijke reflectievragen en compacte rechtenuitleg onder
+  afzonderlijke kopjes. Delen blijft expliciet en publicatie vereist
+  websitegoedkeuring. De oude appactie om een ingediende link terug te trekken
+  is verwijderd; privacy- en moderatiewissen blijven beschikbaar.
+- Berichten en mediareacties delen de compactere composer, met behoud van
+  44-pixel-aanraakknoppen. Mediareacties hebben dezelfde lokale datumlabels
+  als kanalen en privégesprekken.
+- Alle fotokiezers en uploadserializers accepteren maximaal 10 MB.
+  De server verkleint tot maximaal 1600 pixels per zijde en 1,5 MB, verwijdert
+  metadata en behoudt de bestaande controles op formaat, animatie en pixels.
+  Werk eerst de backend bij; er is geen nieuwe migratie of dependency nodig.
+- De datumpoll houdt binnen zijn scrollvenster ruimte vrij voor het
+  notificatiebolletje. Bevestiging opnieuw sturen en een bevestigingslink
+  invoeren staan bij **Nieuw account**, niet standaard bij inloggen.
+  Handmatig invoeren van een herstel-link blijft ook via wachtwoordherstel
+  bereikbaar.
+- Gecontroleerd: 63 gerichte backendtests, 61 clienttests, TypeScript en
+  web-/iOS-/Android-exports. Browserproeven gebruikten uitsluitend fictieve
+  gegevens: NL op 320 px en EN op desktop, bulkvoortgang, reviewbevestiging,
+  datumlabels, accountknoppen en volledig zichtbare pollmeldingen.
+  Een synthetische foto van 6.744.902 bytes is via de app geüpload en
+  teruggebracht tot circa 1.409.690 bytes. De externe reviewdienst werd in
+  deze geïsoleerde UI-proef nagebootst; overdracht heeft bestaande API-tests.
+  Native toestelacceptatie is hiermee niet uitgevoerd.
+
 ### Gebouwd
 
 - De ontwikkelbackend bevat registratie, e-mailbevestiging, inloggen en
@@ -261,9 +295,6 @@ release. Stap 02 is **nog niet klaar**.
   website-review; alleen stapnummer, titel, URL, type en taal worden gedeeld.
   De app toont de reviewstatus en een eventuele algemene afwijsreden. Een
   goedgekeurde link wordt pas publiek na goedkeuring door de websitebeheerder.
-  De indiener kan zolang die actief groepslid is een verwijderverzoek indienen;
-  de websitebeheerder handelt dit handmatig af. Het verzoek haalt de link niet
-  automatisch offline en markeren als afgehandeld wijzigt de publicatie niet.
   Shorts hebben een eigen horizontale reeks; bestaande WAJ-video's blijven
   zichtbaar, maar zijn geen keuze meer voor nieuwe groepslinks. Shorts-links
   worden lokaal op vorm gecontroleerd: YouTube `/shorts/`, Instagram `/reel/`,

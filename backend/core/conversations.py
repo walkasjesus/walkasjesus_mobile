@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.media_interactions import EMOJI, no_store, visible_messages, visible_periods
-from core.images import forward_image
+from core.images import MAX_IMAGE_BASE64_LENGTH, forward_image
 from core.history import membership_periods
 from core.group_step_media import GroupMediaImageSerializer
 from core.models import ConversationMessage, ConversationMessageEdit, ConversationMessageImage, ConversationMessageRead, ConversationReaction, GroupConversation, GroupConversationImage, GroupTreatment, Membership, StudyGroup
@@ -53,7 +53,7 @@ class ConversationCreateSerializer(serializers.Serializer):
 class ConversationMessageSerializer(serializers.Serializer):
     text = serializers.CharField(max_length=5000, trim_whitespace=True, allow_blank=True)
     reply_to = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False, allow_null=True)
-    image = serializers.CharField(max_length=2000000, trim_whitespace=False, required=False)
+    image = serializers.CharField(max_length=MAX_IMAGE_BASE64_LENGTH, trim_whitespace=False, required=False)
     rights_confirmed = serializers.BooleanField(required=False)
 
     def validate(self, attrs):

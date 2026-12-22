@@ -45,6 +45,11 @@ Run backend tests from `backend/` with `.venv/bin/python manage.py test core`.
 Run the mobile tests and type check from `mobile/` with `npm test` and
 `npx tsc --noEmit`. Device and MariaDB checks are still required.
 
+Photo uploads accept JPEG, PNG and WebP files up to 10 MB. The backend
+validates and reduces them to at most 1600 pixels per side, removes metadata
+and limits the stored copy to 1.5 MB. Existing animation and pixel-count
+checks remain in place. Update the backend before using the updated client.
+
 Offline reading uses account-separated encrypted device storage, with
 SecureStore keys on native platforms and non-exportable WebCrypto keys in
 IndexedDB on web. Web login sessions remain in memory. There is no offline

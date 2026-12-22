@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { groupMedia, latestPendingGroupMedium, pendingGroupMediaCount } from './mediaGroups.ts';
+import { imageUploadData } from './imageUploads.ts';
+
+test('photo selection accepts ten MB, accounting for base64 padding, and rejects larger files', () => {
+  const image = Buffer.alloc(10_000_000).toString('base64');
+  assert.equal(imageUploadData({ base64: image, fileSize: 10_000_000 }), image);
+  assert.throws(() => imageUploadData({ base64: Buffer.alloc(10_000_001).toString('base64') }));
+  assert.throws(() => imageUploadData({ base64: 'AAAA', fileSize: 10_000_001 }));
+  assert.throws(() => imageUploadData(undefined));
+});
 
 test('counts group media until viewed or skipped', () => {
   const items = [{ status: null }, { status: 'viewed' }, { status: 'skipped' }, { status: null }];

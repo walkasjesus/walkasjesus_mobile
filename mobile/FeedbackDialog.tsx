@@ -1,4 +1,5 @@
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Language } from './catalog';
 import { Text } from './ReadableText';
 import { theme } from './theme';
@@ -8,14 +9,19 @@ type Props = {
   message: string;
   onClose: () => void;
   onConfirm?: () => void;
+  children?: ReactNode;
+  compact?: boolean;
 };
 
-export default function FeedbackDialog({ language, message, onClose, onConfirm }: Props) {
+export default function FeedbackDialog({ language, message, onClose, onConfirm, children, compact = false }: Props) {
   return (
     <Modal visible={!!message} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.dialog} accessibilityViewIsModal>
-          <Text accessibilityRole="alert" style={styles.message}>{message}</Text>
+          <ScrollView contentContainerStyle={styles.content}>
+            {children}
+            <Text accessibilityRole="alert" style={[styles.message, compact && styles.compact]}>{message}</Text>
+          </ScrollView>
           <View style={styles.actions}>
             {onConfirm ? (
               <Pressable onPress={onClose} accessibilityRole="button" style={styles.button}>
@@ -34,9 +40,11 @@ export default function FeedbackDialog({ language, message, onClose, onConfirm }
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 24 },
-  dialog: { width: '100%', maxWidth: 420, alignSelf: 'center', padding: 22, gap: 20,
+  dialog: { width: '100%', maxWidth: 420, maxHeight: '90%', alignSelf: 'center', padding: 22, gap: 20,
     borderRadius: 16, borderWidth: 1, borderColor: theme.line, backgroundColor: theme.surface },
   message: { color: theme.heading, fontSize: 17, lineHeight: 25 },
+  compact: { fontSize: 14, lineHeight: 20 },
+  content: { gap: 10 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
   button: { minHeight: 44, minWidth: 90, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 15, borderRadius: 8 },
   primary: { backgroundColor: theme.gold },

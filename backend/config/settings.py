@@ -43,6 +43,7 @@ KJV_TRUSTED_PROXIES = tuple(filter(None, os.environ.get('KJV_TRUSTED_PROXIES', '
 MOBILE_REVIEW_WEBSITE_URL = os.environ.get('MOBILE_REVIEW_WEBSITE_URL', '')
 MOBILE_REVIEW_SERVICE_KEY = os.environ.get('MOBILE_REVIEW_SERVICE_KEY', '')
 PRIVACY_GUARD_DIR = Path(os.environ.get('MOBILE_PRIVACY_GUARD_DIR', BASE_DIR / '.privacy'))
+DATA_UPLOAD_MAX_MEMORY_SIZE = 14_000_000
 if '*' in DEV_WEB_ORIGINS:
     raise ImproperlyConfigured('DEV_WEB_ORIGINS must contain explicit origins, not a wildcard.')
 

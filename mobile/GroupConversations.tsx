@@ -9,6 +9,7 @@ import { groupRequest } from './groups';
 import type { Treatment } from './groups';
 import { interactionStyles } from './interactionStyles';
 import MessageThread from './MessageThread';
+import { imageUploadData } from './imageUploads';
 import { parseGroupMediaImage } from './mediaInteractions';
 import { useNotificationSettings } from './notifications';
 import { Text, TextInput } from './ReadableText';
@@ -24,7 +25,7 @@ const copy = {
     chooseIcon: 'Channel icon', chat: 'Chat', prayer: 'Prayer', book: 'Book', heart: 'Heart', people: 'People',
     chooseImage: 'Choose channel image', imageChosen: 'Channel image selected', retryImage: 'Retry image upload',
     confirmImage: 'Replace the current channel image for the group?',
-    imageError: 'The channel image could not be loaded or saved. Choose a JPEG, PNG or WebP up to 1.5 MB and try again.',
+    imageError: 'The channel image could not be loaded or saved. Choose a JPEG, PNG or WebP up to 10 MB. Large photos are reduced automatically.',
   },
   nl: {
     messages: 'Berichten', help: 'Kies een kanaal of begin een gesprek over een groepsstap.',
@@ -34,7 +35,7 @@ const copy = {
     chooseIcon: 'Kanaalpictogram', chat: 'Gesprek', prayer: 'Gebed', book: 'Boek', heart: 'Hart', people: 'Mensen',
     chooseImage: 'Kanaalafbeelding kiezen', imageChosen: 'Kanaalafbeelding gekozen', retryImage: 'Afbeelding opnieuw uploaden',
     confirmImage: 'De huidige kanaalafbeelding voor de groep vervangen?',
-    imageError: 'De kanaalafbeelding kon niet worden geladen of opgeslagen. Kies een JPEG, PNG of WebP van maximaal 1,5 MB en probeer opnieuw.',
+    imageError: 'De kanaalafbeelding kon niet worden geladen of opgeslagen. Kies een JPEG, PNG of WebP van maximaal 10 MB. Grote foto’s worden automatisch verkleind.',
   },
 } as const;
 
@@ -142,8 +143,7 @@ export default function GroupConversations({ token, groupId, language, leader, t
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.8 });
       if (result.canceled) return;
-      const image = result.assets[0]?.base64;
-      if (!image || image.length > 2_000_000) throw new Error('Image missing or too large');
+      const image = imageUploadData(result.assets[0]);
       setPendingImage(image);
       if (selected) await uploadImage(selected, image);
     } catch (cause) {
