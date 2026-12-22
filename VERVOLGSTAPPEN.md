@@ -5,6 +5,38 @@
 Deze ontwikkelronde sluit af met een **ontwikkelprototype**, geen openbare
 release. Stap 02 is **nog niet klaar**.
 
+### Compacte berichten en groepsstappen
+
+- Kanalen en privégesprekken hebben een gedeelde compacte kop met rond
+  pictogram, een op één regel afgekorte titel, terugpijl en driepuntjesmenu.
+  Zoeken, foto's/links en waar van toepassing kanaalafbeelding wijzigen of
+  privéblokkeren blijven via dat menu bereikbaar. De bovenliggende
+  Kanalen/Privé-tabjes verdwijnen alleen zolang een gesprek openstaat.
+- De fotokeuze verschijnt als verwijderbaar voorbeeld in het berichtveld,
+  ook bij mediareacties. Bijschriften staan onder de verzonden foto.
+  Het volledige berichtvak ondersteunt lang indrukken en toetsenbordactivatie.
+  **Antwoord** vervangt **Beantwoorden**. **Antwoord privé** bij andermans
+  bericht opent het privégesprek via de bestaande serverrechten. Er wordt
+  geen groepsbericht of groepsfoto automatisch gekopieerd. In een bestaand
+  privégesprek blijft antwoorden binnen dat gesprek.
+- Groepsstappen zijn gescheiden in **Nieuwe Stap** (voordrachten en kiezen),
+  **Actieve Stappen** en **Afgeronde stappen**. Actieve en afgeronde stappen
+  zijn compacte rijen met rond stapicoon, stapnummer, titel en openingspijl.
+  Bestaande leidersacties blijven beschikbaar. De tweede pollknop heet
+  **Bevestigen**.
+- Gecontroleerd met fictieve gegevens: NL op 320 px en EN op 1280 px,
+  stapfilters, afgekorte gesprekskop, terugnavigatie, toetsenbord en lang
+  indrukken op de berichtpadding, fotovoorbeeld en upload in privéberichten
+  en mediareacties, bijschriftvolgorde, zoeken, gedeelde media,
+  blokkeren/deblokkeren en pollbevestiging. Privé antwoorden is vanuit een
+  kanaal én mediareactie getest; een geweigerde ontvanger werd afzonderlijk
+  nagebootst in de browser.
+- TypeScript, 61 clienttests en web-/iOS-/Android-exports geslaagd.
+  De gerichte backendregressie omvat 65 geslaagde tests en één bewuste
+  MariaDB-skip. Geen API-contract, migratie of dependency gewijzigd.
+  Fysieke toestelacceptatie blijft open; deze appfuncties hebben geen
+  overeenkomstige groepschat op de publieke website.
+
 ### Verbeteringen groepsmedia en gesprekken
 
 - Bovenaan groepsmedia staat een opvallende knop **Media toevoegen**, met

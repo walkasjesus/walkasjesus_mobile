@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ActivityIndicator, AppState, Keyboard, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -13,10 +13,13 @@ import FeedbackDialog from './FeedbackDialog';
 import MessagePhoto from './MessagePhoto';
 import ReactionPicker from './ReactionPicker';
 import Avatar, { useAvatars } from './Avatar';
-import { MessageActions, MessageDay, MessageStamp, messageStyles, ReadReceipt } from './MessagePresentation';
+import { ConversationHeader, DraftPhoto, MessageActions, MessageDay, MessageStamp, messageStyles, ReadReceipt } from './MessagePresentation';
+import type { ThreadHeading } from './MessagePresentation';
+import { PrivateReplyNavigation } from './PrivateReplyNavigation';
 import { useOffline } from './useOffline';
 import ReportContribution from './ReportContribution';
 import type { ReportTarget } from './privacyData';
+import { blockPage } from './privacyData';
 import { messageDay } from './messageDates';
 import ReplyQuote from './ReplyQuote';
 import ForwardPicker from './ForwardPicker';
@@ -26,7 +29,8 @@ import { imageUploadData } from './imageUploads';
 
 type Props = {
   token: string; path: string; language: Language; active: boolean; firstUnread: number | null;
-  privateChat?: boolean; canMarkRead?: boolean; onUnreadChanged: () => void;
+  privateChat?: boolean; privatePeerId?: number; canMarkRead?: boolean; onUnreadChanged: () => void;
+  heading?: ThreadHeading;
   onReveal?: (y: number) => void;
   onMeasureScreen: (callback: (top: number, bottom: number) => void) => void;
 };
@@ -39,13 +43,13 @@ const copy = {
   en: {
     loading: 'Loading messages…', error: 'Messages could not be loaded or updated. Try again.',
     retry: 'Try again', later: 'Later messages', empty: 'No messages yet.',
-    input: 'Your message', send: 'Send', reply: 'Reply', cancel: 'Cancel',
+    input: 'Your message', send: 'Send', reply: 'Reply', replyPrivate: 'Reply privately', cancel: 'Cancel',
     edit: 'Edit', save: 'Save', remove: 'Delete', confirm: 'Delete this message?',
     confirmGroup: 'Delete this message? Former members may still see their previously accessible version.',
     search: 'Search messages', searchAction: 'Search', clear: 'Clear search', noResults: 'No messages found.',
     readonly: 'You can read your accessible history.',
     sent: 'Sent', read: 'Read by recipient', member: 'Member {id}', whoReacted: 'Who reacted?', hideReactions: 'Hide reactions',
-    photo: 'Add photo', photoSelected: 'Photo selected', removePhoto: 'Remove selected photo',
+    photo: 'Add photo', photoMessage: 'Photo',
     photoError: 'The photo could not be selected. Choose a JPEG, PNG or WebP up to 10 MB. Large photos are reduced automatically.',
     shared: 'Photos and links', backToMessages: 'Back to messages', sharedEmpty: 'No photos or links on this page.',
     moreShared: 'More photos and links', sharedError: 'Photos and links could not be loaded. Try again.',
@@ -56,13 +60,13 @@ const copy = {
   nl: {
     loading: 'Berichten laden…', error: 'Berichten konden niet worden geladen of gewijzigd. Probeer opnieuw.',
     retry: 'Opnieuw proberen', later: 'Latere berichten', empty: 'Nog geen berichten.',
-    input: 'Je bericht', send: 'Versturen', reply: 'Beantwoorden', cancel: 'Annuleren',
+    input: 'Je bericht', send: 'Versturen', reply: 'Antwoord', replyPrivate: 'Antwoord privé', cancel: 'Annuleren',
     edit: 'Bewerken', save: 'Opslaan', remove: 'Verwijderen', confirm: 'Dit bericht verwijderen?',
     confirmGroup: 'Dit bericht verwijderen? Oud-leden kunnen hun eerder toegankelijke versie nog zien.',
     search: 'Berichten zoeken', searchAction: 'Zoeken', clear: 'Zoekopdracht wissen', noResults: 'Geen berichten gevonden.',
     readonly: 'Je kunt je toegankelijke geschiedenis lezen.',
     sent: 'Verstuurd', read: 'Gelezen door ontvanger', member: 'Lid {id}', whoReacted: 'Wie reageerde?', hideReactions: 'Reacties verbergen',
-    photo: 'Foto toevoegen', photoSelected: 'Foto gekozen', removePhoto: 'Gekozen foto verwijderen',
+    photo: 'Foto toevoegen', photoMessage: 'Foto',
     photoError: 'De foto kon niet worden gekozen. Kies een JPEG, PNG of WebP van maximaal 10 MB. Grote foto’s worden automatisch verkleind.',
     shared: 'Foto’s en links', backToMessages: 'Terug naar berichten', sharedEmpty: 'Geen foto’s of links op deze pagina.',
     moreShared: 'Meer foto’s en links', sharedError: 'Foto’s en links konden niet worden geladen. Probeer opnieuw.',
@@ -72,9 +76,10 @@ const copy = {
   },
 } as const;
 
-export default function MessageThread({ token, path, language, active, firstUnread, privateChat = false, canMarkRead = true, onUnreadChanged, onReveal, onMeasureScreen }: Props) {
+export default function MessageThread({ token, path, language, active, firstUnread, privateChat = false, privatePeerId, canMarkRead = true, onUnreadChanged, onReveal, onMeasureScreen, heading }: Props) {
   const t = copy[language];
   const offline = useOffline();
+  const replyPrivately = useContext(PrivateReplyNavigation);
   const { height: windowHeight } = useWindowDimensions();
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [remoteCanWrite, setCanWrite] = useState(false);
@@ -98,6 +103,12 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const [photoError, setPhotoError] = useState(false);
   const [linkError, setLinkError] = useState(false);
   const [shared, setShared] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [blocked, setBlocked] = useState<boolean | null>(null);
+  const [blockError, setBlockError] = useState(false);
+  const [blockAttempt, setBlockAttempt] = useState(0);
+  const [confirmBlock, setConfirmBlock] = useState(false);
   const [sharedMessages, setSharedMessages] = useState<ConversationMessage[]>([]);
   const [sharedMore, setSharedMore] = useState(false);
   const [sharedError, setSharedError] = useState(false);
@@ -119,8 +130,9 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const readEnabled = useRef(false);
-  readEnabled.current = canMarkRead && !offline.offline && active && foreground && !keyboardVisible && removeId === null && !loading &&
-    !shared && !viewingPhoto && actionsId === null && forwardId === null && report === null && !pickingPhoto &&
+  readEnabled.current = canMarkRead && (!privateChat || blocked === false) && !confirmBlock &&
+    !offline.offline && active && foreground && !keyboardVisible && removeId === null && !loading &&
+    !shared && !menu && !viewingPhoto && actionsId === null && forwardId === null && report === null && !pickingPhoto &&
     (typeof document === 'undefined' || document.visibilityState === 'visible');
   const viewport = useRef<ComponentRef<typeof ScrollView>>(null);
   const nodes = useRef(new Map<number, ComponentRef<typeof View>>());
@@ -132,6 +144,31 @@ export default function MessageThread({ token, path, language, active, firstUnre
   currentMessages.current = messages;
   const callback = useRef(onUnreadChanged);
   callback.current = onUnreadChanged;
+
+  useEffect(() => {
+    let current = true;
+    setBlocked(null);
+    setBlockError(false);
+    if (privateChat && privatePeerId !== undefined) {
+      groupRequest(token, `accounts/blocks/?user_id=${privatePeerId}`).then(blockPage).then((value) => {
+        if (current) setBlocked(value.blocks.includes(privatePeerId));
+      }).catch((cause) => {
+        console.warn('Private blocking status could not be loaded:', cause);
+        if (current) setBlockError(true);
+      });
+    }
+    return () => { current = false; };
+  }, [privateChat, privatePeerId, token, blockAttempt]);
+
+  async function changeBlock(block: boolean) {
+    setConfirmBlock(false);
+    await run(async () => {
+      await groupRequest(token, block ? 'accounts/blocks/' : `accounts/blocks/${privatePeerId}/`,
+        block ? 'POST' : 'DELETE', block ? { user_id: privatePeerId } : undefined);
+      setBlocked(block);
+      setCanWrite(false);
+    });
+  }
 
   function clearRevokedAccess(cause: unknown) {
     if (accessRevoked(cause)) {
@@ -309,7 +346,8 @@ export default function MessageThread({ token, path, language, active, firstUnre
     checkVisible();
     const timer = setInterval(checkVisible, 750);
     return () => { current = false; clearInterval(timer); };
-  }, [active, foreground, keyboardVisible, loading, messages, path, token, windowHeight, removeId, shared, viewingPhoto, actionsId, forwardId, pickingPhoto, onMeasureScreen]);
+  }, [active, foreground, keyboardVisible, loading, messages, path, token, windowHeight, removeId, shared, viewingPhoto,
+    actionsId, forwardId, pickingPhoto, onMeasureScreen, blocked, menu, confirmBlock, canMarkRead, report]);
 
   async function loadEarlier() {
     if (earlierPending.current || loading || busy || !older || !messages.length || contentHeight.current <= 0) return;
@@ -397,15 +435,35 @@ export default function MessageThread({ token, path, language, active, firstUnre
   }
 
   return <View style={styles.container}>
+    {heading ? <ConversationHeader {...heading} language={language} menuOpen={menu} onMenu={() => setMenu(!menu)} /> : null}
+    {menu ? <MessageActions language={language} onClose={() => setMenu(false)} actions={[
+      { label: t.searchAction, onPress: () => { setMenu(false); setShared(false); setShowSearch(true); } },
+      { label: t.shared, onPress: () => { setMenu(false); setShared(true); setSharedMessages([]); void loadShared(); } },
+      ...(privateChat && blocked !== null ? [{
+        label: language === 'nl' ? blocked ? 'Account deblokkeren' : 'Account blokkeren' : blocked ? 'Unblock account' : 'Block account',
+        disabled: busy || offline.offline, onPress: () => {
+          setMenu(false);
+          if (blocked) void changeBlock(false);
+          else setConfirmBlock(true);
+        },
+      }] : []),
+      ...(heading?.actions ?? []).map((action) => ({ ...action, onPress: () => { setMenu(false); action.onPress(); } })),
+    ]} /> : null}
+    <FeedbackDialog language={language} message={!confirmBlock ? '' : language === 'nl'
+      ? 'Dit account blokkeren? Nieuwe privéberichten en bijbehorende meldingen stoppen in beide richtingen. Bestaande geschiedenis en groepsbijdragen blijven zichtbaar.'
+      : 'Block this account? New private messages and their notifications stop in both directions. Existing history and group contributions remain visible.'}
+      onClose={() => setConfirmBlock(false)} onConfirm={() => void changeBlock(true)} />
+    {blockError ? <View><Text accessibilityRole="alert" style={styles.error}>{language === 'nl'
+      ? 'Blokkeerinstellingen konden niet worden geladen.' : 'Blocking settings could not be loaded.'}</Text>
+      {button(t.retry, () => setBlockAttempt((value) => value + 1))}
+    </View> : null}
     <FeedbackDialog language={language} message={removeId === null ? '' : privateChat ? t.confirm : t.confirmGroup}
       onClose={() => setRemoveId(null)} onConfirm={() => {
         if (removeId !== null) void run(() => groupRequest(token, path, 'DELETE', { id: removeId }).then(() => {}));
         setRemoveId(null);
       }} />
-    {button(shared ? t.backToMessages : t.shared, () => {
-      if (shared) setShared(false);
-      else { setShared(true); setSharedMessages([]); void loadShared(); }
-    })}
+    {shared ? button(t.backToMessages, () => setShared(false)) : !heading ? <Pressable accessibilityRole="button" accessibilityLabel={language === 'nl' ? 'Gespreksopties' : 'Conversation options'}
+      onPress={() => setMenu(true)} style={styles.options}><Text style={styles.composerIcon}>⋯</Text></Pressable> : null}
     {linkError ? <Text accessibilityRole="alert" style={styles.error}>{t.linkError}</Text> : null}
     {shared ? <>
       {sharedLoading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
@@ -423,9 +481,11 @@ export default function MessageThread({ token, path, language, active, firstUnre
         </View>)}
       {sharedMore && sharedMessages.length ? button(t.moreShared, () => void loadShared(sharedMessages[0].id), sharedLoading) : null}
     </> : <>
+    {showSearch ? <>
     <TextInput accessibilityLabel={t.search} placeholder={t.search} value={query} onChangeText={setQuery} maxLength={200} style={styles.input} />
     {button(t.searchAction, () => setSearch(query.trim()), !query.trim())}
-    {search ? button(t.clear, () => { setSearch(''); setQuery(''); }) : null}
+    {button(t.clear, () => { setSearch(''); setQuery(''); setShowSearch(false); })}
+    </> : null}
     {!canWrite && !loading && !error ? <Text style={styles.muted}>{t.readonly}</Text> : null}
     {loading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
     {error ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
@@ -452,7 +512,14 @@ export default function MessageThread({ token, path, language, active, firstUnre
       {messages.map((message, index) => <Fragment key={message.id}>
         {index === 0 || messageDay(message.created_at) !== messageDay(messages[index - 1].created_at)
           ? <MessageDay createdAt={message.created_at} language={language} /> : null}
-        <View
+        <Pressable accessibilityRole="button" accessibilityLabel={`${t.actions}: ${message.text || t.photoMessage}`}
+        accessibilityState={{ expanded: actionsId === message.id }}
+        onLongPress={() => setActionsId(message.id)}
+        accessibilityActions={[{ name: 'activate', label: t.actions }]}
+        onAccessibilityAction={() => setActionsId(message.id)}
+        onPress={(event) => {
+          if (event.target === event.currentTarget && 'detail' in event.nativeEvent && event.nativeEvent.detail === 0) setActionsId(message.id);
+        }}
         ref={(node) => { if (node) nodes.current.set(message.id, node); else nodes.current.delete(message.id); }}
         style={[messageStyles.bubble, message.own && messageStyles.own, message.read && messageStyles.read]}>
         <View style={styles.messageHeader}>
@@ -461,20 +528,11 @@ export default function MessageThread({ token, path, language, active, firstUnre
         </View>
         {message.reply ? <ReplyQuote language={language} name={message.reply.name || t.member.replace('{id}', String(message.reply.user_id))}
           text={message.reply.text} hasImage={message.reply.has_image} /> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={`${t.actions}: ${message.text || t.photoSelected}`}
-          accessibilityState={{ expanded: actionsId === message.id }}
-          onLongPress={() => setActionsId(message.id)}
-          accessibilityActions={[{ name: 'activate', label: t.actions }]}
-          onAccessibilityAction={() => setActionsId(message.id)}
-          onPress={({ nativeEvent }) => {
-            if ('detail' in nativeEvent && nativeEvent.detail === 0) setActionsId(message.id);
-          }}>
-          {message.text ? <Text>{message.text}</Text> : null}
-        </Pressable>
-        {links(message)}
         {message.has_image ? <MessagePhoto token={token} path={`${path}${message.id}/image/`} language={language}
           active={active && foreground && !pickingPhoto && removeId === null}
           onOpenChange={setViewingPhoto} onLongPress={() => setActionsId(message.id)} /> : null}
+        {message.text ? <Text>{message.text}</Text> : null}
+        {links(message)}
         {Object.keys(message.reactions).length ? <ReactionPicker language={language} reactions={message.reactions} ownReaction={message.own_reaction}
           canWrite={canWrite} disabled={busy} expanded={expandedEmoji === message.id}
           onlyUsed reactors={message.reactors} avatars={avatars.values}
@@ -487,6 +545,11 @@ export default function MessageThread({ token, path, language, active, firstUnre
           }).then(() => {}))} /> : null}
         {actionsId === message.id ? <MessageActions language={language} onClose={() => setActionsId(null)} actions={[
           ...(canWrite ? [{ label: t.reply, onPress: () => { setActionsId(null); setEdit(null); setReply(message); setText(''); } }] : []),
+          ...(!message.own && !offline.offline && (privateChat || replyPrivately) ? [{ label: t.replyPrivate, onPress: () => {
+            setActionsId(null);
+            if (privateChat) { setEdit(null); setReply(message); setText(''); }
+            else replyPrivately?.(message.user_id);
+          }, disabled: privateChat && !canWrite }] : []),
           { label: t.forward, onPress: () => { setForwardId(message.id); setActionsId(null); } },
           ...(message.text ? [{ label: t.copy, onPress: () => {
             void Clipboard.setStringAsync(message.text).then(() => setActionsId(null)).catch((cause) => {
@@ -525,7 +588,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
           <Text key={item.user_id} style={styles.meta}>{item.emoji} {item.name?.trim() || t.member.replace('{id}', String(item.user_id))}</Text>) : null}
         <MessageStamp createdAt={message.created_at} language={language}
           receipt={privateChat && message.own ? <ReadReceipt read={!!message.peer_read} label={message.peer_read ? t.read : t.sent} /> : undefined} />
-      </View></Fragment>)}
+      </Pressable></Fragment>)}
     </ScrollView>
     {later && messages.length ? button(t.later, () => void run(async () => {
       const page = await load({ after: messages[messages.length - 1].id });
@@ -542,7 +605,12 @@ export default function MessageThread({ token, path, language, active, firstUnre
           onPress={() => void choosePhoto()} style={messageStyles.composerButton}>
           <Text accessible={false} style={styles.composerIcon}>📎</Text>
         </Pressable> : null}
-        <TextInput accessibilityLabel={t.input} placeholder={t.input} value={text} onChangeText={setText} multiline maxLength={5000} style={[styles.input, messageStyles.composerInput]} />
+        <View style={messageStyles.composerField}>
+          {photo && edit === null ? <DraftPhoto image={photo} language={language} disabled={busy}
+            onRemove={() => setPhoto(null)} /> : null}
+          <TextInput accessibilityLabel={t.input} placeholder={t.input} value={text} onChangeText={setText}
+            multiline maxLength={5000} style={messageStyles.draftInput} />
+        </View>
         <Pressable accessibilityRole="button" accessibilityLabel={edit === null ? t.send : t.save}
           disabled={busy || (!text.trim() && (edit !== null || !photo))}
           onPress={() => void run(async () => {
@@ -555,9 +623,6 @@ export default function MessageThread({ token, path, language, active, firstUnre
           <Text accessible={false} style={styles.composerIcon}>➤</Text>
         </Pressable>
       </View>
-      {photo && edit === null ? <><Text style={styles.muted}>{t.photoSelected}</Text>
-        {button(t.removePhoto, () => setPhoto(null))}
-      </> : null}
       {photoError ? <Text accessibilityRole="alert" style={styles.error}>{t.photoError}</Text> : null}
     </> : null}
     </>}
@@ -566,6 +631,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
 
 const styles = StyleSheet.create({
   container: { gap: 10 },
+  options: { minHeight: 44, padding: 8, alignSelf: 'flex-end', justifyContent: 'center' },
   timeline: { maxHeight: 420 },
   messageHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   author: { flex: 1 },

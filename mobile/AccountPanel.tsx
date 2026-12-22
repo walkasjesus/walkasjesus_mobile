@@ -11,6 +11,7 @@ import { theme } from './theme';
 import { NotificationSettings } from './notifications';
 import PrivacySettings from './PrivacySettings';
 import MessagesPanel from './MessagesPanel';
+import type { PrivateReplyRequest } from './PrivateReplyNavigation';
 import { parseConversationList } from './conversations';
 import { parsePrivateConversations } from './privateChatData';
 import { useNotificationSettings } from './notifications';
@@ -48,6 +49,7 @@ type Props = {
   onNavigationLoaded: (token: string, navigation: GroupNavigation) => void;
   welcomeRevision: number;
   welcomeGroup: { noticeId: number; groupId: number } | null;
+  replyRequest: PrivateReplyRequest | null; onReplyHandled: (request: PrivateReplyRequest) => void;
 };
 type Mode = 'login' | 'register' | 'forgot' | 'resend' | 'link';
 type Link = { action: 'verify' | 'reset'; uid: string; token: string };
@@ -201,7 +203,8 @@ function storedSession(value: string): Session {
 
 export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupDrawingChange, section, groupVisible, messagesVisible,
   onNavigate, onStatusChange, onMessagesStatusChange, onSessionChange, onAvatarChange, onRevealMessageThread, onMeasureMessageScreen,
-  stepNotices, onReadStepNotices, onRefreshStepNotices, requestJump, onNavigationLoaded, welcomeRevision, welcomeGroup }: Props) {
+  stepNotices, onReadStepNotices, onRefreshStepNotices, requestJump, onNavigationLoaded, welcomeRevision, welcomeGroup,
+  replyRequest, onReplyHandled }: Props) {
   const t = messages[language];
   const offline = useOffline();
   const { values: notificationPreferences } = useNotificationSettings();
@@ -653,6 +656,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       )}
     </View>
     {section === 'messages' && session ? <MessagesPanel key={`${session.token}:${offline.dataRevision}`} token={session.token}
+      replyRequest={replyRequest} onReplyHandled={onReplyHandled}
       groupId={navigation?.last_group_id ?? null} navigationLoading={!navigation && !navigationError}
       navigationError={!navigation && navigationError} onRetryNavigation={() => setNavigationAttempt((value) => value + 1)}
       language={language} active={messagesVisible} unreadCounts={messageCounts}

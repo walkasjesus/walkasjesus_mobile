@@ -1,9 +1,44 @@
 import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Language } from './catalog';
 import { Text } from './ReadableText';
 import { theme } from './theme';
 import { messageDate, messageTime } from './messageDates';
+
+export type ThreadHeading = {
+  title: string; avatar: ReactNode; onBack: () => void;
+  actions?: { label: string; onPress: () => void; disabled?: boolean }[];
+};
+
+export function ConversationHeader({ title, avatar, onBack, language, onMenu, menuOpen }: ThreadHeading & {
+  language: Language; onMenu: () => void; menuOpen: boolean;
+}) {
+  return <View style={styles.header}>
+    <Pressable accessibilityRole="button" accessibilityLabel={language === 'nl' ? 'Terug naar berichtenoverzicht' : 'Back to message overview'}
+      onPress={onBack} style={styles.circle}><Text accessible={false} style={styles.headerIcon}>←</Text></Pressable>
+    <View style={styles.identity}>
+      {avatar}
+      <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title}</Text>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={language === 'nl' ? 'Gespreksopties' : 'Conversation options'}
+      accessibilityState={{ expanded: menuOpen }} onPress={onMenu} style={styles.circle}>
+      <Text accessible={false} style={styles.headerIcon}>⋯</Text>
+    </Pressable>
+  </View>;
+}
+
+export function DraftPhoto({ image, language, onRemove, disabled }: {
+  image: string; language: Language; onRemove: () => void; disabled?: boolean;
+}) {
+  return <View style={styles.draftPhoto}>
+    <Image source={{ uri: `data:image/jpeg;base64,${image}` }} resizeMode="contain" style={styles.thumbnail}
+      accessibilityLabel={language === 'nl' ? 'Voorbeeld van gekozen foto' : 'Selected photo preview'} />
+    <Pressable accessibilityRole="button" accessibilityLabel={language === 'nl' ? 'Gekozen foto verwijderen' : 'Remove selected photo'}
+      disabled={disabled} onPress={onRemove} style={styles.removePhoto}>
+      <Text accessible={false} style={styles.headerIcon}>×</Text>
+    </Pressable>
+  </View>;
+}
 
 export function MessageStamp({ createdAt, language, receipt }: { createdAt: string; language: Language; receipt?: ReactNode }) {
   return <View style={styles.stamp}>
@@ -44,7 +79,9 @@ export function ReadReceipt({ read, label }: { read: boolean; label: string }) {
 
 export const messageStyles = StyleSheet.create({
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 0, marginHorizontal: -8 },
-  composerInput: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 140, paddingHorizontal: 6 },
+  composerField: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: theme.line, borderRadius: 8,
+    backgroundColor: theme.surface, overflow: 'hidden' },
+  draftInput: { minHeight: 44, maxHeight: 140, padding: 6, color: theme.ink, textAlignVertical: 'top' },
   composerButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   bubble: { width: '85%', alignSelf: 'flex-start', borderWidth: 1, borderColor: theme.line, borderRadius: 10,
     borderBottomLeftRadius: 2, padding: 10, gap: 5, marginBottom: 8, backgroundColor: theme.surface },
@@ -53,6 +90,16 @@ export const messageStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  circle: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: theme.line,
+    backgroundColor: theme.surface, alignItems: 'center', justifyContent: 'center' },
+  headerIcon: { color: theme.goldDark, fontSize: 24 },
+  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, padding: 6, borderWidth: 1, borderColor: theme.line, borderRadius: 8, backgroundColor: theme.surface },
+  title: { flexShrink: 1, color: theme.heading, fontWeight: '600', fontSize: 14 },
+  draftPhoto: { alignSelf: 'flex-start', margin: 6, maxWidth: '100%', flexDirection: 'row', alignItems: 'flex-start' },
+  thumbnail: { width: 96, height: 76, borderRadius: 5, backgroundColor: theme.background },
+  removePhoto: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   stamp: { flexDirection: 'row', gap: 5, justifyContent: 'flex-end', alignItems: 'center', alignSelf: 'flex-end' },
   time: { fontSize: 11, color: theme.muted },
   day: { alignSelf: 'center', backgroundColor: '#eeeae0', borderRadius: 12, paddingVertical: 4, paddingHorizontal: 10, marginVertical: 10 },

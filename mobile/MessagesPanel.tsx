@@ -9,6 +9,7 @@ import PrivateConversations from './PrivateConversations';
 import { Text } from './ReadableText';
 import { theme } from './theme';
 import { CornerBadge } from './StatusIndicators';
+import type { PrivateReplyRequest } from './PrivateReplyNavigation';
 
 const copy = {
   en: {
@@ -30,18 +31,25 @@ type Props = {
   navigationLoading: boolean; navigationError: boolean; onRetryNavigation: () => void;
   onOpenGroups: () => void; onUnreadChanged: () => void; onRevealMessageThread: (y: number) => void;
   unreadCounts: { channels: number; private: number } | null;
+  replyRequest: PrivateReplyRequest | null; onReplyHandled: (request: PrivateReplyRequest) => void;
   onMeasureMessageScreen: (callback: (top: number, bottom: number) => void) => void;
 };
 
 export default function MessagesPanel({ token, groupId, language, active, navigationLoading, navigationError,
-  onRetryNavigation, onOpenGroups, onUnreadChanged, onRevealMessageThread, onMeasureMessageScreen, unreadCounts }: Props) {
+  onRetryNavigation, onOpenGroups, onUnreadChanged, onRevealMessageThread, onMeasureMessageScreen, unreadCounts,
+  replyRequest, onReplyHandled }: Props) {
   const t = copy[language];
-  const [tab, setTab] = useState<'channels' | 'private'>('channels');
+  const [tab, setTab] = useState<'channels' | 'private'>(replyRequest ? 'private' : 'channels');
+  const [threadOpen, setThreadOpen] = useState(false);
   const [group, setGroup] = useState<GroupDetail | null>(null);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (replyRequest) setTab('private');
+  }, [replyRequest]);
 
   useEffect(() => {
     let current = true;
@@ -64,6 +72,7 @@ export default function MessagesPanel({ token, groupId, language, active, naviga
   }, [token, groupId, active, attempt]);
 
   return <View style={styles.container}>
+    {!threadOpen ? <>
     <Text accessibilityRole="header" style={styles.heading}>{t.title}</Text>
     <View accessibilityRole="tablist" style={styles.tabs}>
       {(['channels', 'private'] as const).map((value) => <Pressable key={value} accessibilityRole="tab"
@@ -75,6 +84,7 @@ export default function MessagesPanel({ token, groupId, language, active, naviga
         <CornerBadge count={unreadCounts?.[value] ?? 0} />
       </Pressable>)}
     </View>
+    </> : null}
     {tab === 'channels' ? <>
       {groupId === null && !navigationLoading && !navigationError ? <>
         <Text style={styles.muted}>{t.noGroup}</Text>
@@ -95,9 +105,12 @@ export default function MessagesPanel({ token, groupId, language, active, naviga
         </Pressable>
       </View> : null}
       {group ? <GroupConversations key={group.group.id} token={token} groupId={group.group.id} language={language}
+        onThreadChange={setThreadOpen}
         leader={group.leader} treatments={treatments} active={active} onUnreadChanged={onUnreadChanged}
         onRevealThread={onRevealMessageThread} onMeasureScreen={onMeasureMessageScreen} /> : null}
     </> : <PrivateConversations token={token} groupId={groupId} language={language} active={active}
+      replyRequest={replyRequest} onReplyHandled={onReplyHandled}
+      onThreadChange={setThreadOpen}
       onUnreadChanged={onUnreadChanged} onRevealThread={onRevealMessageThread} onMeasureScreen={onMeasureMessageScreen} />}
   </View>;
 }

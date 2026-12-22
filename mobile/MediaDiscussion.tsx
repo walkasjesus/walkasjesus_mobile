@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
@@ -12,7 +12,8 @@ import ReactionPicker from './ReactionPicker';
 import { theme } from './theme';
 import { useNotificationSettings } from './notifications';
 import Avatar, { useAvatars } from './Avatar';
-import { MessageActions, MessageDay, MessageStamp, messageStyles } from './MessagePresentation';
+import { DraftPhoto, MessageActions, MessageDay, MessageStamp, messageStyles } from './MessagePresentation';
+import { PrivateReplyNavigation } from './PrivateReplyNavigation';
 import { messageDay } from './messageDates';
 import { imageUploadData } from './imageUploads';
 import { offlineClient } from './offline';
@@ -28,7 +29,7 @@ const copy = {
     loading: 'Loading comments and questions…', error: 'Could not load or save comments and questions. Please try again.',
     retry: 'Try again', emptyComments: 'No comments yet.', emptyQuestions: 'No questions yet.', member: 'Member {id}',
     comments: 'Comments', questions: 'Questions', groupQuestions: 'Group questions', question: 'Question',
-    comment: 'Comment', answer: 'Answer', reply: 'Reply',
+    comment: 'Comment', answer: 'Answer', reply: 'Reply', replyPrivate: 'Reply privately',
     cancelReply: 'Cancel reply', edit: 'Edit', cancelEdit: 'Cancel editing',
     remove: 'Delete', confirmRemove: 'Delete this message? Former members may still see their previously accessible version.',
     commentInput: 'Your comment', questionInput: 'Your question', replyInput: 'Your reply', editInput: 'Edit message',
@@ -37,16 +38,16 @@ const copy = {
     readOnly: 'You can read your accessible history.',
     whoReacted: 'Who reacted', hideReactions: 'Hide reactions', loadingReactions: 'Loading reactions…',
     reactionError: 'Could not load reactions. Please try again.', noReactions: 'No reactions yet.',
-    actions: 'Message actions', copy: 'Copy', forward: 'Forward', photo: 'Add photo', removePhoto: 'Remove photo',
+    actions: 'Message actions', copy: 'Copy', forward: 'Forward', photo: 'Add photo',
     react: 'Choose a reaction',
-    photoSelected: 'Photo selected', avatarError: 'Some avatars could not be loaded.',
+    photoMessage: 'Photo', avatarError: 'Some avatars could not be loaded.',
     photoError: 'Choose a JPEG, PNG or WebP up to 10 MB. Large photos are reduced automatically.',
   },
   nl: {
     loading: 'Reacties en vragen laden…', error: 'Reacties en vragen konden niet worden geladen of opgeslagen. Probeer opnieuw.',
     retry: 'Opnieuw proberen', emptyComments: 'Nog geen reacties.', emptyQuestions: 'Nog geen vragen.', member: 'Lid {id}',
     comments: 'Reacties', questions: 'Vragen', groupQuestions: 'Vragen van de groep', question: 'Vraag',
-    comment: 'Reactie', answer: 'Antwoord', reply: 'Beantwoorden',
+    comment: 'Reactie', answer: 'Antwoord', reply: 'Antwoord', replyPrivate: 'Antwoord privé',
     cancelReply: 'Antwoord annuleren', edit: 'Bewerken', cancelEdit: 'Bewerken annuleren',
     remove: 'Verwijderen', confirmRemove: 'Dit bericht verwijderen? Oud-leden kunnen hun eerder toegankelijke versie nog zien.',
     commentInput: 'Je reactie', questionInput: 'Je vraag', replyInput: 'Je antwoord', editInput: 'Bericht bewerken',
@@ -55,9 +56,9 @@ const copy = {
     readOnly: 'Je kunt je toegankelijke geschiedenis lezen.',
     whoReacted: 'Wie reageerde', hideReactions: 'Reacties verbergen', loadingReactions: 'Reacties laden…',
     reactionError: 'Reacties konden niet worden geladen. Probeer opnieuw.', noReactions: 'Nog geen reacties.',
-    actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen', photo: 'Foto toevoegen', removePhoto: 'Foto verwijderen',
+    actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen', photo: 'Foto toevoegen',
     react: 'Kies een reactie',
-    photoSelected: 'Foto gekozen', avatarError: 'Sommige avatars konden niet worden geladen.',
+    photoMessage: 'Foto', avatarError: 'Sommige avatars konden niet worden geladen.',
     photoError: 'Kies een JPEG, PNG of WebP van maximaal 10 MB. Grote foto’s worden automatisch verkleind.',
   },
 } as const;
@@ -78,6 +79,7 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
   questionsUnread, onQuestionsRead }: Props) {
   const t = copy[language];
   const offline = useOffline();
+  const replyPrivately = useContext(PrivateReplyNavigation);
   const canWrite = remoteCanWrite && !offline.offline;
   const [report, setReport] = useState<ReportTarget | null>(null);
   const { values: notificationPreferences } = useNotificationSettings();
@@ -312,25 +314,24 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                         <Fragment key={message.id}>
                         {messageIndex === 0 || messageDay(message.created_at) !== messageDay(messages[messageIndex - 1].created_at)
                           ? <MessageDay createdAt={message.created_at} language={language} /> : null}
-                        <View style={[messageStyles.bubble, message.own && messageStyles.own]}>
+                        <Pressable accessibilityRole="button" accessibilityLabel={`${t.actions}: ${message.text || t.photoMessage}`}
+                          accessibilityState={{ expanded: actionsId === message.id }}
+                          onLongPress={() => setActionsId(message.id)}
+                          accessibilityActions={[{ name: 'activate', label: t.actions }]}
+                          onAccessibilityAction={() => setActionsId(message.id)}
+                          onPress={(event) => {
+                            if (event.target === event.currentTarget && 'detail' in event.nativeEvent && event.nativeEvent.detail === 0) setActionsId(message.id);
+                          }}
+                          style={[messageStyles.bubble, message.own && messageStyles.own]}>
                           <View style={styles.messageHeader}>
                             <Avatar name={message.name} data={avatars.values[message.user_id]} />
                             <Text style={[styles.meta, styles.messageAuthor]}>{memberName(message.user_id, message.name)} · {value === 'question' && parent ? t.answer : t[message.kind]}</Text>
                           </View>
                           {parent ? <ReplyQuote language={language} name={memberName(parent.user_id, parent.name)}
                             text={parent.text} hasImage={parent.has_image} /> : null}
-                          <Pressable accessibilityRole="button" accessibilityLabel={`${t.actions}: ${message.text || t.photoSelected}`}
-                            accessibilityState={{ expanded: actionsId === message.id }}
-                            onLongPress={() => setActionsId(message.id)}
-                            accessibilityActions={[{ name: 'activate', label: t.actions }]}
-                            onAccessibilityAction={() => setActionsId(message.id)}
-                            onPress={({ nativeEvent }) => {
-                              if ('detail' in nativeEvent && nativeEvent.detail === 0) setActionsId(message.id);
-                            }}>
-                            {message.text ? <Text style={styles.body}>{message.text}</Text> : null}
-                          </Pressable>
                           {message.has_image ? <MessagePhoto token={token} language={language} active={expanded}
                             path={`${discussionPath}${message.id}/image/`} onLongPress={() => setActionsId(message.id)} /> : null}
+                          {message.text ? <Text style={styles.body}>{message.text}</Text> : null}
                           {message.reactors.length ? <ReactionPicker language={language}
                             reactions={message.reactors.reduce<Record<string, number>>((counts, item) => {
                               counts[item.emoji] = (counts[item.emoji] ?? 0) + 1; return counts;
@@ -345,6 +346,9 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                                 ...(current[value].editId ? restoreDraft(current[value]) : current[value]), editId: null,
                                 reply: { id: message.id, userId: message.user_id, name: message.name },
                               } }));
+                            } }] : []),
+                            ...(!message.own && !offline.offline && replyPrivately ? [{ label: t.replyPrivate, onPress: () => {
+                              setActionsId(null); replyPrivately(message.user_id);
                             } }] : []),
                             { label: t.forward, onPress: () => { setActionsId(null); setForwardId(message.id); } },
                             ...(message.text ? [{ label: t.copy, onPress: () => {
@@ -375,7 +379,7 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                             imagePath={message.has_image ? `${discussionPath}${message.id}/image/` : undefined}
                             onClose={() => setForwardId(null)} /> : null}
                           <MessageStamp createdAt={message.created_at} language={language} />
-                        </View></Fragment>
+                        </Pressable></Fragment>
                       );
                     })}
                     {canWrite ? (
@@ -394,10 +398,14 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                             onPress={() => void choosePhoto(value)} style={messageStyles.composerButton}>
                             <Text accessible={false} style={styles.composerIcon}>📎</Text>
                           </Pressable> : null}
+                          <View style={messageStyles.composerField}>
+                          {photos[value] && !draft.editId ? <DraftPhoto image={photos[value]} language={language} disabled={busy}
+                            onRemove={() => setPhotos((current) => ({ ...current, [value]: null }))} /> : null}
                           <TextInput value={draft.text} onChangeText={(text) => setDrafts((current) => ({
                             ...current, [value]: { ...current[value], text },
                           }))} accessibilityLabel={draft.editId ? t.editInput : draft.reply ? t.replyInput : value === 'comment' ? t.commentInput : t.questionInput}
-                            multiline maxLength={5000} editable={!busy} style={[styles.input, messageStyles.composerInput]} />
+                            multiline maxLength={5000} editable={!busy} style={messageStyles.draftInput} />
+                          </View>
                           <Pressable accessibilityRole="button" accessibilityLabel={draft.editId ? t.save : t.send}
                             disabled={busy || (!draft.text.trim() && (draft.editId !== null || !photos[value]))}
                             onPress={() => void submit(draft.editId ? { id: draft.editId, text: draft.text } : {
@@ -408,12 +416,6 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                             <Text accessible={false} style={[styles.composerIcon, (busy || (!draft.text.trim() && (draft.editId !== null || !photos[value]))) && styles.disabled]}>➤</Text>
                           </Pressable>
                         </View>
-                        {photos[value] && !draft.editId ? <View style={styles.choiceRow}>
-                          <Text style={styles.meta}>{t.photoSelected}</Text>
-                          <Pressable accessibilityRole="button" onPress={() => setPhotos((current) => ({ ...current, [value]: null }))}>
-                            <Text style={styles.action}>{t.removePhoto}</Text>
-                          </Pressable>
-                        </View> : null}
                       </>
                     ) : <Text style={styles.muted}>{t.readOnly}</Text>}
                   </>
@@ -450,8 +452,6 @@ const styles = StyleSheet.create({
   actionButton: { minHeight: 44, justifyContent: 'center' },
   action: { color: theme.goldDark, letterSpacing: 1 },
   disabled: { opacity: 0.45 },
-  input: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 140, borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10,
-    textAlignVertical: 'top', color: theme.ink, backgroundColor: theme.surface },
   composerIcon: { color: theme.goldDark, fontSize: 22 },
   actions: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 4 },
 });

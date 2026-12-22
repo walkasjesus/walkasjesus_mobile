@@ -82,7 +82,8 @@ const copy = {
     returningHistory: 'Returning member: the time between memberships remains hidden.',
     invitations: 'Invitations', noInvitations: 'No active invitations.', createInvite: 'Create invitation',
     share: 'Share invitation', revoke: 'Revoke invitation', inviteHelp: 'Invitations require a leader’s approval.',
-    treatments: 'Steps', noTreatments: 'No group steps yet.', active: 'Active', completed: 'Completed',
+    treatments: 'Steps', noTreatments: 'No steps in this section.', active: 'Active', completed: 'Completed',
+    newStepTab: 'New step', activeStepsTab: 'Active steps', completedStepsTab: 'Completed steps',
     selectStep: 'Select a step', search: 'Search step titles', noSteps: 'No matching steps.',
     choose: 'Select', complete: 'Complete step', openStep: 'Open saved step {number}: {title}',
     signInToJoin: 'Sign in to request to join',
@@ -142,7 +143,8 @@ const copy = {
     returningHistory: 'Terugkerend lid: de tijd tussen lidmaatschappen blijft verborgen.',
     invitations: 'Uitnodigingen', noInvitations: 'Geen actieve uitnodigingen.', createInvite: 'Uitnodiging maken',
     share: 'Uitnodiging delen', revoke: 'Uitnodiging intrekken', inviteHelp: 'Een leider moet een uitnodiging goedkeuren.',
-    treatments: 'Stappen', noTreatments: 'Nog geen groepsstappen.', active: 'Actief', completed: 'Afgerond',
+    treatments: 'Stappen', noTreatments: 'Geen stappen in dit onderdeel.', active: 'Actief', completed: 'Afgerond',
+    newStepTab: 'Nieuwe Stap', activeStepsTab: 'Actieve Stappen', completedStepsTab: 'Afgeronde stappen',
     selectStep: 'Stap kiezen', search: 'Zoek op staptitel', noSteps: 'Geen stappen gevonden.',
     choose: 'Kiezen', complete: 'Stap afronden', openStep: 'Open vastgelegde stap {number}: {title}',
     signInToJoin: 'Log in om deelname aan te vragen',
@@ -233,6 +235,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   const [proposalNotice, setProposalNotice] = useState<'' | 'proposalSent' | 'proposalWithdrawn' | 'proposalsSelected'>('');
   const [groupSection, setGroupSection] = useState<'personal' | 'manage'>('personal');
   const [personalTab, setPersonalTab] = useState<GroupTab>('steps');
+  const [stepTab, setStepTab] = useState<'new' | 'active' | 'completed'>('active');
   const [leaderTab, setLeaderTab] = useState<GroupTab>('requests');
   const [showProfile, setShowProfile] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -326,6 +329,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
     await groupRequest(token, 'groups/navigation/', 'PUT', { group_id: id });
     setGroupSection(management ? 'manage' : 'personal');
     setPersonalTab('steps');
+    setStepTab('active');
     setLeaderTab('requests');
     setSelectedProposals([]);
     onNavigationChanged();
@@ -831,6 +835,17 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {currentTab === 'steps' ? <>
               <Text accessibilityRole="header" style={styles.subheading}>{t.treatments}</Text>
               <Text style={styles.description}>{management ? t.leaderStepsHelp : t.stepsHelp}</Text>
+              <View accessibilityRole="tablist" style={styles.tabs}>
+                {([
+                  ['new', t.newStepTab], ['active', t.activeStepsTab], ['completed', t.completedStepsTab],
+                ] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab"
+                  accessibilityState={{ selected: stepTab === value }} aria-selected={stepTab === value}
+                  onPress={() => { setStepTab(value); setSelecting(false); setQuery(''); }}
+                  style={[interactionStyles.bar, styles.stepTab, stepTab === value && styles.activeTab]}>
+                  <Text style={styles.stepTabLabel}>{label}</Text>
+                </Pressable>)}
+              </View>
+              {stepTab === 'new' ? <>
               {button(selecting ? t.cancel : management ? t.selectStep : t.proposeStep, () => {
                 setSelecting(!selecting);
                 setQuery('');
@@ -891,30 +906,37 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 await loadDetail(detail.group.id);
                 setProposalNotice('proposalsSelected');
               }, true), true, !selectedProposals.length) : null}
-              {!treatments.length ? <Text style={styles.description}>{t.noTreatments}</Text> : null}
-              {treatments.map((item) => (
-                !management && token ? (
-                  <Pressable key={item.id} accessibilityRole="button"
+              </> : <>
+              {!treatments.some((item) => Boolean(item.completed_at) === (stepTab === 'completed'))
+                ? <Text style={styles.description}>{t.noTreatments}</Text> : null}
+              {treatments.filter((item) => Boolean(item.completed_at) === (stepTab === 'completed')).map((item) => {
+                const drawing = item.content[language].drawing;
+                return token ? (
+                <View key={item.id} style={styles.stepRow}>
+                  <Pressable accessibilityRole="button"
                     accessibilityLabel={t.openStep.replace('{number}', String(item.step_id)).replace('{title}', item.content[language].title)}
                     onPress={() => onOpenSnapshot(item.content, { token, groupId: detail.group.id, treatmentId: item.id })}
-                    style={[styles.card, styles.stepCard]}>
+                    style={[interactionStyles.bar, styles.stepCard]}>
+                    {drawing && !failedDrawings.includes(drawing.url)
+                      ? <Image source={{ uri: drawing.url }} style={styles.stepIcon} accessible={false}
+                        onError={() => {
+                          console.warn('Group step illustration could not be displayed');
+                          setFailedDrawings((current) => [...current, drawing.url]);
+                        }} />
+                      : <Text accessible={false} style={styles.stepFallback}>👣</Text>}
                     <View style={styles.stepText}>
-                      <Text style={styles.label}>{item.step_id}. {item.content[language].title}</Text>
-                      <Text style={styles.description}>{item.completed_at ? t.completed : t.active}</Text>
+                      <Text numberOfLines={2} style={styles.label}>{t.stepNumber.replace('{number}', String(item.step_id))}: {item.content[language].title}</Text>
                     </View>
                     <Text accessible={false} style={interactionStyles.barIcon}>›</Text>
                   </Pressable>
-                ) : (
-                  <View key={item.id} style={styles.card}>
-                    <Text style={styles.label}>{item.step_id}. {item.content[language].title}</Text>
-                    <Text style={styles.description}>{item.completed_at ? t.completed : t.active}</Text>
                     {management && !item.completed_at ? button(t.complete, () => setConfirm({ label: t.complete, run: async () => {
                       await groupRequest(token, `groups/${detail.group.id}/treatments/${item.id}/complete/`, 'POST');
                       await loadDetail(detail.group.id);
                     } })) : null}
-                  </View>
-                )
-              ))}
+                </View>
+                ) : null;
+              })}
+              </>}
               </> : null}
               </View>
             </View>
@@ -1044,6 +1066,11 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: '#a99b7c', borderRadius: 7, padding: 10, color: theme.ink, backgroundColor: theme.surface },
   logo: { width: 96, height: 128, marginTop: 6 },
   stepCard: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  stepRow: { gap: 6 },
+  stepIcon: { width: 36, height: 36, borderRadius: 18 },
+  stepFallback: { width: 36, textAlign: 'center', fontSize: 23 },
+  stepTab: { flexGrow: 1, flexBasis: '28%', width: 'auto', paddingHorizontal: 6 },
+  stepTabLabel: { color: theme.goldDark, fontSize: 12, textAlign: 'center' },
   stepText: { flex: 1, minWidth: 0 },
   proposalChoice: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   primaryButton: { backgroundColor: theme.softGold, borderColor: theme.goldDark },

@@ -20,7 +20,7 @@ const copy = {
   en: {
     messages: 'Messages', help: 'Choose a channel or start a conversation about a group step.',
     empty: 'No channels yet.', channel: 'New channel', create: 'Create channel', step: 'Step {number}: {title}',
-    back: 'All channels', loading: 'Loading channels…', error: 'Could not load or update channels. Try again.',
+    loading: 'Loading channels…', error: 'Could not load or update channels. Try again.',
     retry: 'Try again', unreadOne: '1 unread message', unread: '{count} unread messages',
     chooseIcon: 'Channel icon', chat: 'Chat', prayer: 'Prayer', book: 'Book', heart: 'Heart', people: 'People',
     chooseImage: 'Choose channel image', imageChosen: 'Channel image selected', retryImage: 'Retry image upload',
@@ -30,7 +30,7 @@ const copy = {
   nl: {
     messages: 'Berichten', help: 'Kies een kanaal of begin een gesprek over een groepsstap.',
     empty: 'Nog geen kanalen.', channel: 'Nieuw kanaal', create: 'Kanaal maken', step: 'Stap {number}: {title}',
-    back: 'Alle kanalen', loading: 'Kanalen laden…', error: 'Kanalen konden niet worden geladen of gewijzigd. Probeer opnieuw.',
+    loading: 'Kanalen laden…', error: 'Kanalen konden niet worden geladen of gewijzigd. Probeer opnieuw.',
     retry: 'Opnieuw proberen', unreadOne: '1 ongelezen bericht', unread: '{count} ongelezen berichten',
     chooseIcon: 'Kanaalpictogram', chat: 'Gesprek', prayer: 'Gebed', book: 'Boek', heart: 'Hart', people: 'Mensen',
     chooseImage: 'Kanaalafbeelding kiezen', imageChosen: 'Kanaalafbeelding gekozen', retryImage: 'Afbeelding opnieuw uploaden',
@@ -72,11 +72,12 @@ function ChannelAvatar({ item, token, path, drawing, language }: {
 type Props = {
   token: string; groupId: number; language: Language; leader: boolean; treatments: Treatment[]; active: boolean;
   onUnreadChanged?: () => void;
+  onThreadChange?: (open: boolean) => void;
   onRevealThread?: (y: number) => void;
   onMeasureScreen: (callback: (top: number, bottom: number) => void) => void;
 };
 
-export default function GroupConversations({ token, groupId, language, leader, treatments, active, onUnreadChanged, onRevealThread, onMeasureScreen }: Props) {
+export default function GroupConversations({ token, groupId, language, leader, treatments, active, onUnreadChanged, onRevealThread, onMeasureScreen, onThreadChange }: Props) {
   const t = copy[language];
   const { values: preferences } = useNotificationSettings();
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
@@ -95,7 +96,12 @@ export default function GroupConversations({ token, groupId, language, leader, t
   const base = `groups/${groupId}/conversations/`;
 
   useEffect(() => {
-    if (!active || selected) return;
+    onThreadChange?.(selected !== null);
+    return () => onThreadChange?.(false);
+  }, [selected !== null, onThreadChange]);
+
+  useEffect(() => {
+    if (!active || selected) { setLoading(false); return; }
     let current = true;
     let running = false;
     async function refresh(initial = false) {
@@ -171,20 +177,23 @@ export default function GroupConversations({ token, groupId, language, leader, t
   return <View style={styles.container}>
     <FeedbackDialog language={language} message={confirmImage ? t.confirmImage : ''}
       onClose={() => setConfirmImage(false)} onConfirm={() => { setConfirmImage(false); void chooseImage(); }} />
-    <Text accessibilityRole="header" style={styles.heading}>{t.messages}</Text>
+    {!selected ? <Text accessibilityRole="header" style={styles.heading}>{t.messages}</Text> : null}
     {imageError ? <Text accessibilityRole="alert" style={styles.error}>{t.imageError}</Text> : null}
     {loading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
     {error ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
       {button(t.retry, () => setAttempt((value) => value + 1))}
     </View> : null}
     {selected ? <>
-      {button(t.back, () => { setSelected(null); setPendingImage(null); setImageError(false); })}
-      <Text accessibilityRole="header" style={styles.title}>{title(selected)}</Text>
-      {leader && canWrite && selected.step_id === null ? <>
-        {button(t.chooseImage, () => selected.image_updated_at ? setConfirmImage(true) : void chooseImage())}
-        {pendingImage ? button(t.retryImage, () => void run(async () => uploadImage(selected, pendingImage))) : null}
-      </> : null}
       <MessageThread key={selected.id} token={token} path={`${base}${selected.id}/messages/`} language={language}
+        heading={{ title: title(selected),
+          avatar: <ChannelAvatar item={selected} token={token} path={base}
+            drawing={treatments.find((item) => item.step_id === selected.step_id)?.content[language].drawing?.url} language={language} />,
+          onBack: () => { setSelected(null); setPendingImage(null); setImageError(false); },
+          actions: leader && canWrite && selected.step_id === null ? [
+            { label: t.chooseImage, onPress: () => selected.image_updated_at ? setConfirmImage(true) : void chooseImage(), disabled: busy },
+            ...(pendingImage ? [{ label: t.retryImage, onPress: () => void run(async () => uploadImage(selected, pendingImage)), disabled: busy }] : []),
+          ] : [],
+        }}
         active={active && !confirmImage && !pickingImage} firstUnread={selected.first_unread} onUnreadChanged={() => onUnreadChanged?.()}
         onReveal={onRevealThread} onMeasureScreen={onMeasureScreen} />
     </> : <>
@@ -236,7 +245,6 @@ export default function GroupConversations({ token, groupId, language, leader, t
 const styles = StyleSheet.create({
   container: { gap: 10 },
   heading: { fontSize: 22, fontWeight: '700', color: theme.ink },
-  title: { fontSize: 18, fontWeight: '700', color: theme.ink },
   muted: { color: theme.muted },
   error: { color: theme.error },
   input: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, color: theme.ink, backgroundColor: theme.surface },

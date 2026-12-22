@@ -23,7 +23,7 @@ const copy = {
     noGroups: 'Join a group to use the calendar.',
     group: 'Group', event: 'Meeting', poll: 'Date poll', create: 'Plan something', close: 'Close',
     option: 'Date option', yes: 'Yes', maybe: 'Maybe', no: 'No',
-    attendance: 'Are you coming?', votes: 'Availability', confirm: 'Choose this date', confirmHelp: 'This closes the poll and creates the meeting. Attendance must then be confirmed separately.',
+    attendance: 'Are you coming?', votes: 'Availability', confirm: 'Choose this date', confirmAction: 'Confirm', confirmHelp: 'This closes the poll and creates the meeting. Attendance must then be confirmed separately.',
     cancel: 'Cancel meeting', cancelConfirm: 'Cancel this meeting for the whole group?', confirmCancel: 'Yes, cancel meeting',
     cancelled: 'Cancelled', edit: 'Edit', export: 'Add to phone calendar', unread: 'New updates',
     noAnswers: 'No responses yet.', done: 'Saved.', downloaded: 'Calendar file downloaded.', exportOpened: 'Calendar form opened.',
@@ -41,7 +41,7 @@ const copy = {
     noGroups: 'Word lid van een groep om de agenda te gebruiken.',
     group: 'Groep', event: 'Afspraak', poll: 'Datumpoll', create: 'Iets plannen', close: 'Sluiten',
     option: 'Datumoptie', yes: 'Ja', maybe: 'Misschien', no: 'Nee',
-    attendance: 'Ben je erbij?', votes: 'Beschikbaarheid', confirm: 'Deze datum kiezen', confirmHelp: 'Dit sluit de poll en maakt de afspraak. Aanwezigheid geef je daarna apart aan.',
+    attendance: 'Ben je erbij?', votes: 'Beschikbaarheid', confirm: 'Deze datum kiezen', confirmAction: 'Bevestigen', confirmHelp: 'Dit sluit de poll en maakt de afspraak. Aanwezigheid geef je daarna apart aan.',
     cancel: 'Afspraak annuleren', cancelConfirm: 'Deze afspraak annuleren voor de hele groep?', confirmCancel: 'Ja, afspraak annuleren',
     cancelled: 'Geannuleerd', edit: 'Wijzigen', export: 'Toevoegen aan telefoonagenda', unread: 'Nieuwe updates',
     noAnswers: 'Nog geen reacties.', done: 'Opgeslagen.', downloaded: 'Agendabestand gedownload.', exportOpened: 'Agendaformulier geopend.',
@@ -269,7 +269,7 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
               <Button label={t.confirm} disabled={busy} action={() => setConfirmOption({ entry: entry.id, option: option.id })} />
               {confirmOption?.entry === entry.id && confirmOption.option === option.id ? <View style={styles.slot}>
                 <Text>{t.confirmHelp}</Text><View style={styles.row}>
-                  <Button label={t.confirm} disabled={busy} action={() => action(entry, { action: 'confirm', option_id: option.id })} />
+                  <Button label={t.confirmAction} disabled={busy} action={() => action(entry, { action: 'confirm', option_id: option.id })} />
                   <Button label={t.close} disabled={busy} action={() => setConfirmOption(null)} />
                 </View></View> : null}
             </> : null}

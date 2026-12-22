@@ -11,13 +11,11 @@ import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
 import { CornerBadge } from './StatusIndicators';
 import Avatar, { useAvatars } from './Avatar';
-import { blockPage } from './privacyData';
-import { useOffline } from './useOffline';
-import FeedbackDialog from './FeedbackDialog';
+import type { PrivateReplyRequest } from './PrivateReplyNavigation';
 
 const copy = {
   en: {
-    heading: 'Private messages', back: 'All private messages', empty: 'No private conversations yet.',
+    heading: 'Private messages', empty: 'No private conversations yet.',
     loading: 'Loading private messages…', error: 'Could not load or update private messages. Try again.',
     unavailable: 'This recipient is unavailable or has not allowed a new private conversation.',
     retry: 'Try again', new: 'New private message', members: 'Group members',
@@ -26,7 +24,7 @@ const copy = {
     unreadOne: '1 unread message', unread: '{count} unread messages', avatarError: 'Some avatars could not be loaded.',
   },
   nl: {
-    heading: 'Privéberichten', back: 'Alle privéberichten', empty: 'Nog geen privégesprekken.',
+    heading: 'Privéberichten', empty: 'Nog geen privégesprekken.',
     loading: 'Privéberichten laden…', error: 'Privéberichten konden niet worden geladen of gewijzigd. Probeer opnieuw.',
     unavailable: 'Deze ontvanger is niet beschikbaar of heeft een nieuw privégesprek niet toegestaan.',
     retry: 'Opnieuw proberen', new: 'Nieuw privébericht', members: 'Groepsleden',
@@ -39,14 +37,14 @@ const copy = {
 type Props = {
   token: string; groupId: number | null; language: Language; active: boolean; onUnreadChanged: () => void;
   onRevealThread?: (y: number) => void;
+  onThreadChange?: (open: boolean) => void;
+  replyRequest: PrivateReplyRequest | null; onReplyHandled: (request: PrivateReplyRequest) => void;
   onMeasureScreen: (callback: (top: number, bottom: number) => void) => void;
 };
 
-export default function PrivateConversations({ token, groupId, language, active, onUnreadChanged, onRevealThread, onMeasureScreen }: Props) {
+export default function PrivateConversations({ token, groupId, language, active, onUnreadChanged, onRevealThread, onMeasureScreen, onThreadChange,
+  replyRequest, onReplyHandled }: Props) {
   const t = copy[language];
-  const offline = useOffline();
-  const [blocked, setBlocked] = useState<boolean | null>(null);
-  const [confirmBlock, setConfirmBlock] = useState(false);
   const { values: preferences } = useNotificationSettings();
   const [conversations, setConversations] = useState<PrivateConversation[] | null>(null);
   const [recipients, setRecipients] = useState<PrivateRecipient[]>([]);
@@ -61,21 +59,33 @@ export default function PrivateConversations({ token, groupId, language, active,
   const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const base = 'private-conversations/';
-  const avatars = useAvatars(token, [...(conversations?.map((item) => item.other.id) ?? []), ...recipients.map((item) => item.id)]);
+  const avatars = useAvatars(token, [...(conversations?.map((item) => item.other.id) ?? []), ...recipients.map((item) => item.id),
+    ...(selected ? [selected.other.id] : [])]);
 
   useEffect(() => {
+    if (!replyRequest) return;
     let current = true;
-    setBlocked(null);
-    if (selected) {
-      groupRequest(token, `accounts/blocks/?user_id=${selected.other.id}`).then(blockPage).then((value) => {
-        if (current) setBlocked(value.blocks.includes(selected.other.id));
-      }).catch(() => { if (current) setError(true); });
-    }
+    setSelected(null);
+    setBusy(true);
+    setUnavailable(false);
+    groupRequest(token, base, 'POST', { user_id: replyRequest.userId }).then(parsePrivateConversation).then((value) => {
+      if (current) { setSelected(value); setCreating(false); onUnreadChanged(); }
+    }).catch((cause) => {
+      console.warn('Private reply could not be opened:', cause);
+      if (current) setUnavailable(true);
+    }).finally(() => {
+      if (current) { setBusy(false); onReplyHandled(replyRequest); }
+    });
     return () => { current = false; };
-  }, [selected?.id, token]);
+  }, [replyRequest, token]);
 
   useEffect(() => {
-    if (!active || selected) return;
+    onThreadChange?.(selected !== null);
+    return () => onThreadChange?.(false);
+  }, [selected !== null, onThreadChange]);
+
+  useEffect(() => {
+    if (!active || selected) { setLoading(false); return; }
     let current = true;
     let running = false;
     async function refresh(initial = false) {
@@ -138,17 +148,8 @@ export default function PrivateConversations({ token, groupId, language, active,
   const name = (person: PrivateRecipient) => person.name.trim() || t.member.replace('{id}', String(person.id));
 
   return <View style={styles.container}>
-    <FeedbackDialog language={language} message={!confirmBlock ? '' : language === 'nl'
-      ? 'Dit account blokkeren? Nieuwe privéberichten en bijbehorende meldingen stoppen in beide richtingen. Bestaande geschiedenis en groepsbijdragen blijven zichtbaar.'
-      : 'Block this account? New private messages and their notifications stop in both directions. Existing history and group contributions remain visible.'}
-      onClose={() => setConfirmBlock(false)} onConfirm={() => {
-        if (!selected || busy) return;
-        setConfirmBlock(false); setBusy(true); setError(false);
-        groupRequest(token, 'accounts/blocks/', 'POST', { user_id: selected.other.id }).then(() => {
-          setBlocked(true); onUnreadChanged();
-        }).catch(() => setError(true)).finally(() => setBusy(false));
-      }} />
-    <Text accessibilityRole="header" style={styles.heading}>{t.heading}</Text>
+    {!selected ? <Text accessibilityRole="header" style={styles.heading}>{t.heading}</Text> : null}
+    {replyRequest && busy ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
     {loading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
     {error ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
       {button(t.retry, () => setAttempt((value) => value + 1))}
@@ -156,18 +157,11 @@ export default function PrivateConversations({ token, groupId, language, active,
     {unavailable ? <Text accessibilityRole="alert" style={styles.error}>{t.unavailable}</Text> : null}
     {avatars.error ? <Text accessibilityRole="alert" style={styles.error}>{t.avatarError}</Text> : null}
     {selected ? <>
-      {button(t.back, () => { setSelected(null); setUnavailable(false); })}
-      <Text accessibilityRole="header" style={styles.title}>{name(selected.other)}</Text>
-      {blocked !== null ? button(language === 'nl' ? blocked ? 'Account deblokkeren' : 'Account blokkeren' :
-        blocked ? 'Unblock account' : 'Block account', () => {
-          if (!blocked) { setConfirmBlock(true); return; }
-          setBusy(true); setError(false);
-          groupRequest(token, `accounts/blocks/${selected.other.id}/`, 'DELETE').then(() => {
-            setBlocked(false); onUnreadChanged();
-          }).catch(() => setError(true)).finally(() => setBusy(false));
-        }, offline.offline) : null}
-      <MessageThread key={`${selected.id}:${blocked}`} token={token} path={`${base}${selected.id}/messages/`} language={language}
-        active={active} firstUnread={selected.first_unread} privateChat canMarkRead={blocked === false} onUnreadChanged={onUnreadChanged}
+      <MessageThread key={selected.id} token={token} path={`${base}${selected.id}/messages/`} language={language}
+        heading={{ title: name(selected.other), avatar: <Avatar name={selected.other.name} data={avatars.values[selected.other.id]} />,
+          onBack: () => { setSelected(null); setUnavailable(false); },
+        }}
+        active={active} firstUnread={selected.first_unread} privateChat privatePeerId={selected.other.id} onUnreadChanged={onUnreadChanged}
         onReveal={onRevealThread} onMeasureScreen={onMeasureScreen} />
     </> : <>
       {conversations && !conversations.length ? <Text style={styles.muted}>{t.empty}</Text> : null}

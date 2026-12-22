@@ -32,6 +32,8 @@ import { apiBase, apiRequest, configureOfflineStorage, offlineClient } from './o
 import { offlineStorage } from './offlineStorage';
 import { useOffline } from './useOffline';
 import OfflineNotice from './OfflineNotice';
+import { PrivateReplyNavigation } from './PrivateReplyNavigation';
+import type { PrivateReplyRequest } from './PrivateReplyNavigation';
 
 configureOfflineStorage(offlineStorage);
 
@@ -204,6 +206,7 @@ export default function App() {
   const [selectedSnapshot, setSelectedSnapshot] = useState<Record<Language, Step> | null>(null);
   const [snapshotContext, setSnapshotContext] = useState<{ token: string; groupId: number; treatmentId: number } | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [privateReply, setPrivateReply] = useState<(PrivateReplyRequest & { token: string }) | null>(null);
   const [accountAvatar, setAccountAvatar] = useState<{ name: string; appearance: AccountAppearance } | null>(null);
   const currentSessionToken = useRef<string | null>(null);
   const notificationSettings = useAccountNotifications(sessionToken);
@@ -319,7 +322,7 @@ export default function App() {
     setUnreadMessagesError(error);
   }, []);
   const updateSession = useCallback((token: string | null, ready: boolean) => {
-    if (currentSessionToken.current !== token) setAccountAvatar(null);
+    if (currentSessionToken.current !== token) { setAccountAvatar(null); setPrivateReply(null); }
     currentSessionToken.current = token;
     setSessionToken(token);
     setSessionReady(ready);
@@ -350,6 +353,16 @@ export default function App() {
     setLinkError(false);
     setSection(next);
     if (next === 'groups' || next === 'calendar') groupsScroll.current?.scrollTo({ y: 0, animated: true });
+  }, []);
+
+  const openPrivateReply = useCallback((userId: number) => {
+    if (!sessionToken || currentSessionToken.current !== sessionToken) return;
+    setPrivateReply({ token: sessionToken, userId });
+    navigate('messages');
+    groupsScroll.current?.scrollTo({ y: 0, animated: true });
+  }, [sessionToken, navigate]);
+  const privateReplyHandled = useCallback((request: PrivateReplyRequest) => {
+    setPrivateReply((current) => current === request ? null : current);
   }, []);
 
   const welcomes = sessionToken && groupNavigation?.token === sessionToken
@@ -731,6 +744,7 @@ export default function App() {
 
   return (
     <NotificationProvider value={notificationSettings}>
+    <PrivateReplyNavigation.Provider value={sessionToken ? openPrivateReply : null}>
     <ReadableFontContext.Provider value={useDyslexic && dyslexicLoaded}>
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
@@ -938,6 +952,7 @@ export default function App() {
         scrollEventThrottle={16}>
         {brand}
         <AccountPanel language={language} steps={steps} onOpenSnapshot={openSnapshot} onGroupDrawingChange={setGroupDrawing}
+          replyRequest={privateReply?.token === sessionToken ? privateReply : null} onReplyHandled={privateReplyHandled}
           section={section} groupVisible={section === 'groups' && !selectedStep && foreground && !settingsError && !linkError}
           messagesVisible={section === 'messages' && !selectedStep && foreground && !settingsError && !linkError}
           onNavigate={navigate} onStatusChange={updateAccountStatus} onMessagesStatusChange={updateMessagesStatus}
@@ -1028,6 +1043,7 @@ export default function App() {
       </View>
     </SafeAreaView>
     </ReadableFontContext.Provider>
+    </PrivateReplyNavigation.Provider>
     </NotificationProvider>
   );
 }
