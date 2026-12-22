@@ -5,6 +5,30 @@
 Deze ontwikkelronde sluit af met een **ontwikkelprototype**, geen openbare
 release. Stap 02 is **nog niet klaar**.
 
+### Groepsmedia en groepen ontdekken
+
+- Bij groepsmedia kan de maker van de bron worden ingevuld; deze wordt ook
+  meegestuurd bij een voorstel voor websitebeoordeling. YouTube-links bij
+  groepsmedia en Shorts kunnen een voorbeeld tonen via de bestaande dienst.
+  Een eigen groepsafbeelding heeft voorrang.
+- Groepsinformatie toont de gesproken taal. Ontdekken ondersteunt filters
+  voor taal, doelgroep, plaats, huidig ledenaantal en ingestelde maximale
+  groepsgrootte. De kaart toont alleen vindbare groepen met een bevestigde
+  plaatslocatie. Een leider kiest deze locatie expliciet in de
+  groepsinstellingen; bestaande groepen krijgen niet automatisch een pin.
+  De numerieke groepscapaciteit wordt afzonderlijk ingesteld en is geen
+  automatische toelatingsregel.
+- Plaatszoeken gebruikt OpenStreetMap/Nominatim en de kaart gebruikt
+  OpenStreetMap-tegels en Leaflet. Zie README en bouwplan voor privacy,
+  bronvermelding, caching en de beperkingen voor ontwikkelgebruik. De
+  conceptvoorwaarden zijn bijgewerkt naar draft 4. Backendmigratie 0037 is
+  op de lokale ontwikkelomgeving toegepast.
+- Gecontroleerd: 79 gerichte backendtests, zeven websitetests, 64 clienttests,
+  TypeScript en web-/iOS-/Android-exports. De browserproeven gebruikten
+  fictieve gegevens op 320 en 1280 pixels; externe afbeeldingen, tegels en
+  plaatszoekresultaten zijn daarbij nagebootst. Fysieke toestellen en de
+  live externe integraties zijn niet getest. Dit is geen productieacceptatie.
+
 ### Compacte berichten en groepsstappen
 
 - Kanalen en privégesprekken hebben een gedeelde compacte kop met rond
