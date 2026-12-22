@@ -1,0 +1,66 @@
+import type { ReactNode } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import type { Language } from './catalog';
+import { Text } from './ReadableText';
+import { theme } from './theme';
+import { messageDate, messageTime } from './messageDates';
+
+export function MessageStamp({ createdAt, language, receipt }: { createdAt: string; language: Language; receipt?: ReactNode }) {
+  return <View style={styles.stamp}>
+    <Text accessibilityLabel={`${messageDate(createdAt, language)}, ${messageTime(createdAt, language)}`}
+      style={styles.time}>{messageTime(createdAt, language)}</Text>{receipt}
+  </View>;
+}
+
+export function MessageDay({ createdAt, language }: { createdAt: string; language: Language }) {
+  return <View style={styles.day}><Text style={styles.time}>{messageDate(createdAt, language)}</Text></View>;
+}
+
+export function MessageActions({ language, onClose, actions, children }: {
+  language: Language; onClose: () => void; children?: ReactNode;
+  actions: { label: string; onPress: () => void; disabled?: boolean }[];
+}) {
+  return <Modal transparent animationType="fade" onRequestClose={onClose}>
+    <View style={styles.backdrop}>
+      <Pressable accessibilityRole="button" accessibilityLabel={language === 'nl' ? 'Berichtacties sluiten' : 'Close message actions'}
+        onPress={onClose} style={StyleSheet.absoluteFill} />
+      <View accessibilityViewIsModal style={styles.menu}>
+        <ScrollView contentContainerStyle={styles.items}>
+        {children}
+        {actions.map((action) => <Pressable key={action.label} accessibilityRole="button" disabled={action.disabled}
+          onPress={action.onPress} style={styles.action}><Text style={styles.actionText}>{action.label}</Text></Pressable>)}
+        </ScrollView>
+      </View>
+    </View>
+  </Modal>;
+}
+
+export function ReadReceipt({ read, label }: { read: boolean; label: string }) {
+  return <View accessible accessibilityLabel={label} style={styles.receipt}>
+    <Text accessible={false} allowFontScaling={false} style={styles.tick}>✓</Text>
+    {read ? <Text accessible={false} allowFontScaling={false} style={[styles.tick, styles.secondTick]}>✓</Text> : null}
+  </View>;
+}
+
+export const messageStyles = StyleSheet.create({
+  bubble: { width: '85%', alignSelf: 'flex-start', borderWidth: 1, borderColor: theme.line, borderRadius: 10,
+    borderBottomLeftRadius: 2, padding: 10, gap: 5, marginBottom: 8, backgroundColor: theme.surface },
+  own: { alignSelf: 'flex-end', backgroundColor: theme.softGold, borderBottomLeftRadius: 10, borderBottomRightRadius: 2 },
+  read: { borderColor: '#c4b995' },
+});
+
+const styles = StyleSheet.create({
+  stamp: { flexDirection: 'row', gap: 5, justifyContent: 'flex-end', alignItems: 'center', alignSelf: 'flex-end' },
+  time: { fontSize: 11, color: theme.muted },
+  day: { alignSelf: 'center', backgroundColor: '#eeeae0', borderRadius: 12, paddingVertical: 4, paddingHorizontal: 10, marginVertical: 10 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', padding: 20 },
+  menu: { width: '100%', maxWidth: 380, maxHeight: '90%', alignSelf: 'center', padding: 10,
+    borderRadius: 12, borderWidth: 1, borderColor: theme.line, backgroundColor: theme.surface },
+  items: { gap: 3 },
+  action: { minHeight: 28, paddingVertical: 4, paddingHorizontal: 10, justifyContent: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
+  actionText: { color: theme.goldDark, fontSize: 14, lineHeight: 20 },
+  receipt: { flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center' },
+  tick: { color: theme.muted, fontSize: 12, lineHeight: 16 },
+  secondTick: { marginLeft: -5 },
+});

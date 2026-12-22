@@ -7,19 +7,20 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import IsAuthenticated
+from core.terms import AcceptedTerms
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.media_interactions import EMOJI, no_store, visible_messages, visible_periods
 from core.images import forward_image
+from core.history import membership_periods
 from core.group_step_media import GroupMediaImageSerializer
 from core.models import ConversationMessage, ConversationMessageEdit, ConversationMessageImage, ConversationMessageRead, ConversationReaction, GroupConversation, GroupConversationImage, GroupTreatment, Membership, StudyGroup
 
 
 def group_context(request, group_id, *, write=False, leader=False):
     group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
-    periods = list(Membership.objects.filter(group=group, user=request.user).order_by('started_at', 'id'))
+    periods = membership_periods(group.pk, request.user)
     active = next((period for period in periods if period.ended_at is None), None)
     if not periods or (write and active is None):
         raise PermissionDenied('Group membership is required.')
@@ -106,7 +107,7 @@ class MessageSearchSerializer(serializers.Serializer):
 
 
 class GroupConversationListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def get(self, request, group_id):
@@ -140,7 +141,7 @@ class GroupConversationListView(APIView):
 
 
 class StepConversationView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def post(self, request, group_id, step_id):
@@ -153,7 +154,7 @@ class StepConversationView(APIView):
 
 
 class ConversationMessagesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get_context(self, request, group_id, conversation_id, *, write=False):
         group, periods, active = group_context(request, group_id, write=write)
@@ -204,9 +205,15 @@ class ConversationMessagesView(APIView):
         if after is None:
             messages.reverse()
         ids = [message.pk for message in messages]
+        reply_ids = [message.reply_to_id for message in messages if message.reply_to_id]
+        visible_replies = {message.pk: message for message in ConversationMessage.objects.filter(
+            visible_messages(periods), conversation=conversation, pk__in=reply_ids,
+        ).select_related('user').annotate(
+            has_image=Exists(ConversationMessageImage.objects.filter(message_id=OuterRef('pk'))),
+        )}
         edits = {}
         for edit in ConversationMessageEdit.objects.filter(
-            visible_periods(periods), message_id__in=ids,
+            visible_periods(periods), message_id__in=[*ids, *visible_replies],
         ).order_by('created_at', 'id'):
             edits[edit.message_id] = edit.text
         reactions = {}
@@ -225,16 +232,18 @@ class ConversationMessagesView(APIView):
                 counts[reaction.emoji] = counts.get(reaction.emoji, 0) + 1
                 reactors[message_id].append({'user_id': user_id, 'emoji': reaction.emoji,
                     'name': reaction.user.first_name if user_id in active_members else None})
-        reply_ids = [message.reply_to_id for message in messages if message.reply_to_id]
-        visible_replies = set(ConversationMessage.objects.filter(
-            visible_messages(periods), conversation=conversation, pk__in=reply_ids,
-        ).values_list('id', flat=True))
+        previews = {pk: {
+            'id': pk, 'user_id': parent.user_id,
+            'name': parent.user.first_name if parent.user_id in active_members else '',
+            'text': edits.get(pk, parent.text)[:600], 'has_image': parent.has_image,
+        } for pk, parent in visible_replies.items()}
         response = {
             'messages': [
                 {'id': message.pk, 'user_id': message.user_id,
                  'name': message.user.first_name if message.user_id in active_members else '',
                  'own': message.user_id == request.user.pk, 'text': edits.get(message.pk, message.text),
                  'reply_to': message.reply_to_id if message.reply_to_id in visible_replies else None,
+                 'reply': previews.get(message.reply_to_id),
                  'reactions': summaries[message.pk], 'reactors': reactors[message.pk],
                  'own_reaction': reactions[(message.pk, request.user.pk)].emoji if (message.pk, request.user.pk) in reactions else '',
                  'read': message.user_id == request.user.pk or message.has_read, 'created_at': message.created_at,
@@ -351,7 +360,7 @@ class ConversationReadView(ConversationMessagesView):
 
 
 class ConversationImageView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get_context(self, request, group_id, conversation_id, *, write=False):
         group, periods, active = group_context(request, group_id, write=write, leader=write)

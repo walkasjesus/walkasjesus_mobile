@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { groupRequest, parseGroupStepNotices } from './groups';
 import type { GroupStepNotices } from './groups';
+import { offlineClient } from './offline';
+import { useOffline } from './useOffline';
 
 export function useStepNotices(token: string | null, active: boolean) {
+  const { dataRevision } = useOffline();
   const [stored, setStored] = useState<{ token: string; value: GroupStepNotices } | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -13,6 +16,7 @@ export function useStepNotices(token: string | null, active: boolean) {
   const value = stored?.token === token ? stored.value : null;
   const latest = useRef(value);
   latest.current = value;
+  useEffect(() => { setStored(null); setError(false); }, [token, dataRevision]);
 
   useEffect(() => {
     let current = true;
@@ -36,10 +40,10 @@ export function useStepNotices(token: string | null, active: boolean) {
     void refresh();
     const timer = setInterval(() => void refresh(), 30000);
     return () => { current = false; clearInterval(timer); };
-  }, [token, active, attempt]);
+  }, [token, active, attempt, dataRevision]);
 
   const markRead = useCallback(async (groupId: number, stepId?: number, through?: number) => {
-    if (!token || !active) return;
+    if (!token || !active || offlineClient().getState().offline) return;
     const group = latest.current?.groups.find((item) => item.id === groupId);
     if (!group || (stepId !== undefined && !group.steps.some((item) => item.id === stepId))) return;
     const key = `${token}:${groupId}`;

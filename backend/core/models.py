@@ -15,6 +15,77 @@ class AccountEmail(models.Model):
     normalized_email = models.EmailField(max_length=254, unique=True)
 
 
+class AccountContact(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='contact')
+    phone = models.CharField(max_length=32, blank=True)
+
+
+class AccountLifecycle(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='lifecycle')
+    storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    erased_at = models.DateTimeField(null=True, blank=True)
+    erasure_mode = models.CharField(max_length=10, blank=True)
+
+
+class SyncState(models.Model):
+    instance = models.UUIDField(default=uuid.uuid4, editable=False)
+    revision = models.PositiveBigIntegerField(default=0)
+    journal_id = models.UUIDField(null=True, editable=False)
+    journal_position = models.PositiveBigIntegerField(default=0)
+
+
+class UserBlock(models.Model):
+    blocker = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='blocked_accounts')
+    blocked = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='blocked_by_accounts')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('blocker', 'blocked'), name='unique_account_block'),
+            models.CheckConstraint(condition=~models.Q(blocker=models.F('blocked')), name='no_self_block'),
+        ]
+
+
+class ContentReport(models.Model):
+    source_kind = models.CharField(max_length=12, choices=[
+        ('channel', 'Channel message'), ('private', 'Private message'),
+        ('media', 'Media comment or question'), ('group_media', 'Group media'),
+    ])
+    source_id = models.UUIDField()
+    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='content_reports')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='reported_content')
+    reason = models.CharField(max_length=16)
+    explanation = models.CharField(max_length=1000, blank=True)
+    text = models.TextField()
+    image = models.BinaryField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=8, default='pending', choices=[
+        ('pending', 'Pending'), ('resolved', 'Resolved'), ('removed', 'Removed'),
+    ])
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=('status', 'id'), name='report_pending_order')]
+
+
+class WebsiteErasureJob(models.Model):
+    submission_id = models.UUIDField(unique=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=64, blank=True)
+
+
+class TermsAcceptance(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='terms_acceptances')
+    version = models.CharField(max_length=64)
+    language = models.CharField(max_length=16)
+    accepted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('user', 'version'), name='unique_account_terms_version')]
+
+
 class NotificationPreferences(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notification_preferences')
     group_messages = models.BooleanField(default=True)
@@ -25,6 +96,7 @@ class NotificationPreferences(models.Model):
     membership_requests = models.BooleanField(default=True)
     invitations = models.BooleanField(default=True)
     group_steps = models.BooleanField(default=True)
+    calendar = models.BooleanField(default=True)
 
 
 class AccountPrivacy(models.Model):
@@ -40,6 +112,7 @@ class AccountAppearance(models.Model):
 
 
 class StudyGroup(models.Model):
+    storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     name = models.CharField(max_length=150)
     city = models.CharField(max_length=150, blank=True)
     language = models.CharField(max_length=20)
@@ -57,6 +130,7 @@ class StudyGroup(models.Model):
     discoverable = models.BooleanField(default=False)
     open_for_members = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
 
 
 class Membership(models.Model):
@@ -74,9 +148,88 @@ class GroupWelcome(models.Model):
     read_at = models.DateTimeField(null=True, blank=True)
 
 
+class HistoryGrant(models.Model):
+    group = models.ForeignKey(StudyGroup, on_delete=models.CASCADE, related_name='history_grants')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='history_grants')
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def history_start(self):
+        return None
+
+    @property
+    def leader(self):
+        return False
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(ended_at__gt=models.F('started_at')), name='valid_history_grant_interval'),
+            models.UniqueConstraint(fields=('group', 'user', 'started_at', 'ended_at'), name='unique_history_grant_interval'),
+        ]
+
+
 class GroupNavigation(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='group_navigation')
     last_group = models.ForeignKey(StudyGroup, null=True, blank=True, on_delete=models.SET_NULL)
+
+
+class CalendarEntry(models.Model):
+    group = models.ForeignKey(StudyGroup, on_delete=models.CASCADE, related_name='calendar_entries')
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    title = models.CharField(max_length=150)
+    location = models.CharField(max_length=300)
+    timezone = models.CharField(max_length=64)
+    step_id = models.PositiveSmallIntegerField(null=True, blank=True)
+    step = models.JSONField()
+    kind = models.CharField(max_length=8, choices=[('event', 'Event'), ('poll', 'Poll')])
+    starts_at = models.DateTimeField(null=True)
+    ends_at = models.DateTimeField(null=True)
+    cancelled = models.BooleanField(default=False)
+    confirmed_option = models.ForeignKey('CalendarOption', null=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    request_key = models.CharField(max_length=80, null=True, blank=True)
+    series_index = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('group', 'creator', 'request_key', 'series_index'), name='unique_calendar_planning'),
+        ]
+
+
+class CalendarOption(models.Model):
+    entry = models.ForeignKey(CalendarEntry, on_delete=models.CASCADE, related_name='options')
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+
+
+class CalendarVote(models.Model):
+    option = models.ForeignKey(CalendarOption, on_delete=models.CASCADE, related_name='votes')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    answer = models.CharField(max_length=5, choices=[('yes', 'Yes'), ('maybe', 'Maybe'), ('no', 'No')])
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('option', 'user'), name='unique_calendar_vote')]
+
+
+class CalendarAttendance(models.Model):
+    entry = models.ForeignKey(CalendarEntry, on_delete=models.CASCADE, related_name='attendance')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    answer = models.CharField(max_length=5, choices=[('yes', 'Yes'), ('maybe', 'Maybe'), ('no', 'No')])
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('entry', 'user'), name='unique_calendar_attendance')]
+
+
+class CalendarNotice(models.Model):
+    entry = models.ForeignKey(CalendarEntry, on_delete=models.CASCADE, related_name='notices')
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    read_at = models.DateTimeField(null=True)
 
 
 class JoinRequest(models.Model):
@@ -137,6 +290,7 @@ class PersonalPreparation(models.Model):
     treatment = models.ForeignKey(GroupTreatment, on_delete=models.CASCADE, related_name='preparations')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='preparations')
     notes = models.TextField(blank=True)
+    notes_document = models.JSONField(null=True, blank=True)
     prepared = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -158,6 +312,7 @@ class StepMediaLink(models.Model):
 
 
 class GroupStepMedia(models.Model):
+    storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     group = models.ForeignKey(StudyGroup, on_delete=models.CASCADE, related_name='step_media')
     step_id = models.PositiveSmallIntegerField()
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='group_step_media')
@@ -223,6 +378,7 @@ class TreatmentProgress(models.Model):
 
 
 class MediaMessage(models.Model):
+    storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     group = models.ForeignKey(StudyGroup, on_delete=models.CASCADE, related_name='media_messages')
     step_id = models.PositiveSmallIntegerField()
     media_id = models.UUIDField(null=True, blank=True)
@@ -300,6 +456,7 @@ class GroupConversationImage(models.Model):
 
 
 class ConversationMessage(models.Model):
+    storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     conversation = models.ForeignKey(GroupConversation, on_delete=models.CASCADE, related_name='messages')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='conversation_messages')
     text = models.TextField()
@@ -353,6 +510,7 @@ class PrivateConversation(models.Model):
 
 
 class PrivateMessage(models.Model):
+    storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     conversation = models.ForeignKey(PrivateConversation, on_delete=models.CASCADE, related_name='messages')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='private_messages')
     text = models.TextField()

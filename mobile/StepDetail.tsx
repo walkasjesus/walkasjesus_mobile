@@ -26,6 +26,7 @@ import { theme } from './theme';
 import { youtubeVideoId } from './youtubePreview';
 import { useNotificationSettings } from './notifications';
 import QuestionProposals from './QuestionProposals';
+import GroupQuestions from './GroupQuestions';
 
 const copy = {
   en: {
@@ -63,7 +64,7 @@ const copy = {
     references: 'Bijbelverwijzingen',
     questions: 'Vragen om over na te denken',
     groupMedia: 'Media van de groep',
-    preparation: 'Privévoorbereiding',
+    preparation: 'Privé notities bij deze stap',
     jump: 'Ga naar: {section}',
     fallback: 'Engelstalige tekst',
     unavailable: 'Deze tekst is niet beschikbaar in deze vertaling.',
@@ -76,7 +77,7 @@ const copy = {
     selectBible: 'Bijbelvertaling wijzigen',
     settingsError: 'De instellingen konden niet worden opgeslagen of geladen.',
     mediaPrivacy: 'YouTube-voorbeelden maken verbinding met YouTube en kunnen je IP-adres delen.',
-    website: 'Onderzoek deze stap dieper op\nwandelalsjezus.nl',
+    website: 'Onderzoek deze stap dieper\nop wandelalsjezus.nl',
     linkError: 'De link kon niet worden geopend.',
     illustrationUnavailable: 'Illustratie niet beschikbaar',
     progressLoading: 'Je voortgang laden…',
@@ -131,6 +132,7 @@ export default function StepDetail({
   const [progressAttempt, setProgressAttempt] = useState(0);
   const [groupMediaPending, setGroupMediaPending] = useState<number | null>(null);
   const [groupMediaJump, setGroupMediaJump] = useState(0);
+  const [questionRevision, setQuestionRevision] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
   const [websiteTextHeight, setWebsiteTextHeight] = useState(48);
   const [websiteWidth, setWebsiteWidth] = useState(0);
@@ -307,7 +309,7 @@ export default function StepDetail({
               style={styles.link}><Text style={styles.linkText}>{t.retry}</Text></Pressable> : null}
           </View>
         ) : null}
-        {preparation && progress?.can_write ? (
+        {preparation && progress ? (
           <View style={styles.section}>
             <Pressable onPress={() => setShowPreparation((value) => !value)} accessibilityRole="button"
               accessibilityState={{ expanded: showPreparation }} aria-expanded={showPreparation} style={interactionStyles.bar}>
@@ -373,9 +375,9 @@ export default function StepDetail({
         {step.questions.length || (preparation && progress) || accountToken ? (
           <View style={styles.section} onLayout={(event) => recordPosition('questions', event.nativeEvent.layout.y)}>
             <Text style={styles.sectionTitle} accessibilityRole="header">{t.questions}</Text>
-            {preparation && progress ? <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:questions`}
-              context={preparation} index={null} language={language} canWrite={progress.can_write}
-              questionsUnread={progress.questions_unread} onQuestionsRead={(unread) => {
+            {preparation && progress ? <GroupQuestions key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:questions`}
+              context={preparation} language={language} revision={questionRevision}
+              unread={progress.questions_unread} onRead={(unread) => {
                 summaryRevision.current += 1;
                 setProgress((current) => current ? { ...current, questions_unread: unread } : current);
               }} /> : null}
@@ -384,13 +386,15 @@ export default function StepDetail({
                 • {question.text}{question.fallback ? ` (${t.fallback})` : ''}
               </Text>
             ))}
-            {accountToken ? <QuestionProposals token={accountToken} stepId={step.id} language={language} /> : null}
+            {accountToken ? <QuestionProposals token={accountToken} stepId={step.id} language={language}
+              context={progress?.can_write ? preparation ?? undefined : undefined}
+              onShared={() => setQuestionRevision((value) => value + 1)} /> : null}
           </View>
         ) : null}
-        {preparation && progress?.can_write ? (
+        {preparation && progress ? (
           <View onLayout={(event) => recordPosition('groupMedia', event.nativeEvent.layout.y)}>
             <GroupStepMedia key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}`}
-              context={preparation} language={language} openLink={openLink} groupDrawing={groupImage}
+              context={preparation} language={language} openLink={openLink} groupDrawing={groupImage} canWrite={progress.can_write}
               onPendingChange={setGroupMediaPending} jumpRequest={groupMediaJump}
               onJumpToOffset={(offset) => {
                 const position = positions.current.groupMedia;
@@ -409,7 +413,7 @@ export default function StepDetail({
           });
           const listened = type.id === 'song' || type.id === 'podcast';
           const renderCard = ({ item, index }: { item: typeof items[number]; index: number }) => (
-            <View key={`${item.url}-${index}`} style={[styles.mediaItem, type.id === 'shorts' && styles.shortCard]}>
+            <View key={`${item.url}-${index}`} style={[styles.mediaItem, index % 2 === 1 && styles.alternateMedia, type.id === 'shorts' && styles.shortCard]}>
               <MediaPreview {...item} language={language} openLink={openLink} />
               {progress && preparation ? mediaKey(item.sourceIndex) ? (
                 <>
@@ -491,7 +495,8 @@ const styles = StyleSheet.create({
   referencesHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   bibleButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   mediaHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  mediaItem: { gap: 6 },
+  mediaItem: { gap: 6, borderWidth: 1, borderColor: theme.line, borderRadius: 10, padding: 10 },
+  alternateMedia: { backgroundColor: theme.softGold },
   shortsStrip: { gap: 12, paddingBottom: 8 },
   shortCard: { width: 220 },
   unavailable: { color: theme.muted, fontSize: 13, lineHeight: 19 },

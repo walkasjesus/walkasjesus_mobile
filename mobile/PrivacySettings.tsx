@@ -4,6 +4,7 @@ import type { Language } from './catalog';
 import { groupRequest } from './groups';
 import { Text } from './ReadableText';
 import { theme } from './theme';
+import { CheckIndicator } from './StatusIndicators';
 
 const copy = {
   en: {
@@ -76,7 +77,7 @@ export default function PrivacySettings({ token, language, active }: { token: st
     {allowed !== null ? <Pressable accessibilityRole="switch" accessibilityLabel={t.label}
       accessibilityState={{ checked: allowed, disabled: busy }} aria-checked={allowed}
       disabled={busy} onPress={() => void update()} style={styles.option}>
-      <Text>{allowed ? '☑' : '☐'} {t.label}</Text>
+      <CheckIndicator checked={allowed} /><Text style={styles.optionLabel}>{t.label}</Text>
     </Pressable> : null}
   </View>;
 }
@@ -86,5 +87,6 @@ const styles = StyleSheet.create({
   heading: { color: theme.heading, fontWeight: '700', fontSize: 18 },
   help: { color: theme.muted },
   error: { color: theme.error },
-  option: { minHeight: 44, justifyContent: 'center' },
+  option: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  optionLabel: { flex: 1, color: theme.heading },
 });

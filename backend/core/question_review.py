@@ -1,9 +1,11 @@
 import logging
 import re
 
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
-from rest_framework.permissions import IsAuthenticated
+from core.terms import AcceptedTerms
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -51,12 +53,16 @@ def send_or_refresh(item):
     if not changed:
         logger.info('Concurrent website question review update; retry required.')
         return False
-    item.refresh_from_db()
+    try:
+        item.refresh_from_db()
+    except QuestionSubmission.DoesNotExist:
+        logger.info('The question proposal was erased during website review.')
+        return False
     return True
 
 
 class QuestionSubmissionListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request, step_id):
         items = QuestionSubmission.objects.filter(user=request.user, step_id=step_id).order_by('-created_at', '-id')
@@ -70,21 +76,23 @@ class QuestionSubmissionListView(APIView):
         catalog = ActiveCatalog.objects.filter(pk=1).first()
         if not catalog or not any(step['id'] == step_id for step in catalog.document['steps']):
             return no_store(Response({'detail': 'Step not available.'}, status=400))
-        name = request.user.first_name.strip()
-        if not name:
-            return no_store(Response({'detail': 'A profile name is required.'}, status=400))
         values = serializer.validated_data
-        item, _ = QuestionSubmission.objects.get_or_create(
-            user=request.user, step_id=step_id, text=values['text'], language=values['language'],
-            defaults={'submitter_name': name},
-        )
+        with transaction.atomic():
+            user = get_object_or_404(get_user_model().objects.select_for_update(), pk=request.user.pk, is_active=True)
+            name = user.first_name.strip()
+            if not name:
+                return no_store(Response({'detail': 'A profile name is required.'}, status=400))
+            item, _ = QuestionSubmission.objects.get_or_create(
+                user=user, step_id=step_id, text=values['text'], language=values['language'],
+                defaults={'submitter_name': name},
+            )
         if not send_or_refresh(item):
             return no_store(Response({'detail': 'Review request failed. It can be retried.'}, status=503))
         return no_store(Response(representation(item)))
 
 
 class QuestionSubmissionRefreshView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def post(self, request, step_id, submission_id):
         item = get_object_or_404(QuestionSubmission, user=request.user, step_id=step_id, pk=submission_id)

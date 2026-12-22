@@ -19,7 +19,7 @@ export type Group = {
   open_for_members: boolean;
   created_at: string;
 };
-export type Member = { id: number; leader: boolean; email?: string };
+export type Member = { id: number; leader: boolean; name: string; email: string; phone: string };
 export type GroupDetail = { group: Group; leader: boolean; members: Member[] };
 export type GroupDrawing = { groupId: number; url: string | null };
 export type ArchivedGroup = { id: number; name: string };
@@ -85,11 +85,11 @@ export type GroupFilters = {
   meeting_period: Group['meeting_period'];
 };
 
-export function parsePreparation(value: unknown): { notes: string; prepared: boolean } {
+export function parsePreparation(value: unknown): { notes: string; prepared: boolean; notes_document: unknown } {
   if (!object(value) || typeof value.notes !== 'string' || typeof value.prepared !== 'boolean') {
     throw new Error('Invalid preparation');
   }
-  return { notes: value.notes, prepared: value.prepared };
+  return { notes: value.notes, prepared: value.prepared, notes_document: value.notes_document ?? null };
 }
 
 export function parseGroupNavigation(value: unknown): GroupNavigation {
@@ -206,8 +206,8 @@ export function parseGroupDetail(value: unknown): GroupDetail {
     leader: value.leader,
     members: list(value.members, (item) => {
       if (!object(item) || !integer(item.id) || typeof item.leader !== 'boolean' ||
-          (item.email !== undefined && typeof item.email !== 'string')) throw new Error('Invalid member');
-      return { id: item.id, leader: item.leader, ...(typeof item.email === 'string' ? { email: item.email } : {}) };
+          typeof item.name !== 'string' || typeof item.email !== 'string' || typeof item.phone !== 'string') throw new Error('Invalid member');
+      return { id: item.id, leader: item.leader, name: item.name, email: item.email, phone: item.phone };
     }),
   };
 }
@@ -272,22 +272,4 @@ export function invitationToken(value: string): string | null {
   return match ? match[1].toLowerCase() : null;
 }
 
-export class GroupRequestError extends Error {
-  readonly status: number;
-  constructor(status: number) {
-    super(`Group request failed: ${status}`);
-    this.status = status;
-  }
-}
-
-export async function groupRequest(token: string | null, path: string, method = 'GET', data?: object): Promise<unknown> {
-  const base = process.env.EXPO_PUBLIC_API_URL;
-  if (!base) throw new Error('API URL missing');
-  const response = await fetch(`${base.replace(/\/$/, '')}/api/v1/${path}`, {
-    method,
-    headers: { ...(token ? { Authorization: `Token ${token}` } : {}), ...(data ? { 'Content-Type': 'application/json' } : {}) },
-    ...(data ? { body: JSON.stringify(data) } : {}),
-  });
-  if (!response.ok) throw new GroupRequestError(response.status);
-  return response.status === 204 ? null : response.json();
-}
+export { GroupRequestError, apiRequest as groupRequest } from './offline.ts';

@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { groupFilterQuery, invitationToken, parseArchivedGroups, parseGroupDetail, parseGroupNavigation, parseGroupStepNotices, parseGroupStepStatus, parseGroups, parsePreparation, parseRequests, parseStepProposals, parseTreatments, selectTreatment } from './groups.ts';
 import { groupDiscussionMessages, parseDiscussion, parseGroupMediaImage, parseMediaSummary, parseProgress, visibleReactionEmoji } from './mediaInteractions.ts';
-import { messageLinks, messagePagePath, parseConversation, parseConversationList, parseMessagePage } from './conversations.ts';
+import { initialMessagePage, messageLinks, messagePagePath, parseConversation, parseConversationList, parseMessagePage, replyExcerpt } from './conversations.ts';
 import { parsePrivateConversation, parsePrivateRecipients } from './privateChatData.ts';
 import { messageIsVisible } from './messageVisibility.ts';
+import { grantPage, reportDetail, reportPage } from './privacyData.ts';
 
 const group = {
   id: 1, name: 'Group', city: '', language: 'nl', description: '', meeting_time: '',
@@ -45,6 +46,45 @@ test('only marks sufficiently visible messages as read', () => {
   assert.equal(messageIsVisible(0, 10, 100, 100), false);
 });
 
+test('selected report data rejects unsafe images, unknown reasons and malformed pagination', () => {
+  const detail = { id: 1, text: 'Fictional selected contribution', reason: 'privacy', explanation: '', image: null };
+  assert.deepEqual(reportDetail(detail), detail);
+  assert.throws(() => reportDetail({ ...detail, image: 'data:image/svg+xml;base64,PHN2Zy8+' }));
+  assert.throws(() => reportDetail({ ...detail, reason: 'unknown' }));
+  const page = { reports: [{ id: 1, kind: 'private', reason: 'privacy', created_at: '2026-12-01T10:00:00Z' }], next_after: null };
+  assert.equal(reportPage(page).reports[0].kind, 'private');
+  assert.throws(() => reportPage({ ...page, next_after: 0 }));
+});
+
+test('history responses distinguish a revoked interval from missing or invalid revocation data', () => {
+  const grant = { id: 1, group_id: 1, user_id: 2, started_at: '2026-11-01T10:00:00Z',
+    ended_at: '2026-11-02T10:00:00Z', revoked_at: null };
+  const parse = (item) => grantPage({ grants: [item], next_before: null }).grants[0];
+  assert.equal(parse(grant).revoked, false);
+  assert.equal(parse({ ...grant, revoked_at: '2026-12-01T10:00:00Z' }).revoked, true);
+  assert.throws(() => parse({ ...grant, revoked_at: undefined }));
+  assert.throws(() => parse({ ...grant, revoked_at: 'invalid' }));
+});
+
+test('opening unread messages also loads the canonical page needed when reopened offline', async () => {
+  const page = { messages: [{ id: 8 }, { id: 9 }], more: true, can_write: true };
+  const cursors = [];
+  const load = async (cursor) => { cursors.push(cursor); return page; };
+  assert.deepEqual(await initialMessagePage(load, 9),
+    { page, older: true, later: false, loadContext: false });
+  assert.deepEqual(cursors, [undefined]);
+});
+
+test('older unread anchors retain their earlier context and forward pagination', async () => {
+  const latest = { messages: [{ id: 80 }], more: true, can_write: true };
+  const anchored = { messages: [{ id: 8 }], more: true, can_write: true };
+  const cursors = [];
+  const load = async (cursor) => { cursors.push(cursor); return cursor ? anchored : latest; };
+  assert.deepEqual(await initialMessagePage(load, 8),
+    { page: anchored, older: true, later: true, loadContext: true });
+  assert.deepEqual(cursors, [undefined, { after: 7 }]);
+});
+
 test('validates personal group step notification snapshots', () => {
   const value = { last_group_id: 1, groups: [{ id: 1, unread: 2, through: 7, steps: [{ id: 3, unread: 2 }] }] };
   assert.deepEqual(parseGroupStepNotices(value), value);
@@ -69,16 +109,27 @@ test('validates conversation lists and paginated messages', () => {
   assert.throws(() => parseConversation({ ...channel, name: '' }));
   assert.throws(() => parseConversation({ ...channel, icon: 'invalid' }));
   const message = { id: 2, user_id: 1, name: 'Member', own: true, text: 'Hello', reply_to: 1, created_at: '2026-01-01',
+    reply: { id: 1, user_id: 2, name: 'Alex', text: 'Hahahaha ongeloofelijk!', has_image: false },
     reactions: { '👍': 2 }, reactors: [{ user_id: 1, name: 'Member', emoji: '👍' }], own_reaction: '👍', read: true, has_image: false };
   const page = { messages: [message], more: false, can_write: true };
   assert.deepEqual(parseMessagePage(page), page);
+  assert.equal(parseMessagePage({ ...page, messages: [{ ...message, reply_to: null, reply: null }] }).messages[0].reply, null);
   assert.throws(() => parseMessagePage(page, 'query'));
   assert.deepEqual(parseMessagePage({ ...page, search: 'query' }, 'query'), page);
   assert.throws(() => parseMessagePage({ ...page, messages: [message, message] }));
   assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, reply_to: '1' }] }));
+  assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, reply: null }] }));
+  assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, reply: { ...message.reply, id: 99 } }] }));
   assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, has_image: 'yes' }] }));
   assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, reactions: { '👍': 0 } }] }));
   assert.throws(() => parseMessagePage({ ...page, messages: [{ ...message, reactors: [{ user_id: 0, name: '', emoji: '👍' }] }] }));
+});
+
+test('reply excerpts keep the first two sentences and normalize line breaks', () => {
+  assert.equal(replyExcerpt('Hahahaha ongeloofelijk!'), 'Hahahaha ongeloofelijk!');
+  assert.equal(replyExcerpt('Hallo!\nWat mooi? De rest is langer.'), 'Hallo! Wat mooi?');
+  assert.equal(replyExcerpt('Nog geen punt maar wel tekst'), 'Nog geen punt maar wel tekst');
+  assert.equal(replyExcerpt(' \n '), '');
 });
 
 test('only extracts safe web links from message text', () => {
@@ -158,7 +209,7 @@ test('builds filters including Monday and omits unset values', () => {
 });
 
 test('validates private preparation responses', () => {
-  assert.deepEqual(parsePreparation({ notes: 'Example', prepared: true }), { notes: 'Example', prepared: true });
+  assert.deepEqual(parsePreparation({ notes: 'Example', prepared: true }), { notes: 'Example', prepared: true, notes_document: null });
   assert.throws(() => parsePreparation({ notes: 'Example', prepared: 'true' }));
 });
 
@@ -207,8 +258,9 @@ test('validates group membership information', () => {
   assert.deepEqual(parseArchivedGroups([{ id: 1, name: 'Group' }]), [{ id: 1, name: 'Group' }]);
   assert.throws(() => parseArchivedGroups([{ id: 0, name: 'Group' }]));
   assert.deepEqual(parseGroupDetail({
-    group, leader: false, members: [{ id: 2, leader: false, email: 'member@example.com' }, { id: 3, leader: true }],
-  }).members[1], { id: 3, leader: true });
+    group, leader: false, members: [{ id: 2, leader: false, name: 'Member', email: 'member@example.com', phone: '' },
+      { id: 3, leader: true, name: 'Leader', email: 'leader@example.com', phone: '+31 6 12345678' }],
+  }).members[1], { id: 3, leader: true, name: 'Leader', email: 'leader@example.com', phone: '+31 6 12345678' });
   assert.throws(() => parseGroupDetail({ group, leader: false, members: [{ id: 2, leader: 'yes' }] }));
 });
 

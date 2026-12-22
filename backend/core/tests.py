@@ -4,9 +4,29 @@ import tempfile
 from pathlib import Path
 
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from core.models import ActiveCatalog
+from core.models import TermsAcceptance
+from core.terms import CURRENT_TERMS
+
+
+def accept_terms(*users):
+    TermsAcceptance.objects.bulk_create([
+        TermsAcceptance(user=user, version=CURRENT_TERMS, language='en') for user in users
+    ])
+
+
+def initialize_test_privacy(test):
+    from core.privacy_journal import initialize_journal
+
+    directory = tempfile.TemporaryDirectory()
+    test.addCleanup(directory.cleanup)
+    configuration = override_settings(PRIVACY_GUARD_DIR=directory.name)
+    configuration.enable()
+    test.addCleanup(configuration.disable)
+    initialize_journal()
+    return Path(directory.name)
 
 
 def catalog():

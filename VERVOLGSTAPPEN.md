@@ -29,15 +29,50 @@ release. Stap 02 is **nog niet klaar**.
   een scheiding tussen groepsactiviteiten en leidersfuncties. De appserver
   onthoudt per account de laatst geopende groep en toont leiders het aantal
   openstaande aanvragen. Een geopende groep of stap toont waar beschikbaar
-  zijn illustratie in de onderbalk. Berichten zijn beschikbaar na inloggen;
-  agenda is nog niet beschikbaar.
+  zijn illustratie in de onderbalk. Berichten en agenda zijn beschikbaar na inloggen.
+- De groepsagenda ondersteunt afspraken, aanwezigheid (ja/misschien/nee),
+  datumpolls met 1–20 opties, bevestigen, wijzigen en annuleren door alle
+  actieve leden. Na vertrek is er geen toegang meer tot deze groepsagenda.
+  Pollbevestiging verandert hetzelfde record in een afspraak en is herhaalbaar
+  voor dezelfde optie; een andere gelijktijdige keuze geeft een conflict.
+  Stemmen worden niet stilzwijgend als aanwezigheid overgenomen.
+  Bij een gewijzigde afspraaktijd vervalt de eerdere aanwezigheid.
+  Een optionele stap is doorzoekbaar op nummer of titel en wordt ook via het
+  bestaande voorstelmechanisme aan de leiders voorgedragen. Een gekozen
+  stapnummer, gelokaliseerde staptitel en link blijven als momentopname bewaard.
+- De agenda begint met een maandoverzicht en overlappende groen/oranje/rode
+  aantallen voor ja/misschien/nee. Details openen na aanklikken. Een aangeklikte
+  dag start een afspraak of poll met die datum; dagdeel en weekritme worden
+  vanuit de groep voorgesteld. Reeksen maken 1–52 zelfstandige bijeenkomsten,
+  standaard 10. Elke poll krijgt eigen stemmen en wordt apart bevestigd;
+  wijzigen en annuleren blijven per bijeenkomst. Een request_key maakt retries
+  idempotent; ongeldige reeksen slaan helemaal niets op.
+- De toesteltijdzone wordt automatisch gebruikt. De gebruiker kiest datums
+  met een kalender en vult gewone lokale tijden in. Herhaling behoudt de
+  lokale kloktijd over zomertijdwissels. Onmogelijke tijden geven een fout;
+  bij dubbelzinnigheid wordt automatisch de eerste instantie gekozen.
+- Afspraken worden eenmalig via het systeemformulier naar de telefoonagenda
+  geëxporteerd; op web wordt een RFC 5545-bestand gemaakt. Wijzigingen en
+  annuleringen worden niet automatisch gesynchroniseerd. De Expo Calendar
+  `legacy`-ingang biedt dit formulier zonder kalender-leesrechten op Android
+  en iOS 17+. Op oudere iOS-versies vraagt de module agendatoegang.
+  Bouw na de nieuwe native dependency opnieuw een ontwikkelbuild.
+- Aanmaken, wijzigen, bevestigen en annuleren geven andere huidige leden
+  een in-appmelding. De categorie Agenda is standaard aan en kan bij Account
+  worden uitgezet. Meldingen hebben een persoonlijke leesgrens; een later
+  toegevoegde update wordt daardoor niet onbedoeld gelezen. Ook ongelezen
+  annuleringen zijn bereikbaar via de compacte lijst met nieuwe updates,
+  ook als ze buiten de getoonde maand vallen.
+  Buiten het agendascherm wordt alleen het aantal opgevraagd; volledige
+  agenda-inhoud wordt pas bij openen geladen. Verversen gebeurt bij openen,
+  terugkeer naar de app en iedere 30 seconden in de voorgrond.
 - Actieve groepsleden kunnen per groepsbehandeling privénotities opslaan.
   Een eerder opgeslagen voorbereidingsstatus blijft bewaard, maar is niet meer
   zichtbaar of aanpasbaar. Alleen de eigenaar krijgt die gegevens via de
   API; de voorbereiding kan ook vanaf de vastgelegde groepsstap worden geopend.
-  Vanuit privévoorbereiding kunnen alle media en Bijbelverwijzingen van de
+  Vanuit Privé notities kunnen alle media en Bijbelverwijzingen van de
   momentopname tegelijk als bekeken of overgeslagen worden gemarkeerd.
-  Inzage na vertrek   is nog niet gebouwd. Deze eerste deelstap van taak 03
+  Toegestane eigen notities zijn na vertrek alleen-lezen beschikbaar. Deze eerste deelstap van taak 03
   is met twee fictieve accounts in een geïsoleerde omgeving getest.
 - Groepsleden kunnen per behandeling Bijbelverwijzingen als één taak en media
   afzonderlijk of per rubriek als bekeken/geluisterd of overgeslagen markeren.
@@ -91,22 +126,101 @@ release. Stap 02 is **nog niet klaar**.
   in de accountinstellingen. Bestaande gesprekken blijven beschikbaar na
   vertrek uit een groep. Tekst, antwoorden, zoeken, bewerken, verwijderen en
   emoji zijn ondersteund; eigen berichten tonen één vinkje voor verstuurd en
-  twee voor gelezen door de ontvanger. Kanaal- en privéberichten tonen
+  twee half overlappende vinkjes voor gelezen door de ontvanger. Kanaal- en privéberichten tonen
   persoonlijke ongelezentellers en proberen te scrollen naar het eerste
   ongelezen bericht. Leesstatus wordt bijgewerkt voor zichtbaar gemaakte
   berichten; toestelgedrag, toetsenbord en overlays vereisen nog controle op
   echte iOS- en Android-toestellen. Foto's en link- en foto-overzichten zijn
   toegevoegd aan groeps- en privégesprekken en aan vragen en reacties.
-  De gebruiker bevestigt eenmaal per account de fotoafspraak. Afbeeldingen
-  worden gevalideerd en ontdaan van metadata; ophalen gebeurt op verzoek via
+  Eigen berichten staan rechts, andere links in dezelfde 85%-berichtballonnen
+  als groepsvragen en reacties. Ingedrukt houden opent emoji's en compacte,
+  verticale berichtacties; bewerken/verwijderen staan niet meer in de kop.
+  Oudere chatberichten laden automatisch bij omhoog scrollen en behouden de
+  zichtbare positie. Foto's verschijnen direct in de berichtballon en openen
+  na aantikken volledig scherm. Afbeeldingen worden gevalideerd en ontdaan van
+  metadata; ophalen gebeurt nabij de zichtbare berichten via
   een afgeschermd endpoint zonder cache of downloadlink. Berichten kunnen
   expliciet worden doorgestuurd naar een bestaand privégesprek of een kanaal
   van een eigen groep. Ook een afbeelding kan worden meegestuurd.
 - Een profielafbeelding of gekleurde voorletter is zichtbaar voor ingelogde
   gebruikers, onder meer bij reacties en in de accountnavigatie. De server
   verkleint profielfoto's, verwijdert metadata en geeft ze uitsluitend aan
-  ingelogde gebruikers. De fotoafspraak is geen volledige gebruiksvoorwaarden;
-  die blijven vóór release nodig.
+  ingelogde gebruikers. De fotoafspraak staat nu in de versiegebonden
+  conceptgebruiksvoorwaarden, niet meer in afzonderlijke fotopopups.
+- De profielafbeelding staat links naast de naam; de kleurkiezer in de popup
+  toont direct een rond kleurvoorbeeld en vereist geen RGB-/hexinvoer. Gedeelde
+  goudkleurige selectie-indicatoren zijn 21px (25% kleiner); de bedieningsruimte
+  blijft minimaal 44px. Bovenhoekbadges gelden voor alle mobiele schermen.
+  Antwoordvoorbeelden gebruiken een subkader met auteursnaam en maximaal twee
+  regels tekst. De berichten-API levert daarvoor `reply` (of `null`), ook bij
+  paginering en zoeken, met de toegankelijke versie en zonder verwijderde of
+  verborgen inhoud. Werk de backend bij voordat deze client wordt uitgerold;
+  hiervoor is geen nieuwe databasemigratie nodig.
+- Voor conceptvoorwaarden gebruikt de registratie nu `terms_version` en
+  `terms_accepted: true`. `GET /api/v1/accounts/terms/` levert de actuele
+  taalversie en persoonlijke akkoordstatus; een ingelogde gebruiker bevestigt
+  via POST met dezelfde velden. Migratie `0031_terms_acceptance` voegt uitsluitend
+  akkoordregistraties toe. Voer deze uit en rol de backend uit vóór de client.
+  Bestaande accounts krijgen geen automatisch akkoord. Beschermde appfuncties
+  vereisen de actuele versie; profielbeheer en uitloggen blijven bereikbaar.
+  Oude `photo_agreed`-velden blijven voor compatibiliteit bestaan, maar verlenen
+  geen voorwaardenakkoord en worden niet meer via fotopopups gevraagd.
+  De tekst blijft via de accountinstellingen leesbaar. Het concept moet vóór
+  productie juridisch/privacy-inhoudelijk worden beoordeeld. Beoordeel bij
+  relevante uitbreidingen ook de voorwaarden en het privacybeleid volgens
+  de onderhoudsregel in [het bouwplan](BUILD_PLAN.md).
+- De goedgekeurde uitbreiding van taak 03 gebruikt migratie
+  `0032_notes_and_contact`: alleen een optioneel `notes_document`-JSON-veld
+  en een afzonderlijk accountcontact met optioneel telefoonnummer.
+  Deze migratie is lokaal toegepast; bestaande notities worden niet gewist of
+  herschreven. Voorbereiding blijft per eigenaar afgeschermd. Een opmaakdocument
+  bevat `blocks` met `heading` en `runs` met `text`, `bold`, `italic` en
+  `underline`; de server valideert het schema en leidt de bestaande platte
+  `notes` daaruit af. Een legacy-update zonder document wist alleen oude opmaak.
+  De tekstlimiet blijft 20000 tekens, inclusief alineascheiding.
+  Profiel-GET/PATCH gebruikt daarnaast `phone`; een leeg nummer verwijdert de
+  waarde. Groepsleden bevatten nu `name`, `email` en `phone`, uitsluitend voor
+  actieve groepsleden, met `private, no-store`. Rol de backend en migratie uit
+  voordat de nieuwe client deze velden verwacht.
+- De notitie-editor gebruikt eigen offline-HTML, een gesandboxte iframe op web
+  en `react-native-webview` 14.0.1 op native, gelijk aan de Expo-bundelversie.
+  Alleen tekstplakken en de vaste opmaak zijn beschikbaar; geen externe editor,
+  CDN, HTML-opslag of nieuwe dienst. WebView en de toegevoegde transitieve
+  `escape-string-regexp` 4.0.0 zijn MIT; hun notices staan gebundeld en leesbaar
+  bij Licenties en bronvermeldingen. Installeer de gewijzigde lockfile vóór
+  bouwen. De installatie meldde 13 dependencykwetsbaarheden (2 moderate,
+  11 high); er is geen audit of brede dependency-upgrade uitgevoerd, noch
+  vastgesteld welke meldingen nieuw zijn. Native toetsenbord, selectie,
+  opmaak en WebView-navigatie moeten nog op echte iOS/Android-toestellen worden
+  gecontroleerd.
+- Groepsvragen gebruiken de nieuwe idempotente POST-route
+  `/api/v1/groups/{group}/treatments/{treatment}/questions/share/` met `text`
+  (maximaal 256 tekens). Het bestaande vragenarchief blijft bewaard, maar de
+  lijst toont geen replies of chatcomposer; replies tellen niet meer als
+  ongelezen groepsvragen. Mediavragen en hun replies blijven onder Reacties
+  beschikbaar. De twee deelknoppen houden lokale plaatsing gescheiden van
+  website-review, ook bij gedeeltelijke fouten.
+- De nieuwe onveranderlijke voorwaardenversie `2026-12-21-draft-2` voegt in
+  NL/EN de contactzichtbaarheid, privé-opmaaknotities en lokale/publieke
+  vraagdeling toe. Draft-1 blijft ongewijzigd beschikbaar; bestaande accounts
+  moeten opnieuw expliciet akkoord geven. Dit blijft een juridisch en
+  privacy-inhoudelijk te beoordelen ontwikkelconcept.
+- Controles van deze uitbreiding: 113 backendtests uitgevoerd, waarvan 112
+  geslaagd en één MariaDB-specifieke test overgeslagen; 45 clienttests,
+  TypeScriptcontrole en web/iOS/Android-exports geslaagd. Browsercontroles met
+  een geïsoleerde fictieve database op desktop en 320px: opmaak
+  opslaan/heropenen/annuleren, koppen en platte-tekstplakken, opslaan bij een
+  gesimuleerde netwerkfout, contactgegevens en verversen na accountwijziging,
+  direct lokaal delen, behoud bij een gesimuleerde reviewfout, vraagbewerking
+  via lang indrukken en toetsenbord, mediakaders, emoji-plus op dezelfde rij,
+  groene bekekenstatus en grijze skippedstatus. Chattijden, overlappende
+  leesvinkjes en drie lokale dagverdelers gecontroleerd; 55 naar 65 berichten
+  bij omhoog bladeren behield dezelfde ankerpositie (0px verschuiving).
+  Fysieke toestellen en MariaDB blijven afzonderlijke acceptatiecontroles.
+- Bij ja/misschien/nee in de agenda wordt de meegestuurde persoonlijke
+  meldingsgrens (`through`) als gelezen geregistreerd. Latere updates en
+  meldingen van andere leden blijven onaangeroerd. De losse knop voor gelezen
+  markeren is verwijderd; een geopende annulering wordt automatisch gelezen.
 - Accountinstellingen bewaren meldingsvoorkeuren serverbreed voor groeps- en
   privéberichten, groepsmedia, vragen, reacties, lidmaatschapsaanvragen en
   groepsstappen en actieve uitnodigingen. Een actieve groepsgenoot ontvangt een groepsstapmelding als
@@ -118,7 +232,7 @@ release. Stap 02 is **nog niet klaar**.
   Leiders zien aantallen open aanvragen en actieve uitnodigingslinks per groep
   en onderdeel. Goedgekeurde leden krijgen een persoonlijk welkomstbericht;
   hun eerste groep wordt automatisch geopend. Pushmeldingen zijn nog niet gebouwd. De nieuwe app
-  verwacht de uitgebreide API: voer migraties tot en met `0028` eerst op de
+  verwacht de uitgebreide API: voer migraties tot en met `0032` eerst op de
   appserver uit en werk daarna de app bij. Test migraties en gelijktijdige
   lees- en aanmaakacties nog op MariaDB voordat dit publiek wordt ingezet.
 - Actieve groepsleden kunnen bij een stap links met titel, type en taal delen.
@@ -194,6 +308,131 @@ release. Stap 02 is **nog niet klaar**.
   Andere leveranciers zijn gewone links. De app en website gebruiken Kalam
   Regular voor staptitels; OpenDyslexic blijft in de app kiesbaar.
 
+### Technische afronding 04, 05, 05a en 06
+
+- Het oud-lidarchief bevat toegestane vastgelegde groepsstappen, eigen
+  notities, gesprekken, groepsvragen, reacties en groepsmedia. Nieuwe
+  groepsinhoud en de agenda blijven afgeschermd. Een gesloten groep is
+  alleen-lezen; nieuwe deelname is niet mogelijk.
+- De app bewaart toegestane opgehaalde antwoorden versleuteld per account
+  en server. Native: AES-GCM met een sleutel in SecureStore en bestanden in
+  de OS-cache. Web: AES-GCM met een niet-exporteerbare IndexedDB-sleutel.
+  Tokens worden niet in IndexedDB of localStorage geschreven; de websessie
+  leeft uitsluitend in RAM. OS-cacheverlies is mogelijk. Er is geen offline
+  verzendwachtrij. Zoeken vereist verbinding. KJV, YouTube-previewmetadata
+  en beheerreports vallen buiten deze cache.
+- Een zichtbare offlinebalk toont de laatste synchronisatie en een
+  verbindingsretry. Opslagfouten hebben een expliciete melding en een
+  bevestigde lokale wisactie. HTTP-/schemafouten worden niet als offline
+  succes voorgesteld. Generatiewijzigingen wissen oude private snapshots,
+  annuleren achterhaalde requests en wissen de accountcache.
+- Accountwissen is beschikbaar vanuit Account en via de NL/EN-webroute
+  `/account/delete/?language=nl` op de appbackend. De gebruiker kiest wissen
+  of behouden zonder accountnaam; herkenbare tekst wordt niet automatisch
+  geanonimiseerd. Een laatste leider moet de betreffende groepen expliciet
+  sluiten. Eventuele nog lopende websiteopschoning wordt gemeld.
+- Lang indrukken van een bijdrage biedt Melden. Alleen de geselecteerde
+  bijdrage met eventuele foto, reden en toelichting wordt na toestemming
+  gedeeld. Privéblokkeren/deblokkeren staat bij een privégesprek en Account;
+  blokkeren stopt nieuwe privéberichten en meldingen in beide richtingen,
+  niet de bestaande geschiedenis of groepsbijdragen.
+- Appbeheer verschijnt alleen bij een actieve app-superuser. De server
+  controleert die bevoegdheid opnieuw. Beheer toont geselecteerde meldingen,
+  afhandelen/wissen, begrensde historietoekenning voor één teruggekeerd lid,
+  intrekking en websiteopschoningsjobs. De developmentvelden gebruiken
+  technische account-/groep-ID's en expliciete tijdsintervallen. Er is
+  geen algemene beheerinzage in privé- of groepsgesprekken.
+  Dit is een afzonderlijk appaccount, niet het websitebeheeraccount.
+  Geef alleen een bewust gekozen, reeds geregistreerd en bevestigd fictief
+  appaccount deze rol in de developmentbackend en log daarna opnieuw in.
+- Conceptvoorwaarden `2026-12-21-draft-3` zijn in NL en EN toegevoegd;
+  eerdere versies blijven onveranderd en gebruikers moeten opnieuw instemmen.
+  Breid de voorwaarden opnieuw uit zodra nieuwe functionaliteit hun
+  toepassingsgebied wijzigt; juridische review blijft een publicatievoorwaarde.
+
+### Privacyadministratie en developmentherstel
+
+Voer alleen uit in een gecontroleerde omgeving met fictieve data. De
+standaardbackend gebruikt SQLite. Migraties t/m 0036 en websitemigratie 0046
+zijn lokaal toegepast; controleer voor andere installaties eerst het plan.
+Na `migrate` initialiseert een nieuwe installatie eenmalig:
+
+```sh
+.venv/bin/python manage.py init_privacy_guard
+.venv/bin/python manage.py compilemessages -l nl --ignore .venv
+```
+
+`MOBILE_PRIVACY_GUARD_DIR` wijst standaard naar `backend/.privacy`. Deze
+afzonderlijke opslag bevat de recovery-sleutel en het versleutelde
+verwijderjournaal. Bewaar beide duurzaam en afzonderlijk van databaseback-ups.
+Lees, deel of vervang de sleutel niet; initialiseer nooit een nieuw journaal
+om een bestaande herstel- of koppelingsfout te omzeilen. Zonder geldige
+koppeling wordt authenticatie geblokkeerd. Ook groepsvertrek, intrekking en
+sluiting worden voor veilig herstel geregistreerd.
+
+Website-indienersnamen worden met idempotente jobs en website-tombstones
+opgeschoond. Hiervoor zijn de bestaande review-serviceconfiguratie en een
+afzonderlijk gestarte developmentworker nodig:
+
+```sh
+.venv/bin/python manage.py process_privacy_jobs --limit 100
+# Alleen tijdens een bewuste lokale werksessie:
+.venv/bin/python manage.py process_privacy_jobs --watch 30
+```
+
+Er is in deze ronde geen blijvende worker tegen de bestaande service gestart.
+Zonder configuratie of bereikbare website blijven jobs zichtbaar in
+behandeling en geeft de eenmalige opdracht een fout, geen onterecht succes.
+
+Voor een versleutelde back-up en herstel naar een **nieuw, geïsoleerd** bestand:
+
+```sh
+.venv/bin/python manage.py backup_development /beveiligde/locatie/dev.wajbackup
+.venv/bin/python manage.py restore_development /beveiligde/locatie/dev.wajbackup /nieuwe/locatie/restored.sqlite3 --confirmed
+```
+
+Dit ondersteunt uitsluitend DEBUG/SQLite-development, maximaal 128 MiB
+database-inhoud. Bestaande bestanden en de actieve database worden niet
+overschreven. De procedure migreert de herstelde database, past het actuele
+verwijderjournaal toe en maakt oude sessies ongeldig voordat herstel slaagt.
+Houd de herstelde omgeving geïsoleerd totdat ook websitejobs gecontroleerd
+zijn. Een websiteherstel uit een oudere back-up vereist, vóór opnieuw
+aanbieden, opnieuw verwerken vanuit de bijbehorende appadministratie:
+
+```sh
+.venv/bin/python manage.py process_privacy_jobs --recheck-completed --limit 100
+```
+
+Controleer bij meer dan 100 jobs de ingestelde limiet en alle resterende jobs.
+Dit is geen productieback-up-, retentie- of rampscenario-certificering.
+
+### Uitgevoerde developmentchecks
+
+- Backend: 132 tests, geslaagd met één bewuste MariaDB-concurrentieskip;
+  geen ontbrekende migraties of modelwijzigingen.
+- Client: 60 tests en TypeScript geslaagd; web-, iOS- en Android-bundels
+  opnieuw geëxporteerd. Bundels zijn geen geïnstalleerde native builds.
+- Website: vijf gerichte vraagreview-/indienerswistests geslaagd op een
+  geïsoleerde SQLite-testdatabase; de betrokken modellen hebben geen
+  ontbrekende migratie.
+- Geïsoleerde browserproeven gebruiken uitsluitend fictieve accounts en
+  afbeeldingen. De offline-heropenfout bij eerder ongelezen berichten is
+  gereproduceerd, opgelost en met regressietests afgedekt.
+- Bekeken op desktop en 320 px: offline berichten/foto's, alleen-lezen
+  notities en verse notities na reconnect, blokkeren met behoud van historie,
+  melden en gericht wissen, historietoekenning/intrekking, uitloggen zonder
+  verbinding en accountwissen in de app. IndexedDB bevatte ciphertext en
+  niet-exporteerbare sleutels; uitloggen verwijderde de private scope.
+  Beheerteksten zijn ook in het Engels bekeken.
+- De NL/EN-webwisroute is visueel bekeken. De ingebouwde browser verstuurt
+  formulieren met `Origin: null`, die terecht wordt geweigerd. De volledige
+  preview-/wisroute is daarom aanvullend met ingeschakelde CSRF-controle
+  getest: een geldige eigen origin werkt, een null-origin niet. Een
+  end-to-endformulierproef in een gewone externe browser blijft acceptatie.
+- De eerder gemelde 13 npm-dependencymeldingen (2 moderate, 11 high) zijn
+  in deze ronde niet opgelost of als nieuwe kwetsbaarheden vastgesteld.
+  Dependency-opvolging blijft vóór publicatie nodig.
+
 ### Nog nodig
 
 - Doorloop de groepsroute met twee gebruikers ook op echte iOS- en
@@ -203,6 +442,10 @@ release. Stap 02 is **nog niet klaar**.
 - Controleer op echte iOS- en Android-toestellen de app, veilige opslag,
   schaalbare tekst, navigatie, accountlinks, externe links en mediavoorbeelden.
   Browsercontrole en JavaScriptbundels zijn geen geïnstalleerde toesteltests.
+- Controleer de nieuwe telefoonagenda-export ook op fysieke iOS- en
+  Android-toestellen, inclusief annuleren van het systeemformulier en
+  geweigerde toestemming op oudere iOS-versies. De webexport, agenda-acties,
+  meldingskeuze en NL/EN-weergave zijn met fictieve accounts gecontroleerd.
 - Controleer MariaDB-configuratie, transacties en gelijktijdige wijzigingen;
   de huidige ontwikkelinstellingen gebruiken SQLite. Export en import worden
   nog niet automatisch ververst.
@@ -211,8 +454,9 @@ release. Stap 02 is **nog niet klaar**.
   vereist bovendien een actuele GeoIP-database en configuratie; op localhost
   en privé-IP's blijft de editie geblokkeerd. De KJV-route ondersteunt nog
   geen historische groepsmomentopnamen.
-- Historieherstel, agenda, pushmeldingen, offline gebruik en de overige onderdelen van
-  taken 04–06 zijn toekomstig werk. Zie [BUILD_PLAN.md](BUILD_PLAN.md) voor de
+- Pushmeldingen blijven uitgesteld. Taken 04, 05 en 05a en de technische
+  developmentonderdelen van 06 zijn gebouwd, niet voor publicatie vrijgegeven;
+  toestelacceptatie en MariaDB-concurrentie blijven open. Zie [BUILD_PLAN.md](BUILD_PLAN.md) voor de
   productregels en [CONTENT_REVIEW.md](CONTENT_REVIEW.md) voor bronnen en rechten.
 - Voor een vraagvoorstel is een account nodig, maar geen groepslidmaatschap.
   De websitebeoordelaar ziet de naam en voert voor elke ingeschakelde taal
@@ -220,8 +464,8 @@ release. Stap 02 is **nog niet klaar**.
   Een mislukte indiening blijft bewaard en kan opnieuw worden verzonden;
   de status kan op het stapscherm worden ververst. De appcatalogus wordt
   niet automatisch na goedkeuring vernieuwd.
-- Accountverwijdering en het wissen van bijdragen en doorgegeven
-  indienersgegevens zijn nog niet gebouwd. Het volledige archief blijft open.
+- Juridische/privacyreview, productiebewaartermijnen, moderatiebeleid,
+  contact- en opvolgingsverantwoordelijkheid en storecontroles blijven open.
 
 ## Lokaal uitproberen
 
@@ -241,7 +485,7 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    migraties wijzigen die database. Bekijk het plan en voer ze alleen uit als
    dit de bedoelde ontwikkelomgeving is. De nieuwe groepsvelden vereisen de
    aanvullende migraties; bestaande vrije ontmoetingsmomenten blijven behouden.
-   migraties 0005 (privévoorbereiding), 0006 (laatst geopende groep) en 0007
+   migraties 0005 (Privé notities), 0006 (laatst geopende groep) en 0007
    (media-interacties) zijn op de lokale ontwikkeldata toegepast. Migraties
    0008 en 0009 zijn daar eveneens toegepast en voegen status, leesregistratie
    en bewerkgeschiedenis toe. Migraties 0010–0013 zijn op de lokale appdatabase
@@ -250,7 +494,7 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    zijn na een geïsoleerde test ook op de lokale appdatabase toegepast.
    Migratie 0017 voor afzonderlijke groepsmedia-interacties en 0018 voor
    privé-voorbeeldafbeeldingen zijn ook op die ontwikkel-appdatabase toegepast.
-   Migraties 0019–0028 en websitemigratie 0045 zijn in deze ontwikkelsessie
+   Migraties 0019–0036 en websitemigraties 0045–0046 zijn
    op de lokale databases toegepast.
    Controleer ook het migratieplan van de website afzonderlijk.
    Controleer voor andere installaties welke migraties ontbreken:
@@ -258,6 +502,7 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    ```sh
    .venv/bin/python manage.py migrate --plan
    .venv/bin/python manage.py migrate
+   .venv/bin/python manage.py init_privacy_guard
    ```
 
    In de huidige ontwikkelsessie is de lokale catalogus gevuld met echte
@@ -299,8 +544,8 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    controle kan `--update-existing` die vertalingen vervangen, bijvoorbeeld bij
    een correctie of toevoeging van een nieuwe taal. Vernieuw
    daarna de mobiele catalogus volgens de procedure hieronder; de reviewstatus
-   alleen ververst die catalogus niet. Accountverwijdering en opschoning van
-   eerder naar de website verzonden indienersgegevens zijn nog niet gebouwd.
+   alleen ververst die catalogus niet. Opschoning van eerder verzonden
+   indienersgegevens gebruikt de privacyjobs en tombstones hierboven.
 
    Configureer desgewenst de YouTube Data API-sleutel als omgevingsvariabele in
    de backendterminal:

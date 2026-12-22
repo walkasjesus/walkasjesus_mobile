@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import type { Progress } from './mediaInteractions';
 import { interactionStyles } from './interactionStyles';
 import { Text } from './ReadableText';
+import { CheckIndicator } from './StatusIndicators';
 
 type Props = {
   progress: Pick<Progress, 'can_write' | 'statuses'>;
@@ -23,10 +24,10 @@ export default function CompletionControls({ progress, keys, viewedLabel, skippe
         return <Pressable key={status} accessibilityRole="checkbox" accessibilityLabel={label}
           accessibilityState={{ checked, disabled }} aria-checked={checked} disabled={disabled}
           onPress={() => onChange(keys, checked ? 'pending' : status)}
-          style={[interactionStyles.bar, styles.choice, checked && interactionStyles.done,
+          style={[interactionStyles.bar, styles.choice, checked && (status === 'skipped' ? interactionStyles.skipped : interactionStyles.done),
             disabled && interactionStyles.disabled]}>
-          <Text accessible={false} style={[interactionStyles.barIcon, checked && interactionStyles.doneText]}>{checked ? '✓' : '○'}</Text>
-          <Text style={[interactionStyles.barLabel, checked && interactionStyles.doneText]}>{label}</Text>
+          <CheckIndicator checked={checked} status={status} />
+          <Text style={[interactionStyles.barLabel, checked && (status === 'skipped' ? interactionStyles.skippedText : interactionStyles.doneText)]}>{label}</Text>
         </Pressable>;
       })}
     </View>

@@ -108,10 +108,9 @@ apart vastgelegd en niet door een nieuwe import overschreven.
 
 ## Beoogde rechtenmatrix
 
-Dit is het productdoel, geen beschrijving van reeds werkende gesprekken of
-archieven. De ontwikkelbackend vereist momenteel authenticatie voor de
-groepslijst; de groeps- en historiefuncties zijn nog niet volledig in de app
-gebouwd of voor productie geschikt.
+Deze matrix is technisch geïmplementeerd voor development, niet gecertificeerd
+voor productie. Vindbare groepen hebben een beperkte openbare weergave;
+privé-inhoud vereist authenticatie en expliciete servercontrole.
 
 | Actor | Groepsinfo | Stap kiezen/afronden | Lidmaatschap beheren | Groepsgesprekken |
 |---|---|---|---|---|
@@ -121,15 +120,46 @@ gebouwd of voor productie geschikt.
 | Leider | Als actief lid | Ja | Uitnodigingen, aanvragen, leden en leiders; niet de laatste leider zonder opvolger verwijderen | Als actief lid; niet automatisch privénotities of privégesprekken |
 | Oud-lid | Geen nieuwe groepsinhoud | Nee | Nee | Alleen eerder toegestane geschiedenis, ook op nieuw toestel; niet schrijven |
 
+De actuele ledenlijst met naam, e-mailadres en optioneel telefoonnummer is
+uitsluitend voor actieve groepsleden, niet voor bezoekers, aanvragers of
+oud-leden. Het telefoonnummer is optioneel en door de eigenaar te wijzigen of
+leeg te maken. Avatars volgen de bestaande ingelogde profielzichtbaarheid.
+Privénotities, inclusief tekstopmaak, blijven uitsluitend voor de eigenaar.
+
 Na herintreding blijft de tussenperiode verborgen tot een bevoegde beheerder
-voor die persoon en periode expliciet toegang verleent. De beheerrol moet vóór
-taak 03 worden gekozen. Gewoon verwijderen kan de eerder toegestane versie in
+voor die persoon en periode expliciet toegang verleent. Uitsluitend de
+appbeheerder kan die begrensde toekenning doen of intrekken, zonder daarmee
+zelf gesprekstoegang te krijgen. Gewoon verwijderen kan de eerder toegestane versie in
 het oud-lidarchief laten staan; accountwissen en verplichte verwijdering gaan
 voor. Herstel van toegang brengt nooit gewiste inhoud terug. Rechten gelden ook
 voor zoeken, reacties, bijlagen en synchronisatie.
 
-Open vóór release: exacte bevoegdheid voor historietoekenning en intrekking,
-bewaartermijnen en privacygrondslag, gevolgen van groepsopheffing, toegestane
+Groepssluiting stopt schrijven en deelname, maar behoudt toegestane historie.
+Blokkeren geldt uitsluitend voor nieuwe privéberichten en bijbehorende
+meldingen, in beide richtingen; groepsbijdragen en oude privéberichten blijven
+leesbaar en meldbaar. Een melding deelt alleen de geselecteerde bijdrage,
+bijbehorende foto, reden en toelichting, niet het volledige gesprek.
+Wissen gaat ook vóór archieftoegang en geïsoleerd back-upherstel.
+
+De offlinecache bevat alleen eerder opgevraagde toegestane inhoud, versleuteld
+en gescheiden per account. KJV, YouTube-previewmetadata en beheerreports zijn
+uitgesloten. Native sleutels staan in SecureStore; web gebruikt niet-exporteerbare
+WebCrypto-sleutels in IndexedDB. Dit is geen end-to-end-versleuteling en
+beschermt niet tegen een gecompromitteerde app of browserorigin.
+Uitloggen wist lokale accountkopieën. Op een offline toestel kan een serverwijziging
+pas bij opnieuw verbinden doorwerken; screenshots zijn niet op afstand wisbaar.
+De huidige conceptvoorwaarden zijn `2026-12-21-draft-3` in NL en EN en vereisen
+een nieuw expliciet akkoord. Dit is geen juridisch beoordeeld privacybeleid.
+
+Nieuwe opensource-opslagdependencies:
+- `expo-crypto` en `expo-file-system`: MIT, oorspronkelijke notices zichtbaar
+  in de app via `mobile/assets/offline-licenses.json`.
+- Backend `cryptography`: Apache-2.0 OF BSD-3-Clause; transitief `cffi`: MIT-0
+  en `pycparser`: BSD-3-Clause. De originele licenties zijn in de geïnstalleerde
+  package-distributies gecontroleerd. Behoud die notices bij herdistributie;
+  neem geen virtuele omgeving of recovery-sleutels op in bronbeheer.
+
+Open vóór release: bewaartermijnen en privacygrondslag, toegestane
 beeld- en citaatrechten voor overige bronnen en vereiste naamsvermelding.
 De uitnodigingskeuze is gemaakt: een uitnodiging leidt tot een aanvraag die de
 groepsleider goedkeurt; gesloten groepen accepteren geen aanvragen.

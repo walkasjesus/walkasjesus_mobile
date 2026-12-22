@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 from PIL import Image
 
 from core.models import AccountEmail, Membership, StudyGroup
+from core.tests import accept_terms
 
 
 class PrivateConversationTests(TestCase):
@@ -16,6 +17,7 @@ class PrivateConversationTests(TestCase):
         self.alice = users.objects.create_user(username='alice', first_name='Alice')
         self.bob = users.objects.create_user(username='bob', first_name='Bob')
         self.eve = users.objects.create_user(username='eve', first_name='Eve')
+        accept_terms(self.alice, self.bob, self.eve)
         AccountEmail.objects.create(user=self.bob, normalized_email='bob@example.invalid')
         self.group = StudyGroup.objects.create(name='Example', language='en')
         self.alice_period = Membership.objects.create(group=self.group, user=self.alice)
@@ -78,15 +80,21 @@ class PrivateConversationTests(TestCase):
         self.assertEqual(self.client.patch(path, {'id': message, 'text': 'No'}, format='json').status_code, 404)
         self.assertEqual(self.client.put(path, {'id': message, 'emoji': '🔥'}, format='json').status_code, 204)
         self.assertEqual(self.client.post(path, {'text': 'Reply', 'reply_to': message}, format='json').status_code, 201)
+        quoted = self.client.get(path + f'?after={message}').data['messages']
+        self.assertEqual(len(quoted), 1)
+        self.assertEqual(quoted[0]['reply']['name'], 'Alice')
+        self.assertEqual(quoted[0]['reply']['text'], 'Original')
         self.client.force_authenticate(self.alice)
         self.assertTrue(self.client.get(path).data['messages'][0]['peer_read'])
         self.assertEqual(self.client.get(path).data['messages'][0]['reactions'], {'🔥': 1})
         self.assertEqual(self.client.get(path).data['messages'][0]['reactors'],
                          [{'user_id': self.bob.pk, 'name': 'Bob', 'emoji': '🔥'}])
         self.assertEqual(self.client.patch(path, {'id': message, 'text': 'Changed'}, format='json').status_code, 204)
+        self.assertEqual(self.client.get(path + f'?after={message}').data['messages'][0]['reply']['text'], 'Changed')
         self.assertEqual(self.client.post(path + 'search/', {'q': 'Changed'}, format='json').data['messages'][0]['id'], message)
         self.assertEqual(self.client.delete(path, {'id': message}, format='json').status_code, 204)
         self.assertIsNone(self.client.get(path).data['messages'][0]['reply_to'])
+        self.assertIsNone(self.client.get(path).data['messages'][0]['reply'])
         self.assertEqual(self.client.post(path + 'read/', {'ids': [message]}, format='json').status_code, 403)
 
     def test_private_message_photo_is_available_only_to_participants_until_deleted(self):

@@ -18,26 +18,27 @@ type Props = {
   language: Language;
   openLink: (url: string) => void;
   onChanged: () => void;
+  canWrite?: boolean;
 };
 
 const copy = {
   en: {
     add: 'Add preview image', replace: 'Replace preview image', remove: 'Remove preview image',
-    confirm: 'Share this image with active group members? It replaces any current image, including one outside your visible history. Confirm that you have permission to share it. Location and other image metadata are removed.',
+    confirm: 'Replace the current preview image for everyone, including any image outside your visible history?',
     confirmRemove: 'Remove the preview image for everyone in the group?',
     error: 'The image could not be loaded or saved. Choose a JPEG, PNG or WebP up to 1.5 MB and try again.',
     retry: 'Try again', loading: 'Loading preview image…',
   },
   nl: {
     add: 'Voorbeeldafbeelding toevoegen', replace: 'Voorbeeldafbeelding vervangen', remove: 'Voorbeeldafbeelding verwijderen',
-    confirm: 'Deze afbeelding delen met actieve groepsleden? Een eventuele huidige afbeelding wordt vervangen, ook als die buiten je zichtbare geschiedenis valt. Bevestig dat je deze mag delen. Locatie en andere afbeeldingsgegevens worden verwijderd.',
+    confirm: 'De huidige voorbeeldafbeelding voor iedereen vervangen, ook als die buiten je zichtbare geschiedenis valt?',
     confirmRemove: 'De voorbeeldafbeelding voor iedereen in de groep verwijderen?',
     error: 'De afbeelding kon niet worden geladen of opgeslagen. Kies een JPEG, PNG of WebP van maximaal 1,5 MB en probeer opnieuw.',
     retry: 'Opnieuw proberen', loading: 'Voorbeeldafbeelding laden…',
   },
 } as const;
 
-export default function GroupMediaPreview({ token, path, title, url, imageUpdatedAt, language, openLink, onChanged }: Props) {
+export default function GroupMediaPreview({ token, path, title, url, imageUpdatedAt, language, openLink, onChanged, canWrite = true }: Props) {
   const t = copy[language];
   const [image, setImage] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -99,10 +100,10 @@ export default function GroupMediaPreview({ token, path, title, url, imageUpdate
           <Text style={styles.action}>{t.retry}</Text>
         </Pressable>
       </View> : null}
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => setConfirmation('upload')} style={styles.button}>
+      {canWrite ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => imageUpdatedAt ? setConfirmation('upload') : void changeImage('upload')} style={styles.button}>
         <Text style={styles.action}>{imageUpdatedAt ? t.replace : t.add}</Text>
-      </Pressable>
-      {imageUpdatedAt ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => setConfirmation('remove')} style={styles.button}>
+      </Pressable> : null}
+      {canWrite && imageUpdatedAt ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => setConfirmation('remove')} style={styles.button}>
         <Text style={styles.action}>{t.remove}</Text>
       </Pressable> : null}
     </View>

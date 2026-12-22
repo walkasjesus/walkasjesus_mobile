@@ -6,24 +6,28 @@ import { groupRequest } from './groups';
 import { interactionStyles } from './interactionStyles';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
+import { interactionPath } from './mediaInteractions';
+import type { InteractionContext } from './mediaInteractions';
 
-type Props = { token: string; stepId: number; language: Language };
+type Props = { token: string; stepId: number; language: Language; context?: InteractionContext; onShared?: () => void };
 type Status = 'unsent' | 'failed' | 'pending' | 'approved' | 'rejected';
 type Proposal = { id: number; text: string; status: Status; reason: string };
 const states: Status[] = ['unsent', 'failed', 'pending', 'approved', 'rejected'];
 const copy = {
   en: {
-    title: 'Propose a question', hint: 'Your proposal is reviewed before publication.',
-    input: 'Your question', submit: 'Send for review', refresh: 'Retry or refresh status',
-    confirm: 'Share your question, its language, the step number and your profile name with the website reviewer? Your profile name will not be published automatically. Do not include personal information in the question. No group or chat details are shared. Confirm that you may share the question and permit its review, translation and publication.',
+    title: 'Propose a question', hint: 'Your group sees a shared question immediately. Publication for other groups requires review.',
+    input: 'Your question', submit: 'Share with all groups', local: 'Share with my group', refresh: 'Retry or refresh status',
+    localSaved: 'Shared with your group.', noGroup: 'Open an active group step to share with your group.',
+    confirm: 'Your question will appear immediately in your active group, if available. Share your question, its language, the step number and your profile name with the website reviewer for wider publication? Your profile name will not be published automatically. Do not include personal information in the question. No group or chat details are shared. Confirm that you may share the question and permit its review, translation and publication.',
     error: 'The proposal or its status could not be saved or loaded. Check your profile name and try again.',
     empty: 'You have not proposed any questions for this step.', loading: 'Loading proposals…',
     states: { unsent: 'Not yet sent', failed: 'Sending failed', pending: 'Awaiting review', approved: 'Approved', rejected: 'Rejected' },
   },
   nl: {
-    title: 'Vraag voorstellen', hint: 'Je voorstel wordt beoordeeld voordat het wordt gepubliceerd.',
-    input: 'Je vraag', submit: 'Versturen voor beoordeling', refresh: 'Opnieuw proberen of status verversen',
-    confirm: 'Je vraag, de taal, het stapnummer en je profielnaam delen met de websitebeoordelaar? Je profielnaam wordt niet automatisch gepubliceerd. Zet geen persoonlijke gegevens in je vraag. Er worden geen groeps- of chatgegevens gedeeld. Bevestig dat je de vraag mag delen en toestemming geeft voor beoordeling, vertaling en publicatie.',
+    title: 'Vraag voorstellen', hint: 'Je groep ziet een gedeelde vraag direct. Publicatie voor andere groepen vereist beoordeling.',
+    input: 'Je vraag', submit: 'Deel met alle groepen', local: 'Deel met mijn groep', refresh: 'Opnieuw proberen of status verversen',
+    localSaved: 'Gedeeld met je groep.', noGroup: 'Open een actieve groepsstap om met je groep te delen.',
+    confirm: 'Je vraag verschijnt direct in je actieve groep, als die beschikbaar is. Je vraag, de taal, het stapnummer en je profielnaam delen met de websitebeoordelaar voor bredere publicatie? Je profielnaam wordt niet automatisch gepubliceerd. Zet geen persoonlijke gegevens in je vraag. Er worden geen groeps- of chatgegevens gedeeld. Bevestig dat je de vraag mag delen en toestemming geeft voor beoordeling, vertaling en publicatie.',
     error: 'Het voorstel of de status kon niet worden opgeslagen of geladen. Controleer je profielnaam en probeer opnieuw.',
     empty: 'Je hebt voor deze stap nog geen vragen voorgesteld.', loading: 'Voorstellen laden…',
     states: { unsent: 'Nog niet verzonden', failed: 'Verzenden mislukt', pending: 'Wacht op beoordeling', approved: 'Goedgekeurd', rejected: 'Afgewezen' },
@@ -43,7 +47,7 @@ function parseProposals(value: unknown): Proposal[] {
   });
 }
 
-export default function QuestionProposals({ token, stepId, language }: Props) {
+export default function QuestionProposals({ token, stepId, language, context, onShared }: Props) {
   const t = copy[language];
   const path = `steps/${stepId}/question-proposals/`;
   const [open, setOpen] = useState(false);
@@ -53,6 +57,7 @@ export default function QuestionProposals({ token, stepId, language }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [localSaved, setLocalSaved] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -67,12 +72,17 @@ export default function QuestionProposals({ token, stepId, language }: Props) {
     return () => { current = false; };
   }, [open, token, path, attempt]);
 
-  async function submit() {
+  async function submit(allGroups: boolean) {
     setConfirm(false);
     setBusy(true);
     setError(false);
+    setLocalSaved(false);
     try {
-      await groupRequest(token, path, 'POST', { text: text.trim(), language, confirmed: true });
+      if (context) {
+        await groupRequest(token, `${interactionPath(context)}questions/share/`, 'POST', { text: text.trim() });
+        setLocalSaved(true); onShared?.();
+      }
+      if (allGroups) await groupRequest(token, path, 'POST', { text: text.trim(), language, confirmed: true });
       setText('');
     } catch (cause) {
       console.warn('Question proposal could not be sent:', cause);
@@ -105,12 +115,16 @@ export default function QuestionProposals({ token, stepId, language }: Props) {
     </Pressable>
     {open ? <View style={styles.body}>
       <Text style={styles.text}>{t.hint}</Text>
+      {!context ? <Text style={styles.text}>{t.noGroup}</Text> : null}
       <TextInput accessibilityLabel={t.input} placeholder={t.input} value={text}
-        onChangeText={setText} multiline maxLength={256} style={styles.input} />
+        onChangeText={(value) => { setText(value); setLocalSaved(false); }} multiline maxLength={256} style={styles.input} />
+      <Pressable accessibilityRole="button" disabled={busy || !text.trim() || !context} style={interactionStyles.bar}
+        onPress={() => void submit(false)}><Text style={interactionStyles.barLabel}>{t.local}</Text></Pressable>
       <Pressable accessibilityRole="button" disabled={busy || !text.trim()} style={interactionStyles.bar}
         onPress={() => setConfirm(true)}>
         <Text style={interactionStyles.barLabel}>{t.submit}</Text>
       </Pressable>
+      {localSaved ? <Text style={styles.text}>{t.localSaved}</Text> : null}
       {error ? <Pressable accessibilityRole="button" onPress={() => { setError(false); setAttempt((value) => value + 1); }}>
         <Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
       </Pressable> : null}
@@ -126,7 +140,7 @@ export default function QuestionProposals({ token, stepId, language }: Props) {
       </View>)}
     </View> : null}
     <FeedbackDialog language={language} message={confirm ? t.confirm : ''} onClose={() => setConfirm(false)}
-      onConfirm={submit} />
+      onConfirm={() => void submit(true)} />
   </View>;
 }
 

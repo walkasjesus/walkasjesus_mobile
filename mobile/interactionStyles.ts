@@ -11,5 +11,7 @@ export const interactionStyles = StyleSheet.create({
   barIcon: { color: theme.goldDark, fontSize: 19, textAlign: 'center', width: 24 },
   done: { backgroundColor: '#e5eee4', borderColor: '#abc6aa' },
   doneText: { color: '#315b37' },
+  skipped: { backgroundColor: '#eeeeee', borderColor: '#a0a0a0' },
+  skippedText: { color: '#626262' },
   disabled: { opacity: 0.65 },
 });

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ActivityIndicator, AppState, Keyboard, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
 import type { Language } from './catalog';
-import { messageLinks, messagePagePath, parseMessagePage } from './conversations';
+import { initialMessagePage, messageLinks, messagePagePath, parseMessagePage } from './conversations';
 import type { ConversationMessage } from './conversations';
 import { groupRequest, GroupRequestError } from './groups';
 import { interactionStyles } from './interactionStyles';
@@ -12,14 +12,20 @@ import { messageIsVisible } from './messageVisibility';
 import FeedbackDialog from './FeedbackDialog';
 import MessagePhoto from './MessagePhoto';
 import ReactionPicker from './ReactionPicker';
-import { useAvatars, usePhotoAgreement } from './Avatar';
+import Avatar, { useAvatars } from './Avatar';
+import { MessageActions, MessageDay, MessageStamp, messageStyles, ReadReceipt } from './MessagePresentation';
+import { useOffline } from './useOffline';
+import ReportContribution from './ReportContribution';
+import type { ReportTarget } from './privacyData';
+import { messageDay } from './messageDates';
+import ReplyQuote from './ReplyQuote';
 import ForwardPicker from './ForwardPicker';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
 
 type Props = {
   token: string; path: string; language: Language; active: boolean; firstUnread: number | null;
-  privateChat?: boolean; onUnreadChanged: () => void;
+  privateChat?: boolean; canMarkRead?: boolean; onUnreadChanged: () => void;
   onReveal?: (y: number) => void;
   onMeasureScreen: (callback: (top: number, bottom: number) => void) => void;
 };
@@ -31,49 +37,48 @@ function accessRevoked(cause: unknown): boolean {
 const copy = {
   en: {
     loading: 'Loading messages…', error: 'Messages could not be loaded or updated. Try again.',
-    retry: 'Try again', earlier: 'Earlier messages', later: 'Later messages', empty: 'No messages yet.',
-    input: 'Your message', send: 'Send', reply: 'Reply', replying: 'Replying to {name}', cancel: 'Cancel',
+    retry: 'Try again', later: 'Later messages', empty: 'No messages yet.',
+    input: 'Your message', send: 'Send', reply: 'Reply', cancel: 'Cancel',
     edit: 'Edit', save: 'Save', remove: 'Delete', confirm: 'Delete this message?',
     confirmGroup: 'Delete this message? Former members may still see their previously accessible version.',
     search: 'Search messages', searchAction: 'Search', clear: 'Clear search', noResults: 'No messages found.',
-    readonly: 'You can read your accessible history.', replyTo: 'In reply to message {id}',
+    readonly: 'You can read your accessible history.',
     sent: 'Sent', read: 'Read by recipient', member: 'Member {id}', whoReacted: 'Who reacted?', hideReactions: 'Hide reactions',
     photo: 'Add photo', photoSelected: 'Photo selected', removePhoto: 'Remove selected photo',
-    confirmPhoto: 'Share this photo in the conversation? Confirm that you have permission to share it. Location and other image metadata are removed.',
     photoError: 'The photo could not be selected. Choose a JPEG, PNG or WebP up to 1.5 MB.',
     shared: 'Photos and links', backToMessages: 'Back to messages', sharedEmpty: 'No photos or links on this page.',
-    moreShared: 'Earlier messages', sharedError: 'Photos and links could not be loaded. Try again.',
+    moreShared: 'More photos and links', sharedError: 'Photos and links could not be loaded. Try again.',
     linkError: 'The link could not be opened.',
     actions: 'Message actions', copy: 'Copy', forward: 'Forward',
     avatarError: 'Some avatars could not be loaded.',
-    agreement: 'I only share photos I have permission to share and respect the privacy of others.',
   },
   nl: {
     loading: 'Berichten laden…', error: 'Berichten konden niet worden geladen of gewijzigd. Probeer opnieuw.',
-    retry: 'Opnieuw proberen', earlier: 'Eerdere berichten', later: 'Latere berichten', empty: 'Nog geen berichten.',
-    input: 'Je bericht', send: 'Versturen', reply: 'Beantwoorden', replying: 'Antwoord aan {name}', cancel: 'Annuleren',
+    retry: 'Opnieuw proberen', later: 'Latere berichten', empty: 'Nog geen berichten.',
+    input: 'Je bericht', send: 'Versturen', reply: 'Beantwoorden', cancel: 'Annuleren',
     edit: 'Bewerken', save: 'Opslaan', remove: 'Verwijderen', confirm: 'Dit bericht verwijderen?',
     confirmGroup: 'Dit bericht verwijderen? Oud-leden kunnen hun eerder toegankelijke versie nog zien.',
     search: 'Berichten zoeken', searchAction: 'Zoeken', clear: 'Zoekopdracht wissen', noResults: 'Geen berichten gevonden.',
-    readonly: 'Je kunt je toegankelijke geschiedenis lezen.', replyTo: 'Antwoord op bericht {id}',
+    readonly: 'Je kunt je toegankelijke geschiedenis lezen.',
     sent: 'Verstuurd', read: 'Gelezen door ontvanger', member: 'Lid {id}', whoReacted: 'Wie reageerde?', hideReactions: 'Reacties verbergen',
     photo: 'Foto toevoegen', photoSelected: 'Foto gekozen', removePhoto: 'Gekozen foto verwijderen',
-    confirmPhoto: 'Deze foto delen in het gesprek? Bevestig dat je de foto mag delen. Locatie en andere afbeeldingsgegevens worden verwijderd.',
     photoError: 'De foto kon niet worden gekozen. Kies een JPEG, PNG of WebP van maximaal 1,5 MB.',
     shared: 'Foto’s en links', backToMessages: 'Terug naar berichten', sharedEmpty: 'Geen foto’s of links op deze pagina.',
-    moreShared: 'Eerdere berichten', sharedError: 'Foto’s en links konden niet worden geladen. Probeer opnieuw.',
+    moreShared: 'Meer foto’s en links', sharedError: 'Foto’s en links konden niet worden geladen. Probeer opnieuw.',
     linkError: 'De link kon niet worden geopend.',
     actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen',
     avatarError: 'Sommige avatars konden niet worden geladen.',
-    agreement: 'Ik deel alleen foto’s waarvoor ik toestemming heb en houd rekening met de privacy van anderen.',
   },
 } as const;
 
-export default function MessageThread({ token, path, language, active, firstUnread, privateChat = false, onUnreadChanged, onReveal, onMeasureScreen }: Props) {
+export default function MessageThread({ token, path, language, active, firstUnread, privateChat = false, canMarkRead = true, onUnreadChanged, onReveal, onMeasureScreen }: Props) {
   const t = copy[language];
+  const offline = useOffline();
   const { height: windowHeight } = useWindowDimensions();
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
-  const [canWrite, setCanWrite] = useState(false);
+  const [remoteCanWrite, setCanWrite] = useState(false);
+  const canWrite = remoteCanWrite && !offline.offline;
+  const [report, setReport] = useState<ReportTarget | null>(null);
   const [older, setOlder] = useState(false);
   const [later, setLater] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -100,13 +105,21 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const [reactionPanel, setReactionPanel] = useState<{ id: number; emoji: string | null } | null>(null);
   const [actionsId, setActionsId] = useState<number | null>(null);
   const [forwardId, setForwardId] = useState<number | null>(null);
-  const agreement = usePhotoAgreement(token);
-  const avatars = useAvatars(token, messages.flatMap((message) => message.reactors.map((reactor) => reactor.user_id)));
+  const [viewingPhoto, setViewingPhoto] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const earlierPending = useRef(false);
+  const contentHeight = useRef(0);
+  const scrollOffset = useRef(0);
+  const prepend = useRef<{ height: number; offset: number } | null>(null);
+  const bootstrapHistory = useRef(false);
+  const pageScope = useRef('');
+  pageScope.current = `${token}:${path}:${search}:${active}`;
+  const avatars = useAvatars(token, messages.flatMap((message) => [message.user_id, ...message.reactors.map((reactor) => reactor.user_id)]));
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const readEnabled = useRef(false);
-  readEnabled.current = active && foreground && !keyboardVisible && removeId === null && !loading &&
-    !shared && !agreement.confirm && !pickingPhoto &&
+  readEnabled.current = canMarkRead && !offline.offline && active && foreground && !keyboardVisible && removeId === null && !loading &&
+    !shared && !viewingPhoto && actionsId === null && forwardId === null && report === null && !pickingPhoto &&
     (typeof document === 'undefined' || document.visibilityState === 'visible');
   const viewport = useRef<ComponentRef<typeof ScrollView>>(null);
   const nodes = useRef(new Map<number, ComponentRef<typeof View>>());
@@ -167,23 +180,29 @@ export default function MessageThread({ token, path, language, active, firstUnre
     setCanWrite(false);
     setMessages([]);
     const anchor = !search && !viewLatest ? firstUnread : null;
+    bootstrapHistory.current = false;
+    prepend.current = null;
+    contentHeight.current = 0;
+    scrollOffset.current = 0;
     scrollEndPending.current = anchor === null && !search;
-    load(anchor === null ? undefined : { after: anchor - 1 }).then((page) => {
+    initialMessagePage(load, anchor).then(({ page, older: hasOlder, later: hasLater, loadContext }) => {
       if (!current || start !== revision.current) return;
+      bootstrapHistory.current = loadContext;
       setMessages(page.messages);
       setCanWrite(page.can_write);
-      setOlder(anchor === null ? page.more : anchor > 1);
-      setLater(anchor !== null && page.more);
+      setOlder(hasOlder);
+      setLater(hasLater);
       viewport.current?.scrollTo({ y: 0, animated: false });
     }).catch((cause) => {
       console.warn('Messages could not be loaded:', cause);
       if (current) { clearRevokedAccess(cause); setError(true); }
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [active, token, path, search, attempt, firstUnread, viewLatest]);
+  }, [active, token, path, search, attempt, viewLatest]);
 
   useEffect(() => {
     if (!active || loading || !messages.length) return;
+    if (bootstrapHistory.current && contentHeight.current > 0) void loadEarlier();
     const frame = requestAnimationFrame(() => {
       if (scrollEndPending.current) {
         viewport.current?.scrollToEnd({ animated: false });
@@ -202,7 +221,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
     let current = true;
     let running = false;
     async function refresh() {
-      if (running) return;
+      if (running || earlierPending.current) return;
       running = true;
       const start = revision.current;
       try {
@@ -289,7 +308,29 @@ export default function MessageThread({ token, path, language, active, firstUnre
     checkVisible();
     const timer = setInterval(checkVisible, 750);
     return () => { current = false; clearInterval(timer); };
-  }, [active, foreground, keyboardVisible, loading, messages, path, token, windowHeight, removeId, shared, agreement.confirm, pickingPhoto, onMeasureScreen]);
+  }, [active, foreground, keyboardVisible, loading, messages, path, token, windowHeight, removeId, shared, viewingPhoto, actionsId, forwardId, pickingPhoto, onMeasureScreen]);
+
+  async function loadEarlier() {
+    if (earlierPending.current || loading || busy || !older || !messages.length || contentHeight.current <= 0) return;
+    bootstrapHistory.current = false;
+    earlierPending.current = true;
+    setLoadingEarlier(true);
+    revision.current += 1;
+    const scope = pageScope.current;
+    const first = messages[0].id;
+    try {
+      const page = await load({ before: messages[0].id });
+      if (scope !== pageScope.current || currentMessages.current[0]?.id !== first) return;
+      prepend.current = { height: contentHeight.current, offset: scrollOffset.current };
+      setMessages((items) => [...page.messages, ...items]);
+      setOlder(page.more);
+      revision.current += 1;
+    } catch (cause) {
+      console.warn('Earlier messages could not be loaded:', cause);
+      clearRevokedAccess(cause);
+      setError(true);
+    } finally { earlierPending.current = false; setLoadingEarlier(false); }
+  }
 
   async function choosePhoto() {
     setPickingPhoto(true);
@@ -362,8 +403,6 @@ export default function MessageThread({ token, path, language, active, firstUnre
         if (removeId !== null) void run(() => groupRequest(token, path, 'DELETE', { id: removeId }).then(() => {}));
         setRemoveId(null);
       }} />
-    <FeedbackDialog language={language} message={agreement.confirm ? t.agreement : ''}
-      onClose={agreement.cancel} onConfirm={() => void agreement.accept()} />
     {button(shared ? t.backToMessages : t.shared, () => {
       if (shared) setShared(false);
       else { setShared(true); setSharedMessages([]); void loadShared(); }
@@ -377,7 +416,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
       {!sharedLoading && !sharedError && !sharedMessages.some((message) => message.has_image || messageLinks(message.text).length)
         ? <Text style={styles.muted}>{t.sharedEmpty}</Text> : null}
       {[...sharedMessages].reverse().filter((message) => message.has_image || messageLinks(message.text).length).map((message) =>
-        <View key={message.id} style={styles.message}>
+        <View key={message.id} style={[messageStyles.bubble, message.own && messageStyles.own]}>
           <Text style={styles.meta}>{message.name || t.member.replace('{id}', String(message.user_id))}</Text>
           {message.has_image ? <MessagePhoto token={token} path={`${path}${message.id}/image/`} language={language}
             active={active && foreground} /> : null}
@@ -394,38 +433,49 @@ export default function MessageThread({ token, path, language, active, firstUnre
       {button(t.retry, () => setAttempt((value) => value + 1))}
     </View> : null}
     {avatars.error ? <Text accessibilityRole="alert" style={styles.error}>{t.avatarError}</Text> : null}
-    {older && messages.length ? button(t.earlier, () => void run(async () => {
-      const page = await load({ before: messages[0].id });
-      setMessages((items) => [...page.messages, ...items]);
-      setOlder(page.more);
-    }, false)) : null}
-    <ScrollView ref={viewport} style={styles.timeline} nestedScrollEnabled>
+    {loadingEarlier ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
+    <ScrollView ref={viewport} style={styles.timeline} nestedScrollEnabled scrollEventThrottle={32}
+      onScroll={(event) => {
+        const next = event.nativeEvent.contentOffset.y;
+        const upward = next < scrollOffset.current;
+        scrollOffset.current = next;
+        if (upward && next < 80) void loadEarlier();
+      }} onContentSizeChange={(_width, height) => {
+        contentHeight.current = height;
+        if (prepend.current) {
+          const next = prepend.current.offset + height - prepend.current.height;
+          prepend.current = null;
+          scrollOffset.current = next;
+          viewport.current?.scrollTo({ y: next, animated: false });
+        } else if (height > 0 && older && (bootstrapHistory.current || height < 420)) void loadEarlier();
+      }}>
       {!loading && !error && !messages.length ? <Text style={styles.muted}>{search ? t.noResults : t.empty}</Text> : null}
-      {messages.map((message) => <View key={message.id}
+      {messages.map((message, index) => <Fragment key={message.id}>
+        {index === 0 || messageDay(message.created_at) !== messageDay(messages[index - 1].created_at)
+          ? <MessageDay createdAt={message.created_at} language={language} /> : null}
+        <View
         ref={(node) => { if (node) nodes.current.set(message.id, node); else nodes.current.delete(message.id); }}
-        style={[styles.message, message.read && styles.readMessage]}>
+        style={[messageStyles.bubble, message.own && messageStyles.own, message.read && messageStyles.read]}>
         <View style={styles.messageHeader}>
+          <Avatar name={message.name} data={avatars.values[message.user_id]} />
           <Text style={[styles.meta, styles.author]}>{message.name || t.member.replace('{id}', String(message.user_id))}</Text>
-          {canWrite && message.own ? <>
-            <Pressable accessibilityRole="button" onPress={() => { setReply(null); setEdit(message.id); setText(message.text); }}>
-              <Text style={styles.edit}>{t.edit}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => setRemoveId(message.id)}><Text style={styles.edit}>{t.remove}</Text></Pressable>
-          </> : null}
         </View>
-        {message.reply_to ? <Text style={styles.meta}>{t.replyTo.replace('{id}', String(message.reply_to))}</Text> : null}
+        {message.reply ? <ReplyQuote language={language} name={message.reply.name || t.member.replace('{id}', String(message.reply.user_id))}
+          text={message.reply.text} hasImage={message.reply.has_image} /> : null}
         <Pressable accessibilityRole="button" accessibilityLabel={`${t.actions}: ${message.text || t.photoSelected}`}
           accessibilityState={{ expanded: actionsId === message.id }}
           onLongPress={() => setActionsId(message.id)}
-          onPress={() => setActionsId(actionsId === message.id ? null : message.id)}>
-          {message.text ? <Text>{message.text}</Text> : <Text style={styles.meta}>{t.photoSelected}</Text>}
+          accessibilityActions={[{ name: 'activate', label: t.actions }]}
+          onAccessibilityAction={() => setActionsId(message.id)}
+          onPress={({ nativeEvent }) => {
+            if ('detail' in nativeEvent && nativeEvent.detail === 0) setActionsId(message.id);
+          }}>
+          {message.text ? <Text>{message.text}</Text> : null}
         </Pressable>
         {links(message)}
         {message.has_image ? <MessagePhoto token={token} path={`${path}${message.id}/image/`} language={language}
-          active={active && foreground && !agreement.confirm && !pickingPhoto && removeId === null} /> : null}
-        {privateChat && message.own ? <Text accessibilityLabel={message.peer_read ? t.read : t.sent} style={styles.receipt}>
-          {message.peer_read ? '✓✓' : '✓'}
-        </Text> : null}
+          active={active && foreground && !pickingPhoto && removeId === null}
+          onOpenChange={setViewingPhoto} onLongPress={() => setActionsId(message.id)} /> : null}
         {Object.keys(message.reactions).length ? <ReactionPicker language={language} reactions={message.reactions} ownReaction={message.own_reaction}
           canWrite={canWrite} disabled={busy} expanded={expandedEmoji === message.id}
           onlyUsed reactors={message.reactors} avatars={avatars.values}
@@ -436,27 +486,32 @@ export default function MessageThread({ token, path, language, active, firstUnre
           onReact={(reaction) => void run(() => groupRequest(token, path, 'PUT', {
             id: message.id, emoji: message.own_reaction === reaction ? '' : reaction,
           }).then(() => {}))} /> : null}
-        {actionsId === message.id ? <View style={styles.actions}>
+        {actionsId === message.id ? <MessageActions language={language} onClose={() => setActionsId(null)} actions={[
+          ...(canWrite ? [{ label: t.reply, onPress: () => { setActionsId(null); setEdit(null); setReply(message); setText(''); } }] : []),
+          { label: t.forward, onPress: () => { setForwardId(message.id); setActionsId(null); } },
+          ...(message.text ? [{ label: t.copy, onPress: () => {
+            void Clipboard.setStringAsync(message.text).then(() => setActionsId(null)).catch((cause) => {
+              console.warn('Message could not be copied:', cause); setError(true);
+            });
+          } }] : []),
+          { label: language === 'nl' ? 'Melden' : 'Report', onPress: () => {
+            setActionsId(null); setReport({ kind: privateChat ? 'private' : 'channel', id: message.id, text: message.text,
+              ...(message.has_image ? { imagePath: `${path}${message.id}/image/` } : {}) });
+          } },
+          ...(canWrite && message.own ? [
+            { label: t.edit, onPress: () => { setActionsId(null); setReply(null); setEdit(message.id); setText(message.text); } },
+          ] : []),
+          ...(message.own && !offline.offline && (canWrite || privateChat) ? [
+            { label: t.remove, onPress: () => { setActionsId(null); setRemoveId(message.id); } },
+          ] : []),
+        ]}>
           {canWrite ? <ReactionPicker language={language} reactions={message.reactions} ownReaction={message.own_reaction}
             canWrite disabled={busy} expanded={expandedEmoji === message.id}
             onExpand={() => setExpandedEmoji(expandedEmoji === message.id ? null : message.id)}
             onReact={(reaction) => { setActionsId(null); void run(() => groupRequest(token, path, 'PUT', {
               id: message.id, emoji: message.own_reaction === reaction ? '' : reaction,
             }).then(() => {})); }} /> : null}
-          <View style={styles.actionRow}>
-            {canWrite ? <Pressable accessibilityRole="button" onPress={() => {
-              setActionsId(null); setEdit(null); setReply(message); setText('');
-            }}><Text style={styles.action}>{t.reply}</Text></Pressable> : null}
-            <Pressable accessibilityRole="button" onPress={() => { setForwardId(message.id); setActionsId(null); }}>
-              <Text style={styles.action}>{t.forward}</Text>
-            </Pressable>
-            {message.text ? <Pressable accessibilityRole="button" onPress={() => {
-              void Clipboard.setStringAsync(message.text).then(() => setActionsId(null)).catch((cause) => {
-                console.warn('Message could not be copied:', cause); setError(true);
-              });
-            }}><Text style={styles.action}>{t.copy}</Text></Pressable> : null}
-          </View>
-        </View> : null}
+        </MessageActions> : null}
         {forwardId === message.id ? <ForwardPicker token={token} language={language} text={message.text}
           imagePath={message.has_image ? `${path}${message.id}/image/` : undefined}
           onClose={() => setForwardId(null)} /> : null}
@@ -469,19 +524,23 @@ export default function MessageThread({ token, path, language, active, firstUnre
         {reactionPanel?.id === message.id ? message.reactors.filter((item) =>
           reactionPanel.emoji === null || reactionPanel.emoji === item.emoji).map((item) =>
           <Text key={item.user_id} style={styles.meta}>{item.emoji} {item.name?.trim() || t.member.replace('{id}', String(item.user_id))}</Text>) : null}
-      </View>)}
+        <MessageStamp createdAt={message.created_at} language={language}
+          receipt={privateChat && message.own ? <ReadReceipt read={!!message.peer_read} label={message.peer_read ? t.read : t.sent} /> : undefined} />
+      </View></Fragment>)}
     </ScrollView>
     {later && messages.length ? button(t.later, () => void run(async () => {
       const page = await load({ after: messages[messages.length - 1].id });
       setMessages((items) => [...items, ...page.messages]);
       setLater(page.more);
     }, false)) : null}
+    {report ? <ReportContribution token={token} language={language} target={report} onClose={() => setReport(null)} /> : null}
     {canWrite ? <>
-      {reply ? <Text style={styles.muted}>{t.replying.replace('{name}', reply.name || t.member.replace('{id}', String(reply.user_id)))}</Text> : null}
+      {reply ? <ReplyQuote language={language} name={reply.name || t.member.replace('{id}', String(reply.user_id))}
+        text={reply.text} hasImage={reply.has_image} /> : null}
       {reply || edit !== null ? button(t.cancel, () => { setText(''); setReply(null); setEdit(null); setPhoto(null); }) : null}
       <View style={styles.composer}>
         {edit === null ? <Pressable accessibilityRole="button" accessibilityLabel={t.photo} disabled={busy || pickingPhoto}
-          onPress={() => void agreement.request(() => void choosePhoto())} style={styles.composerButton}>
+          onPress={() => void choosePhoto()} style={styles.composerButton}>
           <Text accessible={false} style={styles.composerIcon}>📎</Text>
         </Pressable> : null}
         <TextInput accessibilityLabel={t.input} placeholder={t.input} value={text} onChangeText={setText} multiline maxLength={5000} style={[styles.input, styles.composerInput]} />
@@ -500,7 +559,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
       {photo && edit === null ? <><Text style={styles.muted}>{t.photoSelected}</Text>
         {button(t.removePhoto, () => setPhoto(null))}
       </> : null}
-      {photoError || agreement.error ? <Text accessibilityRole="alert" style={styles.error}>{t.photoError}</Text> : null}
+      {photoError ? <Text accessibilityRole="alert" style={styles.error}>{t.photoError}</Text> : null}
     </> : null}
     </>}
   </View>;
@@ -509,13 +568,9 @@ export default function MessageThread({ token, path, language, active, firstUnre
 const styles = StyleSheet.create({
   container: { gap: 10 },
   timeline: { maxHeight: 420 },
-  message: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, gap: 5, marginBottom: 8, backgroundColor: theme.surface },
-  readMessage: { backgroundColor: '#f7f5ef' },
   messageHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   author: { flex: 1 },
   meta: { color: theme.muted, fontSize: 13 },
-  edit: { color: theme.muted, fontSize: 12, paddingVertical: 6 },
-  receipt: { alignSelf: 'flex-end', color: theme.muted, fontSize: 12 },
   muted: { color: theme.muted },
   error: { color: theme.error },
   action: { color: theme.goldDark, paddingVertical: 6 },
@@ -525,6 +580,4 @@ const styles = StyleSheet.create({
   composerInput: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 140 },
   composerButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   composerIcon: { color: theme.goldDark, fontSize: 22 },
-  actions: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 4 },
-  actionRow: { flexDirection: 'row', gap: 14, flexWrap: 'wrap' },
 });

@@ -9,7 +9,9 @@ from rest_framework.test import APIClient
 from PIL import Image
 
 from core.models import ActiveCatalog
-from core.tests import catalog
+from core.tests import accept_terms, catalog
+from core.terms import CURRENT_TERMS
+from core.models import TermsAcceptance
 
 
 @override_settings(MAILERS={'default': {'BACKEND': 'django.core.mail.backends.locmem.EmailBackend'}})
@@ -22,6 +24,7 @@ class AccountWorkflowTests(TestCase):
     def register(self):
         return self.client.post('/api/v1/accounts/register/', {
             'name': 'Example Person', 'email': self.email.upper(), 'password': self.password,
+            'terms_version': CURRENT_TERMS, 'terms_accepted': True,
         }, format='json')
 
     def link_data(self):
@@ -98,16 +101,28 @@ class AccountWorkflowTests(TestCase):
         other_token = self.login().data['token']
         self.client.credentials(HTTP_AUTHORIZATION='Token ' + token)
         response = self.client.get(url)
-        self.assertEqual(response.data, {'name': 'Example Person', 'email': 'person@example.com'})
+        self.assertEqual(response.data, {'name': 'Example Person', 'email': 'person@example.com', 'phone': ''})
         self.assertEqual(response['Cache-Control'], 'private, no-store')
         self.assertEqual(self.client.patch(url, {'name': '  New Name  ', 'email': 'changed@example.com'}, format='json').data,
-                         {'name': 'New Name', 'email': 'person@example.com'})
+                         {'name': 'New Name', 'email': 'person@example.com', 'phone': ''})
         self.assertEqual(self.client.patch(url, {'name': '  '}, format='json').status_code, 400)
         get_user_model().objects.filter(email='person@example.com').update(first_name='')
         self.assertEqual(self.client.get(url).data['name'], '')
         self.assertEqual(self.client.patch(url, {'name': 'Existing User'}, format='json').data['name'], 'Existing User')
         self.client.credentials(HTTP_AUTHORIZATION='Token ' + other_token)
-        self.assertEqual(self.client.get(url).data, {'name': 'Example Person', 'email': 'other@example.com'})
+        self.assertEqual(self.client.get(url).data, {'name': 'Example Person', 'email': 'other@example.com', 'phone': ''})
+
+    def test_phone_is_optional_validated_and_does_not_change_name(self):
+        user = get_user_model().objects.create_user(username='phone', first_name='Example')
+        self.client.force_authenticate(user)
+        url = '/api/v1/accounts/profile/'
+        for phone in ('abc', '123', '+1234567890123456', '<script>1234567</script>'):
+            self.assertEqual(self.client.patch(url, {'phone': phone}, format='json').status_code, 400)
+        response = self.client.patch(url, {'phone': '+31 6 12345678'}, format='json')
+        self.assertEqual(response.data['phone'], '+31 6 12345678')
+        self.assertEqual(response.data['name'], 'Example')
+        self.assertEqual(self.client.get(url).data['phone'], '+31 6 12345678')
+        self.assertEqual(self.client.patch(url, {'phone': ''}, format='json').data['phone'], '')
 
     def test_notification_preferences_are_private_default_on_and_persist(self):
         url = '/api/v1/accounts/notification-preferences/'
@@ -117,7 +132,7 @@ class AccountWorkflowTests(TestCase):
         self.client.force_authenticate(first)
         response = self.client.get(url)
         self.assertEqual(response['Cache-Control'], 'private, no-store')
-        self.assertEqual(len(response.data), 8)
+        self.assertEqual(len(response.data), 9)
         self.assertTrue(all(response.data.values()))
         self.assertEqual(self.client.patch(url, {'questions': False}, format='json').status_code, 200)
         self.assertFalse(self.client.get(url).data['questions'])
@@ -133,6 +148,7 @@ class AccountWorkflowTests(TestCase):
         self.assertEqual(self.client.post(avatars, {'ids': [1]}, format='json').status_code, 401)
         first = get_user_model().objects.create_user(username='avatar-first', first_name='Alex')
         other = get_user_model().objects.create_user(username='avatar-other')
+        accept_terms(first, other)
         self.client.force_authenticate(first)
         self.assertFalse(self.client.get(appearance).data['photo_agreed'])
         self.assertEqual(self.client.patch(appearance, {'color': 'red'}, format='json').status_code, 400)
@@ -140,7 +156,7 @@ class AccountWorkflowTests(TestCase):
         output = io.BytesIO()
         Image.new('RGB', (12, 8), 'red').save(output, format='PNG')
         image = base64.b64encode(output.getvalue()).decode('ascii')
-        self.assertEqual(self.client.patch(appearance, {'image': image}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(appearance, {'image': image}, format='json').status_code, 200)
         self.assertTrue(self.client.patch(appearance, {'photo_agreed': True}, format='json').data['photo_agreed'])
         updated = self.client.patch(appearance, {'image': image, 'color': '#abcdef'}, format='json')
         self.assertEqual(updated.status_code, 200)
@@ -155,6 +171,37 @@ class AccountWorkflowTests(TestCase):
         self.assertEqual(self.client.post(avatars, {'ids': [2**100]}, format='json').status_code, 400)
         self.client.force_authenticate(first)
         self.assertIsNone(self.client.patch(appearance, {'image': None}, format='json').data['image'])
+
+    def test_explicit_versioned_terms_gate_existing_users_without_reusing_photo_consent(self):
+        user = get_user_model().objects.create_user(username='existing')
+        from core.models import AccountAppearance
+        from django.utils import timezone
+        AccountAppearance.objects.create(user=user, photo_agreed_at=timezone.now())
+        self.client.force_authenticate(user)
+        url = '/api/v1/accounts/terms/'
+        response = self.client.get(url, HTTP_ACCEPT_LANGUAGE='nl')
+        self.assertFalse(response.data['accepted'])
+        self.assertEqual(response.data['title'], 'Conceptgebruiksvoorwaarden')
+        self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 403)
+        self.assertEqual(self.client.patch('/api/v1/accounts/appearance/', {'color': '#abcdef'}, format='json').status_code, 403)
+        for data in ({}, {'terms_version': CURRENT_TERMS, 'terms_accepted': False},
+                     {'terms_version': 'old', 'terms_accepted': True}):
+            self.assertEqual(self.client.post(url, data, format='json').status_code, 400)
+        payload = {'terms_version': CURRENT_TERMS, 'terms_accepted': True}
+        self.assertEqual(self.client.post(url, payload, format='json', HTTP_ACCEPT_LANGUAGE='nl').status_code, 204)
+        record = TermsAcceptance.objects.get(user=user)
+        self.client.post(url, payload, format='json')
+        self.assertEqual(TermsAcceptance.objects.get(user=user).accepted_at, record.accepted_at)
+        self.assertEqual(record.language, 'nl')
+        self.assertTrue(self.client.get(url).data['accepted'])
+        self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 200)
+
+    def test_registration_requires_current_terms_before_creating_an_account(self):
+        data = {'name': 'Test', 'email': self.email, 'password': self.password}
+        self.assertEqual(self.client.post('/api/v1/accounts/register/', data, format='json').status_code, 400)
+        self.assertEqual(get_user_model().objects.count(), 0)
+        self.assertEqual(self.register().status_code, 202)
+        self.assertEqual(TermsAcceptance.objects.get().version, CURRENT_TERMS)
 
     def test_two_accounts_invitation_to_completed_step(self):
         ActiveCatalog.objects.create(pk=1, revision='test-1', document=catalog())

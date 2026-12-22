@@ -8,6 +8,7 @@ import { interactionStyles } from './interactionStyles';
 import PrivateConversations from './PrivateConversations';
 import { Text } from './ReadableText';
 import { theme } from './theme';
+import { CornerBadge } from './StatusIndicators';
 
 const copy = {
   en: {
@@ -71,7 +72,7 @@ export default function MessagesPanel({ token, groupId, language, active, naviga
         accessibilityState={{ selected: tab === value }} aria-selected={tab === value}
         onPress={() => setTab(value)} style={[interactionStyles.bar, styles.tab, tab === value && styles.selected]}>
         <Text style={interactionStyles.barLabel}>{t[value]}</Text>
-        {unreadCounts?.[value] ? <Text accessible={false} style={styles.badge}>{unreadCounts[value]}</Text> : null}
+        <CornerBadge count={unreadCounts?.[value] ?? 0} />
       </Pressable>)}
     </View>
     {tab === 'channels' ? <>
@@ -105,9 +106,8 @@ const styles = StyleSheet.create({
   container: { gap: 12 },
   heading: { color: theme.heading, fontSize: 22, fontWeight: '700' },
   tabs: { flexDirection: 'row', gap: 8 },
-  tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  tab: { position: 'relative', flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingRight: 20 },
   selected: { borderColor: theme.goldDark },
-  badge: { color: '#fff', backgroundColor: theme.error, borderRadius: 10, overflow: 'hidden', paddingHorizontal: 6 },
   muted: { color: theme.muted },
   error: { color: theme.error },
 });

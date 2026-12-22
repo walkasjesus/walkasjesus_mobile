@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import IsAuthenticated
+from core.terms import AcceptedTerms
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -18,6 +18,7 @@ from core.conversations import (
 )
 from core.media_interactions import no_store
 from core.images import forward_image
+from core.privacy import blocked_accounts, private_writes_allowed
 from core.models import (
     AccountEmail, AccountPrivacy, Membership, PrivateConversation, PrivateMessage,
     PrivateMessageEdit, PrivateMessageImage, PrivateMessageRead, PrivateMessageReaction, StudyGroup,
@@ -30,8 +31,8 @@ def conversations_for(user):
 
 def unread_messages(conversations, user):
     return PrivateMessage.objects.filter(
-        conversation__in=conversations, deleted_at__isnull=True,
-    ).exclude(user=user).annotate(
+        conversation__in=conversations, deleted_at__isnull=True, user__is_active=True,
+    ).exclude(user=user).exclude(user__in=blocked_accounts(user)).annotate(
         has_read=Exists(PrivateMessageRead.objects.filter(message_id=OuterRef('pk'), user=user)),
     ).filter(has_read=False)
 
@@ -56,7 +57,7 @@ class PrivateConversationCreateSerializer(serializers.Serializer):
 
 
 class PrivateRecipientsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def get(self, request, group_id):
@@ -65,14 +66,14 @@ class PrivateRecipientsView(APIView):
             raise PermissionDenied('Active group membership is required.')
         members = Membership.objects.filter(
             group_id=group_id, ended_at__isnull=True, user__is_active=True,
-        ).exclude(user=request.user).select_related('user').order_by('user__first_name', 'user_id')
+        ).exclude(user=request.user).exclude(user__in=blocked_accounts(request.user)).select_related('user').order_by('user__first_name', 'user_id')
         return no_store(Response([
             {'id': item.user_id, 'name': item.user.first_name} for item in members
         ]))
 
 
 class PrivateConversationListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request):
         conversations = list(conversations_for(request.user).select_related('participant_a', 'participant_b').order_by('id'))
@@ -103,6 +104,8 @@ class PrivateConversationListView(APIView):
         locked = list(get_user_model().objects.select_for_update().filter(pk__in=ids, is_active=True).order_by('pk'))
         if len(locked) != 2:
             return no_store(Response({'detail': 'Recipient is unavailable.'}, status=404))
+        if not private_writes_allowed(request.user, recipient_id):
+            return no_store(Response({'detail': 'Recipient is unavailable.'}, status=404))
         existing = PrivateConversation.objects.filter(participant_a_id=ids[0], participant_b_id=ids[1]).first()
         if existing is None:
             my_groups = list(Membership.objects.filter(
@@ -126,7 +129,7 @@ class PrivateConversationListView(APIView):
 
 
 class PrivateMessagesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get_context(self, request, conversation_id):
         conversation = get_object_or_404(conversations_for(request.user).select_for_update(), pk=conversation_id)
@@ -159,6 +162,7 @@ class PrivateMessagesView(APIView):
             peer_read=Exists(PrivateMessageRead.objects.filter(message_id=OuterRef('pk'), user_id=other_id)),
             has_image=Exists(PrivateMessageImage.objects.filter(message_id=OuterRef('pk'))),
         )
+        reply_source = visible
         query = params.get('q')
         if query is not None:
             query = query.strip()
@@ -187,14 +191,17 @@ class PrivateMessagesView(APIView):
             if reaction.user_id == request.user.pk:
                 own_reactions[reaction.message_id] = reaction.emoji
         reply_ids = [message.reply_to_id for message in messages if message.reply_to_id]
-        visible_replies = set(PrivateMessage.objects.filter(
-            conversation=conversation, deleted_at__isnull=True, pk__in=reply_ids,
-        ).values_list('id', flat=True))
+        visible_replies = {item.pk: item for item in reply_source.filter(pk__in=reply_ids).select_related('user')}
+        previews = {pk: {
+            'id': pk, 'user_id': parent.user_id, 'name': parent.user.first_name,
+            'text': parent.visible_text[:600], 'has_image': parent.has_image,
+        } for pk, parent in visible_replies.items()}
         response = {
             'messages': [
                 {'id': item.pk, 'user_id': item.user_id, 'name': item.user.first_name,
                  'own': item.user_id == request.user.pk, 'text': item.visible_text,
                  'reply_to': item.reply_to_id if item.reply_to_id in visible_replies else None,
+                 'reply': previews.get(item.reply_to_id),
                  'reactions': reactions.get(item.pk, {}), 'reactors': reactors.get(item.pk, []),
                  'own_reaction': own_reactions.get(item.pk, ''),
                  'read': item.user_id == request.user.pk or item.has_read,
@@ -202,7 +209,7 @@ class PrivateMessagesView(APIView):
                  'created_at': item.created_at, 'has_image': item.has_image}
                 for item in messages
             ],
-            'more': more, 'can_write': True,
+            'more': more, 'can_write': private_writes_allowed(request.user, other_id),
         }
         if query is not None:
             response['search'] = query
@@ -210,7 +217,9 @@ class PrivateMessagesView(APIView):
 
     @transaction.atomic
     def post(self, request, conversation_id):
-        conversation, _ = self.get_context(request, conversation_id)
+        conversation, other_id = self.get_context(request, conversation_id)
+        if not private_writes_allowed(request.user, other_id):
+            raise PermissionDenied('Private contact is unavailable.')
         serializer = ConversationMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         reply_to = serializer.validated_data.get('reply_to')
@@ -225,7 +234,9 @@ class PrivateMessagesView(APIView):
 
     @transaction.atomic
     def put(self, request, conversation_id):
-        conversation, _ = self.get_context(request, conversation_id)
+        conversation, other_id = self.get_context(request, conversation_id)
+        if not private_writes_allowed(request.user, other_id):
+            raise PermissionDenied('Private contact is unavailable.')
         serializer = MessageReactionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         message = get_object_or_404(PrivateMessage, pk=serializer.validated_data['id'], conversation=conversation, deleted_at__isnull=True)
@@ -238,7 +249,9 @@ class PrivateMessagesView(APIView):
 
     @transaction.atomic
     def patch(self, request, conversation_id):
-        conversation, _ = self.get_context(request, conversation_id)
+        conversation, other_id = self.get_context(request, conversation_id)
+        if not private_writes_allowed(request.user, other_id):
+            raise PermissionDenied('Private contact is unavailable.')
         serializer = MessageEditSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         message = get_object_or_404(PrivateMessage, pk=serializer.validated_data['id'], conversation=conversation,

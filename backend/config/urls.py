@@ -18,9 +18,16 @@ from django.contrib import admin
 from django.urls import path
 
 from core.views import CatalogView
+from core.terms import TermsView
+from core.history import HistoryGrantView
+from core.sync import SyncStateView
+from core.privacy import AccountBlockView, AccountErasureView, GroupClosureView, PrivacyJobAdministrationView
+from core.moderation import ContentReportView, ReportAdministrationView
+from core.web_deletion import account_deletion_page
+from core.calendar import CalendarAnswerView, CalendarEntryView, CalendarView, GroupCalendarView
 from core.youtube import YouTubePreviewView
 from core.kjv import KJVAvailabilityView, KJVStepView
-from core.media_interactions import MediaDiscussionView, MediaMessageImageView, MediaReadView, TreatmentProgressView
+from core.media_interactions import GroupQuestionShareView, MediaDiscussionView, MediaMessageImageView, MediaReadView, TreatmentProgressView
 from core.group_step_media import (
     GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
     GroupStepMediaView, MediaRemovalView, MediaSubmissionView,
@@ -35,8 +42,25 @@ from core.groups import (
 )
 
 urlpatterns = [
+    path('account/delete/', account_deletion_page, name='account-deletion-page'),
+    path('api/v1/sync/', SyncStateView.as_view(), name='sync'),
+    path('api/v1/accounts/deletion/', AccountErasureView.as_view(), name='account-deletion'),
+    path('api/v1/accounts/blocks/', AccountBlockView.as_view(http_method_names=['get', 'post', 'head', 'options']), name='account-blocks'),
+    path('api/v1/accounts/blocks/<int:user_id>/', AccountBlockView.as_view(http_method_names=['delete', 'options']), name='account-block'),
+    path('api/v1/groups/<int:group_id>/close/', GroupClosureView.as_view(), name='group-close'),
+    path('api/v1/reports/', ContentReportView.as_view(), name='content-reports'),
+    path('api/v1/admin/reports/', ReportAdministrationView.as_view(http_method_names=['get', 'head', 'options']), name='report-list'),
+    path('api/v1/admin/privacy-jobs/', PrivacyJobAdministrationView.as_view(), name='privacy-jobs'),
+    path('api/v1/admin/reports/<int:report_id>/', ReportAdministrationView.as_view(), name='report-detail'),
+    path('api/v1/admin/history-grants/', HistoryGrantView.as_view(http_method_names=['get', 'post', 'head', 'options']), name='history-grants'),
+    path('api/v1/admin/history-grants/<int:grant_id>/', HistoryGrantView.as_view(http_method_names=['delete', 'options']), name='history-grant'),
+    path('api/v1/accounts/terms/', TermsView.as_view(), name='account-terms'),
     path('admin/', admin.site.urls),
     path('api/v1/catalog/', CatalogView.as_view(), name='catalog'),
+    path('api/v1/calendar/', CalendarView.as_view(), name='calendar'),
+    path('api/v1/groups/<int:group_id>/calendar/', GroupCalendarView.as_view(), name='group-calendar'),
+    path('api/v1/groups/<int:group_id>/calendar/<int:entry_id>/', CalendarEntryView.as_view(), name='calendar-entry'),
+    path('api/v1/groups/<int:group_id>/calendar/<int:entry_id>/answer/', CalendarAnswerView.as_view(), name='calendar-answer'),
     path('api/v1/media/youtube/<str:video_id>/', YouTubePreviewView.as_view(), name='youtube-preview'),
     path('api/v1/bible/kjv/availability/', KJVAvailabilityView.as_view(), name='kjv-availability'),
     path('api/v1/bible/kjv/steps/<int:step_id>/', KJVStepView.as_view(), name='kjv-step'),
@@ -91,6 +115,7 @@ urlpatterns = [
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/media/<int:index>/discussion/<int:message_id>/image/', MediaMessageImageView.as_view(), name='media-message-image'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/media/<int:index>/read/', MediaReadView.as_view(), name='media-read'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/', MediaDiscussionView.as_view(), name='step-questions'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/share/', GroupQuestionShareView.as_view(), name='share-group-question'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/<int:message_id>/image/', MediaMessageImageView.as_view(), name='question-message-image'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/read/', MediaReadView.as_view(), name='step-questions-read'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/', GroupStepMediaView.as_view(), name='group-step-media'),

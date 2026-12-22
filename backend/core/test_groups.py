@@ -3,16 +3,18 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from core.models import ActiveCatalog, GroupStepProposal, Membership, PersonalPreparation
-from core.tests import catalog
+from core.models import AccountContact, ActiveCatalog, GroupStepProposal, Membership, PersonalPreparation
+from core.tests import accept_terms, catalog, initialize_test_privacy
 
 
 class GroupWorkflowTests(TestCase):
     def setUp(self):
+        initialize_test_privacy(self)
         user_model = get_user_model()
         self.leader = user_model.objects.create_user(username='leader', email='leader@example.com')
         self.member = user_model.objects.create_user(username='member', email='member@example.com')
         self.outsider = user_model.objects.create_user(username='outsider', email='outsider@example.com')
+        accept_terms(self.leader, self.member, self.outsider)
         self.client = APIClient()
         self.client.force_authenticate(self.leader)
         response = self.client.post('/api/v1/groups/', {
@@ -41,6 +43,23 @@ class GroupWorkflowTests(TestCase):
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(self.base).status_code, 404)
         self.assertEqual(self.client.get(self.base + 'treatments/').status_code, 404)
+
+    def test_contact_details_are_visible_only_to_current_group_members(self):
+        self.join()
+        AccountContact.objects.create(user=self.leader, phone='+31 6 12345678')
+        self.leader.first_name = 'Example Leader'
+        self.leader.save(update_fields=['first_name'])
+        self.client.force_authenticate(self.member)
+        response = self.client.get(self.base)
+        leader = next(item for item in response.data['members'] if item['id'] == self.leader.pk)
+        self.assertEqual(leader['name'], 'Example Leader')
+        self.assertEqual(leader['email'], self.leader.email)
+        self.assertEqual(leader['phone'], '+31 6 12345678')
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.client.delete(self.base + f'members/{self.member.pk}/')
+        self.assertEqual(self.client.get(self.base).status_code, 404)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(self.base).status_code, 404)
 
     def test_pending_applications_are_personal_and_update_after_resolution(self):
         self.client.force_authenticate(self.member)
@@ -274,7 +293,7 @@ class GroupWorkflowTests(TestCase):
         second = self.client.post('/api/v1/groups/', {'name': 'Second', 'language': 'en'}, format='json').data['id']
         self.client.post(f'/api/v1/groups/{second}/treatments/', {'step_id': 3}, format='json')
         self.client.put('/api/v1/groups/navigation/', {'group_id': self.group_id}, format='json')
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(4):
             response = self.client.get(url)
         self.assertEqual(response.data, {
             'group': {'id': self.group_id, 'name': 'Example'},
@@ -434,7 +453,7 @@ class GroupWorkflowTests(TestCase):
         self.assertIsNone(result.data['meeting_day'])
         self.assertEqual(result.data['meeting_period'], '')
 
-    def test_preparation_is_personal_and_requires_current_membership(self):
+    def test_preparation_is_personal_and_former_members_are_read_only(self):
         self.join()
         ActiveCatalog.objects.create(pk=1, revision='first', document=catalog())
         treatment = self.client.post(self.base + 'treatments/', {'step_id': 1}, format='json').data
@@ -443,9 +462,19 @@ class GroupWorkflowTests(TestCase):
         response = self.client.put(url, {'notes': 'Private test note', 'prepared': True}, format='json')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Cache-Control'], 'private, no-store')
-        self.assertEqual(self.client.get(url).data, {'notes': 'Private test note', 'prepared': True})
+        self.assertEqual(self.client.get(url).data, {'notes': 'Private test note', 'prepared': True, 'notes_document': None})
+        document = {'blocks': [{'heading': True, 'runs': [
+            {'text': '<literal> private heading', 'bold': True, 'italic': True, 'underline': True},
+        ]}]}
+        response = self.client.put(url, {'notes': 'Ignored', 'prepared': True, 'notes_document': document}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['notes_document'], document)
+        self.assertEqual(response.data['notes'], '<literal> private heading')
+        self.assertEqual(self.client.put(url, {'notes': '', 'prepared': True, 'notes_document': '<script>bad</script>'}, format='json').status_code, 400)
+        self.assertEqual(self.client.get(url).data['notes_document'], document)
+        self.assertEqual(self.client.put(url, {'notes': 'Plain again', 'prepared': True}, format='json').data['notes_document'], None)
         self.client.force_authenticate(self.leader)
-        self.assertEqual(self.client.get(url).data, {'notes': '', 'prepared': False})
+        self.assertEqual(self.client.get(url).data, {'notes': '', 'prepared': False, 'notes_document': None})
         self.assertEqual(self.client.put(url, {'notes': 'Leader note', 'prepared': False}, format='json').status_code, 200)
         self.assertEqual(PersonalPreparation.objects.filter(treatment_id=treatment['id']).count(), 2)
         self.assertEqual(self.client.put(url, {'notes': 'Invalid', 'prepared': 'maybe'}, format='json').status_code, 400)
@@ -454,5 +483,5 @@ class GroupWorkflowTests(TestCase):
         self.assertEqual(self.client.put(url, {'notes': 'No access', 'prepared': True}, format='json').status_code, 404)
         self.client.force_authenticate(self.member)
         self.assertEqual(self.client.delete(self.base + f'members/{self.member.pk}/').status_code, 204)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(url).data['notes'], 'Plain again')
         self.assertEqual(self.client.put(url, {'notes': 'No access', 'prepared': True}, format='json').status_code, 404)

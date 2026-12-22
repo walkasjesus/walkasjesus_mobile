@@ -4,6 +4,9 @@ __pycache__/
 backend/.venv/
 backend/db.sqlite3
 backend/.env
+backend/.privacy/
+*.wajbackup
+backend/locale/*/LC_MESSAGES/*.mo
 mobile/node_modules/
 mobile/.expo/
 mobile/dist/

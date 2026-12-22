@@ -14,11 +14,15 @@ import FeedbackDialog from './FeedbackDialog';
 import { interactionStyles } from './interactionStyles';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
+import { CheckIndicator } from './StatusIndicators';
 import { useNotificationSettings } from './notifications';
+import ReportContribution from './ReportContribution';
+import type { ReportTarget } from './privacyData';
+import { useOffline } from './useOffline';
 
 type Props = { context: InteractionContext; language: Language; openLink: (url: string) => void;
   groupDrawing: string | null; onPendingChange: (count: number | null) => void;
-  jumpRequest: number; onJumpToOffset: (offset: number) => void };
+  jumpRequest: number; onJumpToOffset: (offset: number) => void; canWrite?: boolean };
 type ItemBase = { id: number; title: string; url: string; media_type: string; language: string };
 type Item = ItemBase & { status: 'viewed' | 'skipped' | null; summary: MediaSummary; image_updated_at: string | null };
 type ReviewStatus = 'not_submitted' | 'unsent' | 'failed' | 'pending' | 'approved' | 'rejected';
@@ -30,6 +34,7 @@ const shortPadding = 9;
 const copy = {
   en: {
     title: 'Group media', description: 'These links are visible to active group members only.',
+    archive: 'Historical group media: read-only within your permitted history.',
     empty: 'No group media yet.', add: 'Add a link', name: 'Title', url: 'Link',
     type: 'Media type', language: 'Language', any: 'Language independent', save: 'Save link',
     error: 'Could not load or save group media. Check the link and try again.', retry: 'Try again',
@@ -52,6 +57,7 @@ const copy = {
   },
   nl: {
     title: 'Media van de groep', description: 'Deze links zijn alleen zichtbaar voor actieve groepsleden.',
+    archive: 'Historische groepsmedia: alleen lezen binnen je toegestane geschiedenis.',
     empty: 'Nog geen groepsmedia.', add: 'Link toevoegen', name: 'Titel', url: 'Link',
     type: 'Mediatype', language: 'Taal', any: 'Taalonafhankelijk', save: 'Link opslaan',
     error: 'Groepsmedia konden niet worden geladen of opgeslagen. Controleer de link en probeer opnieuw.',
@@ -110,8 +116,11 @@ function parseReview(value: unknown): Review {
     can_request_removal: value.can_request_removal, is_public: value.is_public };
 }
 
-export default function GroupStepMedia({ context, language, openLink, groupDrawing, onPendingChange, jumpRequest, onJumpToOffset }: Props) {
+export default function GroupStepMedia({ context, language, openLink, groupDrawing, onPendingChange, jumpRequest, onJumpToOffset, canWrite: remoteCanWrite = true }: Props) {
   const t = copy[language];
+  const offline = useOffline();
+  const canWrite = remoteCanWrite && !offline.offline;
+  const [report, setReport] = useState<ReportTarget | null>(null);
   const { values: notificationPreferences } = useNotificationSettings();
   const [expanded, setExpanded] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -139,7 +148,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
   const shortsPosition = useRef<number | null>(null);
   const shortsList = useRef<FlatList<Item>>(null);
   const path = `${interactionPath(context)}group-media/`;
-  const pending = items === null ? null : pendingGroupMediaCount(items);
+  const pending = !canWrite ? 0 : items === null ? null : pendingGroupMediaCount(items);
 
   useEffect(() => {
     onPendingChange(pending);
@@ -277,41 +286,45 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
     const reason = state?.rejection_reason && Object.prototype.hasOwnProperty.call(t.reasons, state.rejection_reason)
       ? t.reasons[state.rejection_reason as keyof typeof t.reasons] : '';
     return (
-      <View key={item.id} style={[styles.mediaItem, item.media_type === 'shorts' && styles.shortCard]}
+      <View key={item.id} style={[styles.mediaItem, (items?.findIndex((value) => value.id === item.id) ?? 0) % 2 === 1 && styles.alternateMedia, item.media_type === 'shorts' && styles.shortCard]}
         onLayout={(event) => {
           if (item.media_type !== 'shorts') itemPositions.current[item.id] = event.nativeEvent.layout.y;
           jumpToTarget();
         }}>
-        {item.status === null && notificationPreferences?.group_media ? <Text accessibilityLabel={t.itemPending} style={styles.itemPendingBadge}>1</Text> : null}
+        {canWrite && item.status === null && notificationPreferences?.group_media ? <Text accessibilityLabel={t.itemPending} style={styles.itemPendingBadge}>1</Text> : null}
         <View style={styles.mediaHeader}>
           <Image source={sectionIcons[type?.id ?? 'other']} style={styles.mediaIcon} resizeMode="contain" accessible={false} />
           <Text style={styles.muted}>{type?.[language] ?? item.media_type} · {item.language}</Text>
         </View>
         <GroupMediaPreview title={item.title} url={item.url} language={language} openLink={openLink}
-          token={context.token} path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at}
+          token={context.token} path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at} canWrite={canWrite}
           onChanged={() => { revision.current += 1; setAttempt((value) => value + 1); }} />
-        <MediaDiscussion context={context} index={item.id} groupMediaId={item.id} language={language} canWrite
+        <Pressable accessibilityRole="button" onPress={() => setReport({
+          kind: 'group_media', id: item.id, text: `${item.title}\n${item.url}`,
+          ...(item.image_updated_at ? { imagePath: `${path}${item.id}/image/` } : {}),
+        })} style={styles.link}><Text style={styles.action}>{language === 'nl' ? 'Melden' : 'Report'}</Text></Pressable>
+        <MediaDiscussion context={context} index={item.id} groupMediaId={item.id} language={language} canWrite={canWrite}
           summary={item.summary} onSummary={(update) => {
             revision.current += 1;
             setItems((current) => current?.map((value) => value.id === item.id
               ? { ...value, summary: { ...value.summary, ...update } } : value) ?? null);
           }} />
-        <CompletionControls progress={{ can_write: true, statuses: item.status ? { [String(item.id)]: item.status } : {} }}
+        <CompletionControls progress={{ can_write: canWrite, statuses: item.status ? { [String(item.id)]: item.status } : {} }}
           keys={[String(item.id)]} busy={progressBusy} stacked={item.media_type === 'shorts'}
           viewedLabel={item.media_type === 'song' || item.media_type === 'podcast' ? t.listened : t.viewed}
           skippedLabel={t.skipped} onChange={(_, status) => void changeProgress(item, status)} />
-        <Pressable accessibilityRole="button" disabled={reviewBusy} onPress={() => void review(item.id)} style={styles.link}>
+        {canWrite ? <Pressable accessibilityRole="button" disabled={reviewBusy} onPress={() => void review(item.id)} style={styles.link}>
           <Text style={styles.action}>{t.review}</Text>
-        </Pressable>
+        </Pressable> : null}
         {state ? <Text style={styles.muted}>{t.reviewStates[state.status]}{reason ? `: ${reason}` : ''}</Text> : null}
         {state?.status === 'approved' && !state.is_public ? <Text style={styles.muted}>{t.noLongerPublic}</Text> : null}
         {state?.removal_requested ? <Text style={styles.muted}>{t.removalPending}</Text> : null}
-        {state?.status === 'approved' && state.is_public && state.can_request_removal && !state.removal_requested ? (
+        {canWrite && state?.status === 'approved' && state.is_public && state.can_request_removal && !state.removal_requested ? (
           <Pressable accessibilityRole="button" disabled={reviewBusy} onPress={() => setConfirmRemovalId(item.id)} style={styles.link}>
             <Text style={styles.action}>{t.requestRemoval}</Text>
           </Pressable>
         ) : null}
-        {state && ['not_submitted', 'unsent', 'failed'].includes(state.status) ? (
+        {canWrite && state && ['not_submitted', 'unsent', 'failed'].includes(state.status) ? (
           <Pressable accessibilityRole="button" disabled={reviewBusy} onPress={() => setConfirmId(item.id)} style={styles.link}>
             <Text style={styles.action}>{t.submit}</Text>
           </Pressable>
@@ -322,6 +335,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
 
   return (
     <View style={styles.section}>
+      {report ? <ReportContribution token={context.token} language={language} target={report} onClose={() => setReport(null)} /> : null}
       <FeedbackDialog language={language} message={reviewError ? t.reviewError : ''} onClose={() => setReviewError(false)} />
       <FeedbackDialog language={language} message={progressError ? t.error : ''} onClose={() => setProgressError(false)} />
       <FeedbackDialog language={language} message={confirmId === null ? '' : t.confirmReview}
@@ -360,7 +374,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
           contentPosition.current = event.nativeEvent.layout.y;
           jumpToTarget();
         }}>
-          <Text style={styles.muted}>{t.description}</Text>
+          <Text style={styles.muted}>{remoteCanWrite ? t.description : t.archive}</Text>
           {loading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
           {error ? <View>
             <Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
@@ -383,10 +397,10 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
               initialNumToRender={2} maxToRenderPerBatch={2} windowSize={3}
               showsHorizontalScrollIndicator accessibilityLabel="Shorts" contentContainerStyle={styles.shortsStrip} />
           </View> : null}
-          <Pressable accessibilityRole="button" onPress={() => setAdding(!adding)} style={styles.link}>
+          {canWrite ? <Pressable accessibilityRole="button" onPress={() => setAdding(!adding)} style={styles.link}>
             <Text style={styles.action}>{t.add} {adding ? '−' : '+'}</Text>
-          </Pressable>
-          {adding ? <>
+          </Pressable> : null}
+          {canWrite && adding ? <>
             <Text style={styles.label}>{t.name}</Text>
             <TextInput accessibilityLabel={t.name} value={title} onChangeText={setTitle} maxLength={128} style={styles.input} />
             <Text style={styles.label}>{t.url}</Text>
@@ -397,7 +411,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
             <View style={styles.choices}>{allowedTypes.map((type) => (
               <Pressable key={type.id} accessibilityRole="radio" accessibilityState={{ checked: mediaType === type.id }}
                 onPress={() => setMediaType(type.id)} style={styles.choice}>
-                <Text style={styles.action}>{mediaType === type.id ? '●' : '○'} {type[language]}</Text>
+                <CheckIndicator checked={mediaType === type.id} round /><Text style={styles.action}>{type[language]}</Text>
               </Pressable>
             ))}</View>
             <Text style={styles.label}>{t.language}</Text>
@@ -406,7 +420,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
             ].map((option) => (
               <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: mediaLanguage === option.value }}
                 onPress={() => setMediaLanguage(option.value)} style={styles.choice}>
-                <Text style={styles.action}>{mediaLanguage === option.value ? '●' : '○'} {option.label}</Text>
+                <CheckIndicator checked={mediaLanguage === option.value} round /><Text style={styles.action}>{option.label}</Text>
               </Pressable>
             ))}</View>
             <Pressable accessibilityRole="button" disabled={loading || !title.trim() || !url.trim()} onPress={() => void save()} style={styles.link}>
@@ -430,7 +444,8 @@ const styles = StyleSheet.create({
   link: { minHeight: 44, justifyContent: 'center' },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   shortsStrip: { gap: shortGap, paddingTop: shortPadding, paddingHorizontal: shortPadding, paddingBottom: 8 },
-  mediaItem: { gap: 8, paddingVertical: 10 },
+  mediaItem: { gap: 8, padding: 10, borderWidth: 1, borderColor: theme.line, borderRadius: 10, marginBottom: 8 },
+  alternateMedia: { backgroundColor: theme.softGold },
   mediaHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   mediaIcon: { width: 30, height: 30 },
   pendingBadge: { position: 'absolute', top: -9, left: -9, minWidth: 22, height: 22,
@@ -440,6 +455,6 @@ const styles = StyleSheet.create({
     borderRadius: 11, overflow: 'hidden', backgroundColor: '#bd3434', color: '#fff',
     textAlign: 'center', fontSize: 12, fontWeight: '700', lineHeight: 22, zIndex: 1 },
   shortCard: { width: shortWidth, padding: 10, borderWidth: 1, borderColor: theme.line, borderRadius: 8 },
-  choice: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  choice: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   disabled: { opacity: 0.45 },
 });

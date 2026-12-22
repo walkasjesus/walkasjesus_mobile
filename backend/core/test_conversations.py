@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from PIL import Image
 
 from core.models import ConversationMessage, ConversationMessageImage, GroupConversation, GroupTreatment, Membership, StepVersion, StudyGroup
-from core.tests import catalog
+from core.tests import accept_terms, catalog
 
 
 class ConversationTests(TestCase):
@@ -17,6 +17,7 @@ class ConversationTests(TestCase):
         self.leader = users.objects.create_user(username='leader', first_name='Leader')
         self.member = users.objects.create_user(username='member', first_name='Member')
         self.outsider = users.objects.create_user(username='outsider')
+        accept_terms(self.leader, self.member, self.outsider)
         self.group = StudyGroup.objects.create(name='Example', language='en')
         Membership.objects.create(group=self.group, user=self.leader, leader=True)
         self.period = Membership.objects.create(group=self.group, user=self.member)
@@ -166,11 +167,14 @@ class ConversationTests(TestCase):
         self.client.force_authenticate(self.leader)
         self.assertEqual(self.client.patch(path, {'id': original, 'text': 'Edited later'}, format='json').status_code, 204)
         self.assertEqual(self.client.delete(path, {'id': original}, format='json').status_code, 204)
+        self.assertIsNone(self.client.get(path).data['messages'][0]['reply'])
         self.client.force_authenticate(self.member)
         result = self.client.get(path)
         self.assertEqual(result['Cache-Control'], 'private, no-store')
         self.assertFalse(result.data['can_write'])
         self.assertEqual([(item['text'], item['reply_to']) for item in result.data['messages']], [('First', None), ('Reply', original)])
+        self.assertEqual(result.data['messages'][1]['reply']['text'], 'First')
+        self.assertEqual(result.data['messages'][1]['reply']['name'], '')
         self.assertEqual(self.client.post(path, {'text': 'No'}, format='json').status_code, 403)
         Membership.objects.create(group=self.group, user=self.member)
         self.assertEqual([item['text'] for item in self.client.get(path).data['messages']], ['First', 'Reply'])
@@ -197,6 +201,23 @@ class ConversationTests(TestCase):
         messages = self.client.get(path).data['messages']
         self.assertEqual([item['text'] for item in messages], ['Earlier', 'Visible reply'])
         self.assertIsNone(messages[-1]['reply_to'])
+        self.assertIsNone(messages[-1]['reply'])
+
+    def test_reply_preview_includes_visible_parent_outside_page_and_search_results(self):
+        path = self.create_channel()
+        original = self.client.post(path, {'text': 'Original text'}, format='json').data['id']
+        self.client.post(path, {'text': 'Unique answer', 'reply_to': original}, format='json')
+        self.client.patch(path, {'id': original, 'text': 'Updated first sentence! Second sentence. Third sentence.'}, format='json')
+        for result in (
+            self.client.get(path + f'?after={original}'),
+            self.client.post(path + 'search/', {'q': 'Unique answer'}, format='json'),
+        ):
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(len(result.data['messages']), 1)
+            preview = result.data['messages'][0]['reply']
+            self.assertEqual(preview['id'], original)
+            self.assertEqual(preview['name'], self.leader.first_name)
+            self.assertEqual(preview['text'], 'Updated first sentence! Second sentence. Third sentence.')
 
     def test_cursor_pagination_and_new_channels_after_departure(self):
         path = self.create_channel()

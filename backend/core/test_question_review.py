@@ -6,13 +6,14 @@ from rest_framework.test import APIClient
 
 from core.group_step_media import ReviewUnavailable
 from core.models import ActiveCatalog, QuestionSubmission
-from core.tests import catalog
+from core.tests import accept_terms, catalog
 
 
 class QuestionReviewTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username='one', first_name='A Person')
         self.other = get_user_model().objects.create_user(username='two', first_name='Other')
+        accept_terms(self.user, self.other)
         ActiveCatalog.objects.create(pk=1, revision='test', document=catalog())
         self.client = APIClient()
         self.client.force_authenticate(self.user)

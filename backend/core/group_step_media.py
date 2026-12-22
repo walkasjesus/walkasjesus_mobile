@@ -14,7 +14,7 @@ from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.permissions import IsAuthenticated
+from core.terms import AcceptedTerms
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -126,11 +126,11 @@ class GroupStepMediaSerializer(serializers.ModelSerializer):
 
 
 class GroupStepMediaView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def get(self, request, group_id, treatment_id):
-        group, treatment, periods, _ = context(request, group_id, treatment_id, write=True)
+        group, treatment, periods, _ = context(request, group_id, treatment_id)
         media = list(GroupStepMedia.objects.filter(
             visible_periods(periods), group=group, step_id=treatment.version.step_id,
         ).annotate(image_updated_at=Subquery(GroupMediaImage.objects.filter(
@@ -161,8 +161,8 @@ def group_media_identity(media):
     return uuid.uuid5(uuid.NAMESPACE_URL, f'walkasjesus:group-media:{media.group_id}:{media.step_id}:{media.pk}')
 
 
-def group_media_context(request, group_id, treatment_id, media_id):
-    group, treatment, periods, active = context(request, group_id, treatment_id, write=True)
+def group_media_context(request, group_id, treatment_id, media_id, *, write=True):
+    group, treatment, periods, active = context(request, group_id, treatment_id, write=write)
     media = get_object_or_404(
         GroupStepMedia.objects.filter(visible_periods(periods)),
         group=group, step_id=treatment.version.step_id, pk=media_id,
@@ -174,7 +174,7 @@ class GroupMediaContextMixin:
     group_media = True
 
     def get_context(self, request, group_id, treatment_id, index, *, write=False):
-        group, treatment, periods, active, media = group_media_context(request, group_id, treatment_id, index)
+        group, treatment, periods, active, media = group_media_context(request, group_id, treatment_id, index, write=write)
         return group, treatment, periods, active, str(group_media_identity(media))
 
 
@@ -191,7 +191,7 @@ class GroupMediaReadView(GroupMediaContextMixin, MediaReadView):
 
 
 class GroupMediaProgressView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def put(self, request, group_id, treatment_id, media_id):
@@ -214,11 +214,11 @@ class GroupMediaProgressSerializer(serializers.Serializer):
 
 
 class GroupMediaImageView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def get(self, request, group_id, treatment_id, media_id):
-        _, _, periods, _, media = group_media_context(request, group_id, treatment_id, media_id)
+        _, _, periods, _, media = group_media_context(request, group_id, treatment_id, media_id, write=False)
         image = get_object_or_404(GroupMediaImage.objects.filter(visible_periods(periods)), media=media)
         return no_store(Response({'image': base64.b64encode(image.data).decode('ascii')}))
 
@@ -240,7 +240,7 @@ class GroupMediaImageView(APIView):
 
 
 class MediaSubmissionView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get_media(self, request, group_id, treatment_id, media_id):
         return group_media_context(request, group_id, treatment_id, media_id)[-1]

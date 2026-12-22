@@ -3,6 +3,7 @@ import { bibleIds } from './catalog';
 import type { BibleId, Language } from './catalog';
 import { Text } from './ReadableText';
 import { theme } from './theme';
+import { CheckIndicator } from './StatusIndicators';
 
 export type BiblePreference = BibleId | 'kjv';
 export const bibleChoices: readonly BiblePreference[] = [...bibleIds, 'kjv'];
@@ -42,7 +43,7 @@ export default function BibleSelector({ bible, language, settingsReady, kjvAvail
           <Pressable key={id} onPress={() => onChoose(id)} accessibilityRole="radio"
             aria-checked={bible === id} accessibilityLabel={bibleNames[id]}
             disabled={disabled} accessibilityState={{ checked: bible === id, disabled }} style={styles.link}>
-            <Text style={styles.linkText}>{bible === id ? '● ' : '○ '}{bibleNames[id]}</Text>
+            <CheckIndicator checked={bible === id} round /><Text style={styles.linkText}>{bibleNames[id]}</Text>
           </Pressable>
         );
       })}
@@ -54,7 +55,7 @@ export default function BibleSelector({ bible, language, settingsReady, kjvAvail
 }
 
 const styles = StyleSheet.create({
-  link: { minHeight: 36, justifyContent: 'center' },
-  linkText: { color: theme.goldDark, fontSize: 15, letterSpacing: 1, textDecorationLine: 'underline' },
+  link: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  linkText: { color: theme.goldDark, fontSize: 15, letterSpacing: 1, textDecorationLine: 'underline', flex: 1 },
   bodyText: { color: theme.ink, fontSize: 15, lineHeight: 23 },
 });

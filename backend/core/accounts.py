@@ -10,6 +10,7 @@ from django.contrib.auth.tokens import PasswordResetTokenGenerator, default_toke
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404
 from django.utils.encoding import force_bytes, force_str
 from django.utils import timezone
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -22,6 +23,9 @@ from rest_framework.views import APIView
 
 from core.images import GroupMediaImageSerializer
 from core.models import AccountAppearance, AccountEmail, AccountPrivacy, NotificationPreferences
+from core.models import TermsAcceptance
+from core.models import AccountContact
+from core.terms import AcceptedTerms, CURRENT_TERMS, TermsConsentSerializer, terms_language
 
 
 activation_token_generator = PasswordResetTokenGenerator()
@@ -39,12 +43,18 @@ class CredentialsSerializer(EmailSerializer):
     password = serializers.CharField(trim_whitespace=False, write_only=True, max_length=1024)
 
 
-class RegistrationSerializer(CredentialsSerializer):
+class RegistrationSerializer(CredentialsSerializer, TermsConsentSerializer):
     name = serializers.CharField(max_length=150)
 
 
 class AccountNameSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=150)
+    name = serializers.CharField(max_length=150, required=False)
+    phone = serializers.CharField(max_length=32, allow_blank=True, required=False)
+
+    def validate_phone(self, value):
+        if value and (not re.fullmatch(r'\+?[0-9 ()-]+', value) or not 7 <= sum(c.isdigit() for c in value) <= 15):
+            raise serializers.ValidationError('Enter a valid phone number.')
+        return value
 
 
 class NotificationPreferencesSerializer(serializers.ModelSerializer):
@@ -52,7 +62,7 @@ class NotificationPreferencesSerializer(serializers.ModelSerializer):
         model = NotificationPreferences
         fields = (
             'group_messages', 'private_messages', 'group_media', 'questions', 'reactions',
-            'membership_requests', 'invitations', 'group_steps',
+            'membership_requests', 'invitations', 'group_steps', 'calendar',
         )
 
     def to_internal_value(self, data):
@@ -129,6 +139,7 @@ class RegisterView(APIView):
             with transaction.atomic():
                 user.save()
                 AccountEmail.objects.create(user=user, normalized_email=email)
+                TermsAcceptance.objects.create(user=user, version=CURRENT_TERMS, language=terms_language(request))
                 send_account_email(user, 'verify', request_language(request))
         except IntegrityError:
             if not AccountEmail.objects.filter(normalized_email=email).exists():
@@ -153,6 +164,15 @@ class ConfirmEmailView(APIView):
         return Response(status=204)
 
 
+def authenticate_account(email, password):
+    account = AccountEmail.objects.select_related('user').filter(normalized_email=email.casefold()).first()
+    if account is None:
+        make_password(password)
+    if account is None or not account.user.check_password(password) or not account.user.is_active:
+        return None
+    return account.user
+
+
 class LoginView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -160,15 +180,11 @@ class LoginView(APIView):
     def post(self, request):
         serializer = CredentialsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        account = AccountEmail.objects.select_related('user').filter(
-            normalized_email=serializer.validated_data['email'],
-        ).first()
-        if account is None:
-            make_password(serializer.validated_data['password'])
-        if account is None or not account.user.check_password(serializer.validated_data['password']) or not account.user.is_active:
+        user = authenticate_account(serializer.validated_data['email'], serializer.validated_data['password'])
+        if user is None:
             return Response({'detail': 'Invalid credentials or unconfirmed account.'}, status=400)
-        token, _ = Token.objects.get_or_create(user=account.user)
-        return Response({'token': token.key, 'email': account.user.email, 'user_id': account.user_id})
+        token, _ = Token.objects.get_or_create(user=user)
+        return Response({'token': token.key, 'email': user.email, 'user_id': user.pk})
 
 
 class LogoutView(APIView):
@@ -184,19 +200,25 @@ class AccountProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
     def profile_response(self, user):
-        response = Response({'name': user.first_name, 'email': user.email})
+        contact = AccountContact.objects.filter(user=user).first()
+        response = Response({'name': user.first_name, 'email': user.email, 'phone': contact.phone if contact else ''})
         response['Cache-Control'] = 'private, no-store'
         return response
 
     def get(self, request):
         return self.profile_response(request.user)
 
+    @transaction.atomic
     def patch(self, request):
         serializer = AccountNameSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        request.user.first_name = serializer.validated_data['name']
-        request.user.save(update_fields=['first_name'])
-        return self.profile_response(request.user)
+        user = get_object_or_404(get_user_model().objects.select_for_update(), pk=request.user.pk, is_active=True)
+        if 'name' in serializer.validated_data:
+            user.first_name = serializer.validated_data['name']
+            user.save(update_fields=['first_name'])
+        if 'phone' in serializer.validated_data:
+            AccountContact.objects.update_or_create(user=user, defaults={'phone': serializer.validated_data['phone']})
+        return self.profile_response(user)
 
 
 def appearance_data(user_id, appearance):
@@ -208,7 +230,7 @@ def appearance_data(user_id, appearance):
 
 
 class AccountAppearanceView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request):
         appearance = AccountAppearance.objects.filter(user=request.user).first()
@@ -237,10 +259,8 @@ class AccountAppearanceView(APIView):
                 output = io.BytesIO()
                 thumbnail.save(output, format='JPEG', quality=80, optimize=True)
                 image = output.getvalue()
-        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        get_object_or_404(get_user_model().objects.select_for_update(), pk=request.user.pk, is_active=True)
         appearance = AccountAppearance.objects.filter(user=request.user).first()
-        if image is not None and not (agreed or (appearance and appearance.photo_agreed_at)):
-            return Response({'detail': 'The photo agreement must be accepted.'}, status=400)
         if appearance is None:
             appearance = AccountAppearance(user=request.user)
         if color is not None:
@@ -285,7 +305,7 @@ class NotificationPreferencesView(APIView):
 
     @transaction.atomic
     def patch(self, request):
-        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        get_object_or_404(get_user_model().objects.select_for_update(), pk=request.user.pk, is_active=True)
         preferences, _ = NotificationPreferences.objects.get_or_create(user=request.user)
         serializer = NotificationPreferencesSerializer(preferences, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -313,7 +333,7 @@ class AccountPrivacyView(APIView):
 
     @transaction.atomic
     def patch(self, request):
-        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        get_object_or_404(get_user_model().objects.select_for_update(), pk=request.user.pk, is_active=True)
         privacy, _ = AccountPrivacy.objects.get_or_create(user=request.user)
         serializer = AccountPrivacySerializer(privacy, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)

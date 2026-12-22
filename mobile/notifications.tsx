@@ -4,10 +4,11 @@ import type { Language } from './catalog';
 import { groupRequest } from './groups';
 import { Text } from './ReadableText';
 import { theme } from './theme';
+import { CheckIndicator } from './StatusIndicators';
 
 export const notificationCategories = [
   'group_messages', 'private_messages', 'group_media', 'questions', 'reactions',
-  'membership_requests', 'invitations', 'group_steps',
+  'membership_requests', 'invitations', 'group_steps', 'calendar',
 ] as const;
 export type NotificationCategory = typeof notificationCategories[number];
 export type NotificationPreferences = Record<NotificationCategory, boolean>;
@@ -111,7 +112,7 @@ const copy = {
     loading: 'Loading notification settings…', error: 'Notification settings could not be loaded or saved.',
     retry: 'Try again', group_messages: 'Group messages', private_messages: 'Private messages',
     group_media: 'Group media', questions: 'Questions', reactions: 'Comments',
-    membership_requests: 'Membership requests', invitations: 'Invitations', group_steps: 'Group steps',
+    membership_requests: 'Membership requests', invitations: 'Invitations', group_steps: 'Group steps', calendar: 'Calendar',
   },
   nl: {
     title: 'Meldingen', help: 'Kies welke meldingsaantallen je wilt zien. Je keuze geldt op al je toestellen.',
@@ -119,7 +120,7 @@ const copy = {
     loading: 'Meldingsinstellingen laden…', error: 'Meldingsinstellingen konden niet worden geladen of opgeslagen.',
     retry: 'Opnieuw proberen', group_messages: 'Groepsberichten', private_messages: 'Privéberichten',
     group_media: 'Groepsmedia', questions: 'Vragen', reactions: 'Reacties',
-    membership_requests: 'Lidmaatschapsaanvragen', invitations: 'Uitnodigingen', group_steps: 'Groepsstappen',
+    membership_requests: 'Lidmaatschapsaanvragen', invitations: 'Uitnodigingen', group_steps: 'Groepsstappen', calendar: 'Agenda',
   },
 } as const;
 
@@ -137,7 +138,7 @@ export function NotificationSettings({ language }: { language: Language }) {
     {values ? notificationCategories.map((key) => <Pressable key={key} accessibilityRole="switch"
       accessibilityLabel={t[key]} accessibilityState={{ checked: values[key], disabled: saving }} aria-checked={values[key]}
       disabled={saving} onPress={() => void update(key, !values[key])} style={styles.option}>
-      <Text>{values[key] ? '☑' : '☐'} {t[key]}</Text>
+      <CheckIndicator checked={values[key]} /><Text style={styles.optionLabel}>{t[key]}</Text>
     </Pressable>) : null}
   </View>;
 }
@@ -147,5 +148,6 @@ const styles = StyleSheet.create({
   heading: { color: theme.heading, fontWeight: '700', fontSize: 18 },
   help: { color: theme.muted },
   error: { color: theme.error },
-  option: { minHeight: 44, justifyContent: 'center' },
+  option: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  optionLabel: { flex: 1, color: theme.heading },
 });

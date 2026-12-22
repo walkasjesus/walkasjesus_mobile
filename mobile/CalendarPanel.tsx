@@ -1,0 +1,309 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
+import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import type { Language, Step } from './catalog';
+import { calendarDate, calendarEntriesOnDay, calendarFile, calendarStep, parseCalendarEntry } from './calendar';
+import type { CalendarAnswer, CalendarData, CalendarEntry } from './calendar';
+import { GroupRequestError, groupRequest, parseGroups } from './groups';
+import type { Group } from './groups';
+import { useNotificationSettings } from './notifications';
+import { Text } from './ReadableText';
+import { theme } from './theme';
+import CalendarMonth from './CalendarMonth';
+import CalendarPlanner from './CalendarPlanner';
+import type { CalendarPlan } from './CalendarPlanner';
+import { CornerBadge } from './StatusIndicators';
+
+const copy = {
+  en: {
+    title: 'Calendar', help: 'Plan a meeting or find a date together. All current group members can manage the calendar.',
+    loading: 'Loading calendar…', retry: 'Try again', error: 'The calendar action failed. Check your connection and try again.',
+    invalid: 'Check the title, location, optional step and dates. End times must follow start times. Poll dates must differ.',
+    exportHelp: 'Export is a one-time copy. Changes and cancellations must also be updated in your phone calendar.',
+    noGroups: 'Join a group to use the calendar.',
+    group: 'Group', event: 'Meeting', poll: 'Date poll', create: 'Plan something', close: 'Close',
+    option: 'Date option', yes: 'Yes', maybe: 'Maybe', no: 'No',
+    attendance: 'Are you coming?', votes: 'Availability', confirm: 'Choose this date', confirmHelp: 'This closes the poll and creates the meeting. Attendance must then be confirmed separately.',
+    cancel: 'Cancel meeting', cancelConfirm: 'Cancel this meeting for the whole group?', confirmCancel: 'Yes, cancel meeting',
+    cancelled: 'Cancelled', edit: 'Edit', export: 'Add to phone calendar', unread: 'New updates',
+    noAnswers: 'No responses yet.', done: 'Saved.', downloaded: 'Calendar file downloaded.', exportOpened: 'Calendar form opened.',
+    permission: 'Calendar access was not allowed. You can enable it in your phone settings.',
+    conflict: 'This poll or planning request has already changed. Check the refreshed calendar.',
+    unavailable: 'This item is no longer available, or you no longer have access to this group.',
+    past: 'Past meetings', upcoming: 'Upcoming', showPast: 'Show cancelled meetings', hidePast: 'Hide cancelled meetings',
+    dayEmpty: 'Nothing planned on this day.', newEvent: 'New meeting', newPoll: 'New date poll',
+  },
+  nl: {
+    title: 'Agenda', help: 'Plan een ontmoeting of prik samen een datum. Alle huidige groepsleden kunnen de agenda beheren.',
+    loading: 'Agenda laden…', retry: 'Opnieuw proberen', error: 'De agenda-actie is mislukt. Controleer je verbinding en probeer het opnieuw.',
+    invalid: 'Controleer titel, locatie, eventuele stap en datums. De eindtijd moet na de begintijd liggen. Polltijdstippen moeten verschillen.',
+    exportHelp: 'Exporteren maakt een eenmalige kopie. Wijzigingen en annuleringen moet je ook zelf in je telefoonagenda aanpassen.',
+    noGroups: 'Word lid van een groep om de agenda te gebruiken.',
+    group: 'Groep', event: 'Afspraak', poll: 'Datumpoll', create: 'Iets plannen', close: 'Sluiten',
+    option: 'Datumoptie', yes: 'Ja', maybe: 'Misschien', no: 'Nee',
+    attendance: 'Ben je erbij?', votes: 'Beschikbaarheid', confirm: 'Deze datum kiezen', confirmHelp: 'Dit sluit de poll en maakt de afspraak. Aanwezigheid geef je daarna apart aan.',
+    cancel: 'Afspraak annuleren', cancelConfirm: 'Deze afspraak annuleren voor de hele groep?', confirmCancel: 'Ja, afspraak annuleren',
+    cancelled: 'Geannuleerd', edit: 'Wijzigen', export: 'Toevoegen aan telefoonagenda', unread: 'Nieuwe updates',
+    noAnswers: 'Nog geen reacties.', done: 'Opgeslagen.', downloaded: 'Agendabestand gedownload.', exportOpened: 'Agendaformulier geopend.',
+    permission: 'Agendatoegang is niet toegestaan. Je kunt dit inschakelen in de instellingen van je telefoon.',
+    conflict: 'Deze poll of planning is al gewijzigd. Controleer de vernieuwde agenda.',
+    unavailable: 'Dit item is niet meer beschikbaar, of je hebt geen toegang meer tot deze groep.',
+    past: 'Eerdere afspraken', upcoming: 'Binnenkort', showPast: 'Geannuleerde afspraken tonen', hidePast: 'Geannuleerde afspraken verbergen',
+    dayEmpty: 'Er staat nog niets gepland op deze dag.', newEvent: 'Nieuwe afspraak', newPoll: 'Nieuwe datumpoll',
+  },
+} as const;
+class CalendarPermissionError extends Error {}
+type Props = {
+  token: string; language: Language; steps: Step[]; data: CalendarData | null; error: boolean; refresh: () => void;
+};
+
+function Button({ label, action, disabled = false, selected = false }: {
+  label: string; action: () => void; disabled?: boolean; selected?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled, selected }} disabled={disabled}
+    onPress={action} style={({ pressed }) => [styles.button, selected && styles.selected, pressed && styles.pressed]}>
+    <Text style={styles.buttonText}>{label}</Text>
+  </Pressable>;
+}
+
+export default function CalendarPanel({ token, language, steps, data, error, refresh }: Props) {
+  const t = copy[language];
+  const { values: preferences } = useNotificationSettings();
+  const [groups, setGroups] = useState<Group[] | null>(null);
+  const [groupId, setGroupId] = useState<number | null>(null);
+  const [groupAttempt, setGroupAttempt] = useState(0);
+  const [groupError, setGroupError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const [message, setMessage] = useState<'' | 'error' | 'done' | 'invalid' | 'downloaded' | 'exportOpened' | 'permission' | 'conflict' | 'unavailable'>('');
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const [month, setMonth] = useState(() => calendarDate(new Date().toISOString(), zone).slice(0, 7));
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [choosingDay, setChoosingDay] = useState(false);
+  const [opened, setOpened] = useState<number | null>(null);
+  const [plan, setPlan] = useState<CalendarPlan | null>(null);
+  const dialogScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [confirmOption, setConfirmOption] = useState<{ entry: number; option: number } | null>(null);
+  const [cancelEntry, setCancelEntry] = useState<number | null>(null);
+  const [showPast, setShowPast] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    setGroupError(false);
+    groupRequest(token, 'groups/').then((value) => {
+      const next = parseGroups(value).mine;
+      if (current) { setGroups(next); setGroupId((id) => next.some((group) => group.id === id) ? id : next[0]?.id ?? null); }
+    }).catch((cause) => {
+      console.warn('Calendar groups could not be loaded:', cause);
+      if (current) { setGroups(null); setGroupError(true); }
+    });
+    return () => { current = false; };
+  }, [token, groupAttempt]);
+
+  async function perform(action: () => Promise<void>, success: 'done' | 'downloaded' | 'exportOpened' = 'done') {
+    if (pending.current) return false;
+    pending.current = true; setBusy(true); setMessage('');
+    try {
+      await action();
+      if (mounted.current) { setMessage(success); refresh(); }
+      return true;
+    } catch (cause) {
+      console.warn('Calendar action failed:', cause);
+      if (mounted.current) {
+        setMessage(cause instanceof CalendarPermissionError ? 'permission' :
+          cause instanceof GroupRequestError && cause.status === 400 ? 'invalid' :
+            cause instanceof GroupRequestError && cause.status === 409 ? 'conflict' :
+              cause instanceof GroupRequestError && [401, 403, 404].includes(cause.status) ? 'unavailable' : 'error');
+        refresh();
+      }
+      return false;
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  const path = (entry: CalendarEntry) => `groups/${entry.group_id}/calendar/${entry.id}/`;
+  function begin(entry: CalendarEntry | null, kind: 'event' | 'poll' = 'event') {
+    setPlan({ entry, day: selectedDay, kind }); setChoosingDay(false); setOpened(null); setMessage('');
+  }
+  async function save(body: object) {
+    if (groupId === null || !plan) return;
+    const success = await perform(async () => {
+      const saved = parseCalendarEntry(await groupRequest(token, plan.entry ? path(plan.entry) : `groups/${groupId}/calendar/`, plan.entry ? 'PUT' : 'POST', body));
+      const day = calendarDate(saved.starts_at ?? saved.options[0].starts_at, zone);
+      if (mounted.current) { setMonth(day.slice(0, 7)); setSelectedDay(day); }
+    });
+    if (success && mounted.current) setPlan(null);
+  }
+  function action(entry: CalendarEntry, body: object) {
+    void perform(async () => { await groupRequest(token, path(entry), 'POST', body); setConfirmOption(null); setCancelEntry(null); });
+  }
+  function answer(entry: CalendarEntry, value: CalendarAnswer['answer'], optionId?: number) {
+    void perform(async () => { await groupRequest(token, path(entry) + 'answer/', 'POST',
+      { answer: value, ...(optionId === undefined ? {} : { option_id: optionId }),
+        ...(entry.through === null ? {} : { through: entry.through }) }); });
+  }
+  function open(entry: CalendarEntry) {
+    setOpened(entry.id); setChoosingDay(false); setMessage('');
+    if (entry.cancelled && entry.through !== null) action(entry, { action: 'read', through: entry.through });
+  }
+  async function exportEntry(entry: CalendarEntry) {
+    await perform(async () => {
+      if (!entry.starts_at || !entry.ends_at) throw new Error('Missing calendar times');
+      if (Platform.OS === 'web') {
+        const url = URL.createObjectURL(new Blob([calendarFile(entry, language)], { type: 'text/calendar;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url; link.download = `walk-as-jesus-${entry.id}.ics`; document.body.appendChild(link);
+        link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        const Calendar = await import('expo-calendar/legacy');
+        if (Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) < 17) {
+          const permission = await Calendar.requestCalendarPermissionsAsync();
+          if (!permission.granted) throw new CalendarPermissionError('Calendar permission was denied');
+        }
+        const selectedStep = calendarStep(entry, language);
+        await Calendar.createEventInCalendarAsync({
+          title: entry.title, startDate: new Date(entry.starts_at), endDate: new Date(entry.ends_at),
+          timeZone: entry.timezone, location: entry.location, ...(selectedStep ? { url: selectedStep.url } : {}),
+          notes: [entry.group_name, ...(selectedStep ? [`${entry.step_id}: ${selectedStep.title}`, selectedStep.url] : [])].join('\n'),
+        });
+      }
+    }, Platform.OS === 'web' ? 'downloaded' : 'exportOpened');
+  }
+  const responseList = (items: CalendarAnswer[]) => <Text style={styles.help}>{items.length
+    ? items.map((item) => `${item.name}: ${t[item.answer]}`).join(' · ') : t.noAnswers}</Text>;
+  const answerButtons = (entry: CalendarEntry, optionId?: number) => <View style={styles.row}>
+    {(['yes', 'maybe', 'no'] as const).map((value) => <Button key={value} label={t[value]} disabled={busy}
+      action={() => answer(entry, value, optionId)} />)}
+  </View>;
+  const visible = data?.entries.filter((entry) => entry.group_id === groupId) ?? [];
+  const past = (entry: CalendarEntry) => entry.cancelled || (entry.ends_at !== null && Date.parse(entry.ends_at) < Date.now());
+  const entries = useMemo(() => (data?.entries ?? []).filter((entry) => entry.group_id === groupId &&
+    (showPast || !entry.cancelled || (preferences?.calendar && entry.unread > 0)))
+    .map((entry) => preferences?.calendar ? entry : { ...entry, unread: 0 }), [data, groupId, showPast, preferences?.calendar]);
+  const dayEntries = selectedDay ? calendarEntriesOnDay(entries, selectedDay, zone) : [];
+  const group = groups?.find((item) => item.id === groupId);
+  const failure = ['error', 'invalid', 'permission', 'conflict', 'unavailable'].includes(message) ? t[message || 'error'] : '';
+  const dateTime = (value: string) => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(new Date(value));
+  const close = () => { if (!busy) { setPlan(null); setChoosingDay(false); setOpened(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); } };
+  useEffect(() => { dialogScroll.current?.scrollTo({ y: 0, animated: false }); }, [plan, opened, choosingDay, failure]);
+
+  return <View style={styles.panel}>
+    <Text accessibilityRole="header" style={styles.heading}>{t.title}</Text>
+    <Text style={styles.help}>{t.help}</Text>
+    {busy ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
+    {message ? <Text accessibilityRole={['error', 'invalid', 'permission', 'conflict', 'unavailable'].includes(message) ? 'alert' : 'status'}
+      style={['error', 'invalid', 'permission', 'conflict', 'unavailable'].includes(message) ? styles.error : styles.help}>{t[message]}</Text> : null}
+    {error || groupError ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
+      <Button label={t.retry} action={() => { refresh(); setGroupAttempt((value) => value + 1); }} /></View> : null}
+    {(!data || !groups) && !error && !groupError ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
+    {groups?.length === 0 ? <Text>{t.noGroups}</Text> : null}
+    {groups?.length ? <Text style={styles.label}>{t.group}</Text> : null}
+    <View style={styles.row}>{groups?.map((group) => <Button key={group.id} label={`${group.name}${
+      preferences?.calendar && data ? ` (${data.entries.filter((entry) => entry.group_id === group.id).reduce((sum, entry) => sum + entry.unread, 0)})` : ''}`}
+      selected={group.id === groupId} disabled={busy || plan !== null} action={() => { setGroupId(group.id); setMessage(''); setSelectedDay(null); setOpened(null); }} />)}</View>
+    {groupId !== null && !error && !groupError ? <>
+      <CalendarMonth language={language} month={month} selected={selectedDay} timezone={zone}
+        entries={entries}
+        disabled={busy} onMonth={(next) => { setMonth(next); setSelectedDay(null); }}
+        onSelect={(day) => { setSelectedDay(day); setMonth(day.slice(0, 7)); setChoosingDay(true); setMessage(''); }}
+        onOpen={open} />
+      {preferences?.calendar && entries.some((entry) => entry.unread > 0) ? <View style={styles.card}>
+        <Text style={styles.label}>{t.unread}</Text>
+        {entries.filter((entry) => entry.unread > 0).map((entry) => <Button key={entry.id}
+          label={`${entry.title} · ${dateTime(entry.starts_at ?? entry.options[0].starts_at)} (${entry.unread})`}
+          disabled={busy} action={() => open(entry)} />)}
+      </View> : null}
+      <Button label={t.create} action={() => begin(null)} disabled={busy} />
+      <Button label={showPast ? t.hidePast : t.showPast} action={() => setShowPast((value) => !value)} />
+    </> : null}
+    <Modal visible={opened !== null || plan !== null || choosingDay} transparent animationType="fade" onRequestClose={close}
+      onShow={() => dialogScroll.current?.scrollTo({ y: 0, animated: false })}>
+      <View style={styles.overlay}>
+        <View style={styles.dialog} accessibilityViewIsModal>
+          <Button label={t.close} action={close} disabled={busy} />
+          <ScrollView ref={dialogScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dialogContent}>
+            {busy ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
+            {choosingDay && selectedDay ? <View style={styles.card}>
+              <Text accessibilityRole="header" style={styles.subheading}>{new Intl.DateTimeFormat(language, { dateStyle: 'full', timeZone: 'UTC' })
+                .format(new Date(`${selectedDay}T12:00:00Z`))}</Text>
+              <View style={styles.row}><Button label={t.newEvent} action={() => begin(null)} disabled={busy} />
+                <Button label={t.newPoll} action={() => begin(null, 'poll')} disabled={busy} /></View>
+              {dayEntries.map((entry) => <Button key={entry.id} label={`${entry.title} · ${entry.cancelled ? t.cancelled : t[entry.kind]}${
+                preferences?.calendar && entry.unread ? ` · ${t.unread}: ${entry.unread}` : ''}`} disabled={busy}
+                action={() => open(entry)} />)}
+              {!dayEntries.length ? <Text style={styles.help}>{t.dayEmpty}</Text> : null}
+            </View> : null}
+            {plan && group ? <CalendarPlanner plan={plan} group={group} steps={steps} language={language}
+              busy={busy} error={failure} onSave={save} onClose={close} /> : null}
+            {failure && !plan ? <Text accessibilityRole="alert" style={styles.error}>{failure}</Text> : null}
+            {message && !failure && !plan ? <Text accessibilityRole="status" style={styles.help}>{t[message]}</Text> : null}
+            {opened !== null && (error || !visible.some((entry) => entry.id === opened)) ?
+              <Text accessibilityRole="alert" style={styles.error}>{t.unavailable}</Text> : null}
+            {!error ? visible.filter((entry) => entry.id === opened).map((entry) => {
+        const selectedStep = calendarStep(entry, language);
+        return <View key={entry.id} style={styles.card}>
+          <Text style={styles.help}>{entry.cancelled ? t.cancelled : entry.kind === 'poll' ? t.poll : past(entry) ? t.past : t.upcoming}</Text>
+          <View style={styles.row}><Text accessibilityRole="header" style={styles.subheading}>{entry.title}</Text>
+          </View>
+          {preferences?.calendar ? <CornerBadge count={entry.unread} label={`${t.unread}: ${entry.unread}`} /> : null}
+          <Text>{entry.location}</Text>
+          {selectedStep ? <Pressable accessibilityRole="link" onPress={() => void perform(async () => { await Linking.openURL(selectedStep.url); })}>
+            <Text style={styles.link}>{entry.step_id}: {selectedStep.title} ↗</Text>
+          </Pressable> : null}
+          {entry.starts_at && entry.ends_at ? <Text>{dateTime(entry.starts_at)} – {dateTime(entry.ends_at)}</Text> : null}
+          {!entry.cancelled && entry.kind === 'event' ? <>
+            <Text style={styles.label}>{t.attendance}</Text>{responseList(entry.attendance)}
+            {answerButtons(entry)}
+            <Text style={styles.help}>{t.exportHelp}</Text>
+            <View style={styles.row}><Button label={t.export} disabled={busy} action={() => void exportEntry(entry)} />
+              <Button label={t.edit} disabled={busy} action={() => begin(entry)} /></View>
+          </> : null}
+          {entry.kind === 'poll' ? entry.options.map((option, index) => <View key={option.id} style={styles.slot}>
+            <Text style={styles.label}>{t.option} {index + 1}</Text>
+            <Text>{dateTime(option.starts_at)} – {dateTime(option.ends_at)}</Text>
+            {responseList(option.votes)}
+            {!entry.cancelled ? <>{answerButtons(entry, option.id)}
+              <Button label={t.confirm} disabled={busy} action={() => setConfirmOption({ entry: entry.id, option: option.id })} />
+              {confirmOption?.entry === entry.id && confirmOption.option === option.id ? <View style={styles.slot}>
+                <Text>{t.confirmHelp}</Text><View style={styles.row}>
+                  <Button label={t.confirm} disabled={busy} action={() => action(entry, { action: 'confirm', option_id: option.id })} />
+                  <Button label={t.close} disabled={busy} action={() => setConfirmOption(null)} />
+                </View></View> : null}
+            </> : null}
+          </View>) : null}
+          {!entry.cancelled ? <Button label={t.cancel} disabled={busy} action={() => setCancelEntry(entry.id)} /> : null}
+          {cancelEntry === entry.id ? <View style={styles.slot}><Text>{t.cancelConfirm}</Text>
+            <View style={styles.row}><Button label={t.confirmCancel} disabled={busy} action={() => action(entry, { action: 'cancel' })} />
+              <Button label={t.close} disabled={busy} action={() => setCancelEntry(null)} /></View></View> : null}
+        </View>;
+            }) : null}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  panel: { gap: 12, width: '100%', maxWidth: 820, alignSelf: 'center' },
+  heading: { color: theme.heading, fontSize: 24, fontWeight: '700' },
+  subheading: { color: theme.heading, fontSize: 19, fontWeight: '700', flexShrink: 1 },
+  help: { color: theme.muted, lineHeight: 21 },
+  label: { color: theme.heading, fontWeight: '600' },
+  error: { color: theme.error },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  card: { position: 'relative', padding: 14, gap: 10, backgroundColor: theme.surface, borderRadius: 12, borderWidth: 1, borderColor: theme.line },
+  slot: { paddingTop: 10, gap: 8, borderTopWidth: 1, borderTopColor: theme.line },
+  button: { minHeight: 44, paddingVertical: 9, paddingHorizontal: 13, borderRadius: 7, borderWidth: 1,
+    borderColor: theme.goldDark, backgroundColor: theme.surface, justifyContent: 'center', maxWidth: '100%' },
+  selected: { backgroundColor: theme.softGold, borderWidth: 2 },
+  pressed: { opacity: 0.75 },
+  buttonText: { color: theme.goldDark, letterSpacing: 1, flexShrink: 1 },
+  link: { color: theme.goldDark, textDecorationLine: 'underline', paddingVertical: 8 },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center', padding: 10 },
+  dialog: { width: '100%', maxWidth: 820, maxHeight: '92%', backgroundColor: theme.background, borderRadius: 12, padding: 12, gap: 8 },
+  dialogContent: { gap: 10, paddingBottom: 14 },
+});

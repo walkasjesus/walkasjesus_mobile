@@ -14,16 +14,24 @@ import MessagesPanel from './MessagesPanel';
 import { parseConversationList } from './conversations';
 import { parsePrivateConversations } from './privateChatData';
 import { useNotificationSettings } from './notifications';
-import { parseAppearance } from './Avatar';
+import Avatar, { parseAppearance } from './Avatar';
 import type { AccountAppearance } from './Avatar';
 import AvatarSettings from './AvatarSettings';
+import TermsAgreement from './TermsAgreement';
+import ContactSettings from './ContactSettings';
+import type { TermsConsent } from './termsData';
+import { parseTerms } from './termsData';
+import { apiBase, apiRequest, GroupRequestError, NetworkUnavailableError, offlineClient } from './offline';
+import { useOffline } from './useOffline';
+import AccountSafety from './AccountSafety';
+import PrivacyAdministration from './PrivacyAdministration';
 
 type Props = {
   language: Language;
   steps: Step[];
   onOpenSnapshot: (step: Record<Language, Step>, context: { token: string; groupId: number; treatmentId: number }) => void;
   onGroupDrawingChange: (drawing: GroupDrawing | null) => void;
-  section: 'steps' | 'groups' | 'messages' | 'account';
+  section: 'steps' | 'groups' | 'messages' | 'calendar' | 'account';
   groupVisible: boolean;
   messagesVisible: boolean;
   onNavigate: (section: 'steps' | 'groups' | 'messages' | 'account') => void;
@@ -44,8 +52,8 @@ type Props = {
 type Mode = 'login' | 'register' | 'forgot' | 'resend' | 'link';
 type Link = { action: 'verify' | 'reset'; uid: string; token: string };
 type Session = { token: string; userId: number | null };
-type Profile = { name: string; email: string };
-type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'connectionError' | 'nameRequired' | 'profileSaveError';
+type Profile = { name: string; email: string; phone: string };
+type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'connectionError' | 'nameRequired' | 'profileSaveError' | 'termsRequired' | 'localLogout' | 'deleted' | 'deletedPending';
 
 const storageKey = 'walkasjesus-session';
 const messages = {
@@ -66,8 +74,12 @@ const messages = {
     error: 'Could not complete the request. Check the information and try again.',
     connectionError: 'Could not reach the app server. Make sure the development backend is running.',
     storageError: 'Secure session storage is unavailable. Please try again.',
+    localLogout: 'Signed out on this device. Server-side sign-out could not be confirmed. When connected, sign in and out again, or reset your password.',
+    deleted: 'Your app account has been deleted.',
+    deletedPending: 'Your app account has been deleted. Website submitter-name cleanup remains queued for the app administrator.',
     navigationError: 'Group notifications could not be refreshed. Please try again.',
     nameRequired: 'Enter your name.',
+    termsRequired: 'Read and accept the draft terms of use before creating your account.',
     noName: 'No name added yet.',
     editName: 'Edit name', addName: 'Add name', saveName: 'Save name', cancel: 'Cancel',
     profileLoading: 'Loading account details…',
@@ -95,8 +107,12 @@ const messages = {
     error: 'De aanvraag is niet gelukt. Controleer de gegevens en probeer opnieuw.',
     connectionError: 'De appserver is niet bereikbaar. Controleer of de ontwikkelbackend draait.',
     storageError: 'Beveiligde sessieopslag is niet beschikbaar. Probeer het opnieuw.',
+    localLogout: 'Uitgelogd op dit apparaat. Uitloggen op de server kon niet worden bevestigd. Log met verbinding opnieuw in en uit, of herstel je wachtwoord.',
+    deleted: 'Je appaccount is verwijderd.',
+    deletedPending: 'Je appaccount is verwijderd. Het wissen van indienersnamen op de website staat nog bij de appbeheerder in de wachtrij.',
     navigationError: 'Groepsmeldingen konden niet worden bijgewerkt. Probeer opnieuw.',
     nameRequired: 'Vul je naam in.',
+    termsRequired: 'Lees de conceptgebruiksvoorwaarden en ga akkoord voordat je een account aanmaakt.',
     noName: 'Nog geen naam ingevuld.',
     editName: 'Naam wijzigen', addName: 'Naam toevoegen', saveName: 'Naam opslaan', cancel: 'Annuleren',
     profileLoading: 'Accountgegevens laden…',
@@ -134,11 +150,21 @@ function parseLink(value: string): Link | null {
 }
 
 async function request(path: string, data: object | null, language: string, token?: string, method: 'GET' | 'POST' | 'PATCH' = 'POST'): Promise<unknown> {
+  if (token && path === 'profile') {
+    try { return await apiRequest(token, 'accounts/profile/', method, data ?? undefined,
+      { language, cacheResponse: method === 'PATCH', validate: parseProfile }); }
+    catch (error) {
+      if (error instanceof GroupRequestError) throw new AccountRequestError(error.status);
+      if (error instanceof NetworkUnavailableError) throw new ConnectionError('App server unavailable');
+      throw error;
+    }
+  }
   const base = process.env.EXPO_PUBLIC_API_URL;
   if (!base) throw new Error('API URL missing');
   let response: Response;
   try {
     response = await fetch(`${base.replace(/\/$/, '')}/api/v1/accounts/${path}/`, {
+      credentials: 'omit', cache: 'no-store',
       method,
       headers: {
         'Content-Type': 'application/json',
@@ -157,10 +183,10 @@ async function request(path: string, data: object | null, language: string, toke
 
 function parseProfile(value: unknown): Profile {
   if (!value || typeof value !== 'object' || !('name' in value) || typeof value.name !== 'string' ||
-      !('email' in value) || typeof value.email !== 'string' || !value.email) {
+      !('email' in value) || typeof value.email !== 'string' || !value.email || !('phone' in value) || typeof value.phone !== 'string') {
     throw new Error('Invalid account profile');
   }
-  return { name: value.name, email: value.email };
+  return { name: value.name, email: value.email, phone: value.phone };
 }
 
 function storedSession(value: string): Session {
@@ -177,13 +203,19 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
   onNavigate, onStatusChange, onMessagesStatusChange, onSessionChange, onAvatarChange, onRevealMessageThread, onMeasureMessageScreen,
   stepNotices, onReadStepNotices, onRefreshStepNotices, requestJump, onNavigationLoaded, welcomeRevision, welcomeGroup }: Props) {
   const t = messages[language];
+  const offline = useOffline();
   const { values: notificationPreferences } = useNotificationSettings();
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [linkText, setLinkText] = useState('');
-  const [session, setSession] = useState<Session | null>(null);
+  const [pendingSession, setSession] = useState<Session | null>(null);
+  const pendingToken = useRef<string | null>(null);
+  pendingToken.current = pendingSession?.token ?? null;
+  const [acceptedToken, setAcceptedToken] = useState<string | null>(null);
+  const [registrationTerms, setRegistrationTerms] = useState<TermsConsent | null>(null);
+  const session = pendingSession?.token === acceptedToken ? pendingSession : null;
   const [sessionReady, setSessionReady] = useState(Platform.OS === 'web');
   const [incomingInvitation, setIncomingInvitation] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>('');
@@ -253,6 +285,26 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
   }, [session, sessionReady, onSessionChange]);
 
   useEffect(() => {
+    if (!pendingSession || offline.expiredToken !== pendingSession.token) return;
+    setBusy(true);
+    void clearLocalSession(pendingSession.token).finally(() => setBusy(false));
+  }, [offline.expiredToken, pendingSession]);
+
+  useEffect(() => {
+    setNavigation(null); setMessageCounts(null);
+    setNavigationAttempt((value) => value + 1);
+  }, [offline.dataRevision]);
+
+  useEffect(() => {
+    let active = true;
+    if (!session) return;
+    apiRequest(session.token, 'accounts/terms/', 'GET', undefined, { language, validate: parseTerms }).then(parseTerms).then((value) => {
+      if (active && !value.accepted) setAcceptedToken(null);
+    }).catch(() => { if (active) console.warn('Current terms acceptance could not be refreshed.'); });
+    return () => { active = false; };
+  }, [session?.token, language, offline.dataRevision]);
+
+  useEffect(() => {
     let active = true;
     profileOwner.current = null;
     setProfile(null);
@@ -275,7 +327,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       if (active) setProfileLoading(false);
     });
     return () => { active = false; };
-  }, [session, mode, language, profileAttempt]);
+  }, [session, mode, language, profileAttempt, offline.dataRevision]);
 
   useEffect(() => {
     let active = true;
@@ -294,7 +346,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       });
     }
     return () => { active = false; };
-  }, [session, appearanceAttempt]);
+  }, [session, appearanceAttempt, offline.dataRevision]);
 
   useEffect(() => {
     onAvatarChange(session && profile && appearance && profileOwner.current === session.token &&
@@ -380,6 +432,10 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
     notificationPreferences?.private_messages, unreadAttempt, onMessagesStatusChange]);
 
   async function submit() {
+    if (mode === 'register' && !registrationTerms) {
+      setMessage('termsRequired');
+      return;
+    }
     if (mode === 'register' && !name.trim()) {
       setMessage('nameRequired');
       return;
@@ -395,8 +451,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
         }, language);
         setMessage(link.action === 'verify' ? 'confirmed' : 'reset');
         if (link.action === 'reset' && session) {
-          if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(storageKey);
-          setSession(null);
+          await clearLocalSession(session.token);
         }
         setLinkText('');
         setPassword('');
@@ -409,13 +464,15 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
           throw new Error('Invalid login response');
         }
         const nextSession = { token: result.token, userId: result.user_id };
+        if (pendingSession && pendingSession.token !== nextSession.token) await clearLocalSession(pendingSession.token);
+        offlineClient().beginVerifiedSession(apiBase(), nextSession.token);
         if (Platform.OS !== 'web') await SecureStore.setItemAsync(storageKey, JSON.stringify(nextSession));
         setSession(nextSession);
         setPassword('');
         onNavigate('groups');
       } else {
         const path = mode === 'register' ? 'register' : mode === 'forgot' ? 'forgot-password' : 'resend-confirmation';
-        await request(path, { email, ...(mode === 'register' ? { password, name } : {}) }, language);
+        await request(path, { email, ...(mode === 'register' ? { password, name, ...registrationTerms } : {}) }, language);
         setPassword('');
         setMessage('sent');
       }
@@ -449,18 +506,34 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
     }
   }
 
+  async function clearLocalSession(token: string) {
+    const results = await Promise.allSettled([
+      Promise.resolve().then(() => offlineClient().clear(apiBase(), token)),
+      Promise.resolve().then(() => Platform.OS === 'web' ? undefined : SecureStore.deleteItemAsync(storageKey)),
+    ]);
+    if (pendingToken.current === token) {
+      pendingToken.current = null;
+      setSession(null); setAcceptedToken(null); setProfile(null); setAppearance(null);
+    }
+    const failed = results.some((result) => result.status === 'rejected');
+    if (failed) { console.warn('Local account data could not be completely removed.'); setMessage('storageError'); }
+    return !failed;
+  }
+
   async function logout() {
     setBusy(true);
     setMessage('');
     try {
-      if (!session) return;
+      if (!pendingSession) return;
+      let confirmed = true;
       try {
-        await request('logout', {}, language, session.token);
+        await request('logout', {}, language, pendingSession.token);
       } catch (error) {
-        if (!(error instanceof AccountRequestError) || error.status !== 401) throw error;
+        confirmed = error instanceof AccountRequestError && error.status === 401;
+        if (!confirmed) console.warn('Server-side sign-out could not be confirmed.');
       }
-      if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(storageKey);
-      setSession(null);
+      const cleared = await clearLocalSession(pendingSession.token);
+      if (cleared && !confirmed) setMessage('localLogout');
     } catch (error) {
       setMessage(error instanceof ConnectionError ? 'connectionError' : 'error');
     } finally {
@@ -488,6 +561,8 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
 
   return (
     <>
+    {pendingSession && !session ? <TermsAgreement key={pendingSession.token} language={language} token={pendingSession.token}
+      onAccepted={() => setAcceptedToken(pendingSession.token)} onDecline={() => void logout()} /> : null}
     <View style={[styles.panel, section !== 'account' && styles.hidden]}>
       <Text accessibilityRole="header" style={styles.heading}>
         {session && mode !== 'link' ? t.account : t[mode]}
@@ -518,7 +593,10 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
               ) : (
                 <View>
                   <Text style={styles.label}>{t.name}</Text>
-                  <Text style={styles.message}>{profile.name || t.noName}</Text>
+                  <View style={styles.identity}>
+                    <Avatar name={profile.name} data={appearance} size={44} />
+                    <Text style={[styles.message, { flex: 1 }]}>{profile.name || t.noName}</Text>
+                  </View>
                   {button(profile.name ? t.editName : t.addName, () => {
                     setProfileName(profile.name);
                     setEditingName(true);
@@ -540,7 +618,16 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
               if (sessionToken.current === session.token) setAppearance(value);
             }} /> : null}
           <NotificationSettings language={language} />
+          {profile ? <ContactSettings token={session.token} language={language} phone={profile.phone}
+            onChange={(phone) => {
+              if (sessionToken.current === session.token) setProfile((current) => current && { ...current, phone });
+            }} /> : null}
           <PrivacySettings token={session.token} language={language} active={section === 'account'} />
+          <AccountSafety token={session.token} language={language} onDeleted={async (pending) => {
+            if (await clearLocalSession(session.token)) setMessage(pending ? 'deletedPending' : 'deleted');
+          }} />
+          {offline.appAdmin ? <PrivacyAdministration token={session.token} language={language} /> : null}
+          <TermsAgreement language={language} readOnly />
           {button(t.logout, logout)}
         </View>
       ) : (
@@ -556,6 +643,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
           {mode === 'link' ? input(t.linkLabel, linkText, setLinkText) : input(t.email, email, setEmail)}
           {(mode === 'login' || mode === 'register' || (mode === 'link' && parseLink(linkText)?.action === 'reset'))
             ? input(mode === 'link' ? t.newPassword : t.password, password, setPassword, true) : null}
+          {mode === 'register' ? <TermsAgreement language={language} onConsentChange={setRegistrationTerms} /> : null}
           {button(mode === 'link' ? t.confirm : mode === 'login' ? t.login : mode === 'register' ? t.register : t.send, submit, true)}
           {(['login', 'register', 'forgot', 'resend', 'link'] as const).filter((item) => item !== mode).map((item) => (
             <View key={item}>{button(t[item], () => { setMode(item); setPassword(''); setMessage(''); })}</View>
@@ -563,7 +651,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
         </View>
       )}
     </View>
-    {section === 'messages' && session ? <MessagesPanel key={session.token} token={session.token}
+    {section === 'messages' && session ? <MessagesPanel key={`${session.token}:${offline.dataRevision}`} token={session.token}
       groupId={navigation?.last_group_id ?? null} navigationLoading={!navigation && !navigationError}
       navigationError={!navigation && navigationError} onRetryNavigation={() => setNavigationAttempt((value) => value + 1)}
       language={language} active={messagesVisible} unreadCounts={messageCounts}
@@ -583,7 +671,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
           {button(language === 'nl' ? 'Opnieuw proberen' : 'Try again', () => setNavigationAttempt((value) => value + 1))}
         </View>
       ) : null}
-      <GroupPanel key={session?.token ?? 'public'} language={language} token={session?.token ?? null}
+      <GroupPanel key={`${session?.token ?? 'public'}:${offline.dataRevision}`} language={language} token={session?.token ?? null}
         userId={session?.userId ?? null} steps={steps} incomingInvitation={session ? incomingInvitation : null}
         onInvitationHandled={() => setIncomingInvitation(null)} onOpenSnapshot={onOpenSnapshot}
         onGroupDrawingChange={onGroupDrawingChange}
@@ -598,6 +686,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
 }
 
 const styles = StyleSheet.create({
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   panel: { backgroundColor: theme.surface, borderRadius: 12, borderWidth: 1, borderColor: theme.line, padding: 18, gap: 10 },
   hidden: { display: 'none' },
   heading: { fontSize: 20, fontWeight: '700', color: theme.heading },

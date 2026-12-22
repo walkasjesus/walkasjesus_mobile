@@ -9,6 +9,11 @@ import { parsePrivateConversation, parsePrivateConversations, parsePrivateRecipi
 import type { PrivateConversation, PrivateRecipient } from './privateChatData';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
+import { CornerBadge } from './StatusIndicators';
+import Avatar, { useAvatars } from './Avatar';
+import { blockPage } from './privacyData';
+import { useOffline } from './useOffline';
+import FeedbackDialog from './FeedbackDialog';
 
 const copy = {
   en: {
@@ -18,7 +23,7 @@ const copy = {
     retry: 'Try again', new: 'New private message', members: 'Group members',
     memberError: 'Group members could not be loaded. Existing conversations and email remain available.',
     email: 'Exact email address', start: 'Start conversation', member: 'Member {id}',
-    unreadOne: '1 unread message', unread: '{count} unread messages',
+    unreadOne: '1 unread message', unread: '{count} unread messages', avatarError: 'Some avatars could not be loaded.',
   },
   nl: {
     heading: 'Privéberichten', back: 'Alle privéberichten', empty: 'Nog geen privégesprekken.',
@@ -27,7 +32,7 @@ const copy = {
     retry: 'Opnieuw proberen', new: 'Nieuw privébericht', members: 'Groepsleden',
     memberError: 'Groepsleden konden niet worden geladen. Bestaande gesprekken en e-mail blijven beschikbaar.',
     email: 'Exact e-mailadres', start: 'Gesprek starten', member: 'Lid {id}',
-    unreadOne: '1 ongelezen bericht', unread: '{count} ongelezen berichten',
+    unreadOne: '1 ongelezen bericht', unread: '{count} ongelezen berichten', avatarError: 'Sommige avatars konden niet worden geladen.',
   },
 } as const;
 
@@ -39,6 +44,9 @@ type Props = {
 
 export default function PrivateConversations({ token, groupId, language, active, onUnreadChanged, onRevealThread, onMeasureScreen }: Props) {
   const t = copy[language];
+  const offline = useOffline();
+  const [blocked, setBlocked] = useState<boolean | null>(null);
+  const [confirmBlock, setConfirmBlock] = useState(false);
   const { values: preferences } = useNotificationSettings();
   const [conversations, setConversations] = useState<PrivateConversation[] | null>(null);
   const [recipients, setRecipients] = useState<PrivateRecipient[]>([]);
@@ -53,6 +61,18 @@ export default function PrivateConversations({ token, groupId, language, active,
   const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const base = 'private-conversations/';
+  const avatars = useAvatars(token, [...(conversations?.map((item) => item.other.id) ?? []), ...recipients.map((item) => item.id)]);
+
+  useEffect(() => {
+    let current = true;
+    setBlocked(null);
+    if (selected) {
+      groupRequest(token, `accounts/blocks/?user_id=${selected.other.id}`).then(blockPage).then((value) => {
+        if (current) setBlocked(value.blocks.includes(selected.other.id));
+      }).catch(() => { if (current) setError(true); });
+    }
+    return () => { current = false; };
+  }, [selected?.id, token]);
 
   useEffect(() => {
     if (!active || selected) return;
@@ -118,17 +138,36 @@ export default function PrivateConversations({ token, groupId, language, active,
   const name = (person: PrivateRecipient) => person.name.trim() || t.member.replace('{id}', String(person.id));
 
   return <View style={styles.container}>
+    <FeedbackDialog language={language} message={!confirmBlock ? '' : language === 'nl'
+      ? 'Dit account blokkeren? Nieuwe privéberichten en bijbehorende meldingen stoppen in beide richtingen. Bestaande geschiedenis en groepsbijdragen blijven zichtbaar.'
+      : 'Block this account? New private messages and their notifications stop in both directions. Existing history and group contributions remain visible.'}
+      onClose={() => setConfirmBlock(false)} onConfirm={() => {
+        if (!selected || busy) return;
+        setConfirmBlock(false); setBusy(true); setError(false);
+        groupRequest(token, 'accounts/blocks/', 'POST', { user_id: selected.other.id }).then(() => {
+          setBlocked(true); onUnreadChanged();
+        }).catch(() => setError(true)).finally(() => setBusy(false));
+      }} />
     <Text accessibilityRole="header" style={styles.heading}>{t.heading}</Text>
     {loading ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
     {error ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
       {button(t.retry, () => setAttempt((value) => value + 1))}
     </View> : null}
     {unavailable ? <Text accessibilityRole="alert" style={styles.error}>{t.unavailable}</Text> : null}
+    {avatars.error ? <Text accessibilityRole="alert" style={styles.error}>{t.avatarError}</Text> : null}
     {selected ? <>
       {button(t.back, () => { setSelected(null); setUnavailable(false); })}
       <Text accessibilityRole="header" style={styles.title}>{name(selected.other)}</Text>
-      <MessageThread key={selected.id} token={token} path={`${base}${selected.id}/messages/`} language={language}
-        active={active} firstUnread={selected.first_unread} privateChat onUnreadChanged={onUnreadChanged}
+      {blocked !== null ? button(language === 'nl' ? blocked ? 'Account deblokkeren' : 'Account blokkeren' :
+        blocked ? 'Unblock account' : 'Block account', () => {
+          if (!blocked) { setConfirmBlock(true); return; }
+          setBusy(true); setError(false);
+          groupRequest(token, `accounts/blocks/${selected.other.id}/`, 'DELETE').then(() => {
+            setBlocked(false); onUnreadChanged();
+          }).catch(() => setError(true)).finally(() => setBusy(false));
+        }, offline.offline) : null}
+      <MessageThread key={`${selected.id}:${blocked}`} token={token} path={`${base}${selected.id}/messages/`} language={language}
+        active={active} firstUnread={selected.first_unread} privateChat canMarkRead={blocked === false} onUnreadChanged={onUnreadChanged}
         onReveal={onRevealThread} onMeasureScreen={onMeasureScreen} />
     </> : <>
       {conversations && !conversations.length ? <Text style={styles.muted}>{t.empty}</Text> : null}
@@ -137,8 +176,9 @@ export default function PrivateConversations({ token, groupId, language, active,
         return <Pressable key={item.id} accessibilityRole="button" onPress={() => setSelected(item)}
           accessibilityLabel={`${name(item.other)}${unread ? `, ${unread === 1 ? t.unreadOne : t.unread.replace('{count}', String(unread))}` : ''}`}
           style={[interactionStyles.bar, styles.row]}>
+          <Avatar name={item.other.name} data={avatars.values[item.other.id]} />
           <Text style={[interactionStyles.barLabel, styles.name]}>{name(item.other)}</Text>
-          {unread ? <Text accessible={false} style={styles.badge}>{unread}</Text> : null}
+          <CornerBadge count={unread} />
         </Pressable>;
       })}
       {button(`${t.new} ${creating ? '−' : '+'}`, () => { setCreating(!creating); setUnavailable(false); })}
@@ -163,8 +203,7 @@ const styles = StyleSheet.create({
   muted: { color: theme.muted },
   error: { color: theme.error },
   input: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, color: theme.ink, backgroundColor: theme.surface },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  row: { position: 'relative', flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 22 },
   name: { flex: 1 },
-  badge: { color: '#fff', backgroundColor: theme.error, borderRadius: 10, overflow: 'hidden', paddingHorizontal: 6 },
   disabled: { opacity: 0.5 },
 });

@@ -42,6 +42,7 @@ KJV_GEOIP_DATABASE = os.environ.get('KJV_GEOIP_DATABASE', '')
 KJV_TRUSTED_PROXIES = tuple(filter(None, os.environ.get('KJV_TRUSTED_PROXIES', '').split(',')))
 MOBILE_REVIEW_WEBSITE_URL = os.environ.get('MOBILE_REVIEW_WEBSITE_URL', '')
 MOBILE_REVIEW_SERVICE_KEY = os.environ.get('MOBILE_REVIEW_SERVICE_KEY', '')
+PRIVACY_GUARD_DIR = Path(os.environ.get('MOBILE_PRIVACY_GUARD_DIR', BASE_DIR / '.privacy'))
 if '*' in DEV_WEB_ORIGINS:
     raise ImproperlyConfigured('DEV_WEB_ORIGINS must contain explicit origins, not a wildcard.')
 
@@ -69,6 +70,7 @@ REST_FRAMEWORK = {
 
 MIDDLEWARE = [
     'core.dev_cors.DevelopmentCorsMiddleware',
+    'core.privacy_recovery.PrivacyRecoveryMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -104,7 +106,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': os.environ.get('MOBILE_DATABASE_PATH', BASE_DIR / 'db.sqlite3'),
     }
 }
 
@@ -132,6 +134,8 @@ AUTH_PASSWORD_VALIDATORS = [
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
 LANGUAGE_CODE = 'en-us'
+LANGUAGES = [('en', 'English'), ('nl', 'Dutch')]
+LOCALE_PATHS = [BASE_DIR / 'locale']
 
 TIME_ZONE = 'UTC'
 

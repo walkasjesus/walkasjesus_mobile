@@ -10,6 +10,8 @@ import {
 import type { ArchivedGroup, Group, GroupDetail, GroupDrawing, GroupFilters, GroupNavigation, Invitation, JoinRequest, StepProposal, Treatment } from './groups';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
+import Avatar, { useAvatars } from './Avatar';
+import { CheckIndicator, CornerBadge } from './StatusIndicators';
 import FeedbackDialog from './FeedbackDialog';
 import GroupConversations from './GroupConversations';
 import { interactionStyles } from './interactionStyles';
@@ -184,6 +186,7 @@ function Choice<T extends string | number>({ label, value, options, onChange, di
         <Pressable key={String(option.value)} accessibilityRole="radio"
           accessibilityState={{ checked: option.value === value, disabled }} disabled={disabled}
           onPress={() => { onChange(option.value); setOpen(false); }} style={interactionStyles.bar}>
+          <CheckIndicator checked={option.value === value} round />
           <Text style={interactionStyles.barLabel}>{option.label}</Text>
         </Pressable>
       )) : null}
@@ -373,7 +376,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
     return (
       <Pressable onPress={() => change(!value)} accessibilityRole="switch"
         accessibilityLabel={label} accessibilityState={{ checked: value, disabled: busy }} disabled={busy} style={interactionStyles.bar}>
-        <Text style={interactionStyles.barLabel}>{label}: {value ? t.yes : t.no}</Text>
+        <CheckIndicator checked={value} /><Text style={interactionStyles.barLabel}>{label}</Text>
       </Pressable>
     );
   }
@@ -408,6 +411,23 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   const detailFavorite = steps.find((step) => step.id === detail?.group.favorite_step);
   const management = !!detail?.leader && groupSection === 'manage';
   const currentTab = management ? leaderTab : personalTab;
+  const contactGroupId = active && currentTab === 'members' ? detail?.group.id : undefined;
+  const memberAvatars = useAvatars(token ?? '', contactGroupId ? detail?.members.map((member) => member.id) ?? [] : []);
+
+  useEffect(() => {
+    if (!token || !contactGroupId) return;
+    let current = true;
+    groupRequest(token, `groups/${contactGroupId}/`).then(parseGroupDetail).then((value) => {
+      if (current) setDetail((previous) => previous?.group.id === contactGroupId ? value : previous);
+    }).catch((cause) => {
+      if (!current) return;
+      console.warn('Group member contacts could not be refreshed:', cause);
+      if (cause instanceof GroupRequestError && (cause.status === 403 || cause.status === 404)) {
+        setDetail(null); setError('forbidden');
+      } else setError('error');
+    });
+    return () => { current = false; };
+  }, [token, contactGroupId]);
   const requestCount = detail && navigation
     ? navigation.pending_groups.find((group) => group.id === detail.group.id)?.count ?? 0
     : requests.length;
@@ -703,6 +723,16 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 setOtherMeeting(!!values.meeting_time);
                 setEditing('edit');
                 })}
+                {button(language === 'nl' ? 'Groep sluiten' : 'Close group', () => setConfirm({
+                  label: language === 'nl'
+                    ? 'Deze groep sluiten? Nieuwe deelname en wijzigingen stoppen. Toegestane geschiedenis blijft alleen-lezen beschikbaar.'
+                    : 'Close this group? New participation and changes stop. Permitted history remains available read-only.',
+                  run: async () => {
+                    await groupRequest(token, `groups/${detail.group.id}/close/`, 'POST', { confirmed: true });
+                    setDetail(null); setArchive(null); setExpanded(true);
+                    await loadGroups(); onNavigationChanged();
+                  },
+                }))}
                 </>
               ) : null}
               {detail.leader && groupSection === 'manage' && leaderTab === 'requests' ? (
@@ -777,9 +807,19 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {currentTab === 'members' ? <>
               <Text accessibilityRole="header" style={styles.subheading}>{t.members}</Text>
               <Text style={styles.description}>{t.membersHelp}</Text>
+              {memberAvatars.error ? <Text accessibilityRole="alert" style={styles.error}>
+                {language === 'nl' ? 'Sommige avatars konden niet worden geladen.' : 'Some avatars could not be loaded.'}
+              </Text> : null}
               {detail.members.map((member) => (
                 <View key={member.id} style={styles.card}>
-                  <Text style={styles.label}>{member.email ?? `${t.member} ${member.id}`}{member.id === ownId ? ` (${t.you})` : ''}</Text>
+                  <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                    <Avatar name={member.name} data={memberAvatars.values[member.id]} size={44} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.label}>{member.name || member.email}{member.id === ownId ? ` (${t.you})` : ''}</Text>
+                      <Text selectable style={styles.description}>{member.email}</Text>
+                      {member.phone ? <Text selectable style={styles.description}>{member.phone}</Text> : null}
+                    </View>
+                  </View>
                   <Text style={styles.description}>{member.leader ? t.leader : t.member}</Text>
                   {detail.leader && groupSection === 'manage' && ownId !== null ? button(member.leader ? t.removeLeader : t.makeLeader, () => changeMember(member, 'role')) : null}
                   {(detail.leader && groupSection === 'manage' && ownId !== null) || (!detail.leader && member.id === ownId)
@@ -826,7 +866,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                         onPress={() => setSelectedProposals((selected) => checked
                           ? selected.filter((id) => id !== proposal.step_id) : [...selected, proposal.step_id])}
                         style={styles.proposalChoice}>
-                        <Text accessible={false} style={interactionStyles.barIcon}>{checked ? '☑' : '☐'}</Text>
+                        <CheckIndicator checked={checked} />
                         <Text style={[styles.label, styles.stepText]}>{proposal.step_id}. {title}</Text>
                       </Pressable>
                     ) : <Text style={styles.label}>{proposal.step_id}. {title}</Text>}
@@ -900,8 +940,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 return (
                 <View key={item.id} style={styles.card}>
                   <Text style={styles.label}>{item.name}</Text>
-                  {count ? <Text accessibilityLabel={count === 1 ? t.stepNoticeOne : t.stepNoticeMany.replace('{count}', String(count))}
-                    style={[styles.tabCount, styles.groupCount]}>{count}</Text> : null}
+                  <CornerBadge count={count} label={count === 1 ? t.stepNoticeOne : t.stepNoticeMany.replace('{count}', String(count))} />
                   <Text style={styles.description}>{item.city} {item.language}</Text>
                   {groupInformation(item)}
                   {button(t.openGroup, () => void perform(() => openDetail(item.id)), true)}
@@ -996,7 +1035,6 @@ const styles = StyleSheet.create({
   cornerCount: { position: 'absolute', top: -7, right: -7, paddingHorizontal: 4 },
   tabCount: { minWidth: 18, textAlign: 'center', overflow: 'hidden', borderRadius: 11,
     color: theme.surface, backgroundColor: theme.error, fontSize: 12, fontWeight: '700' },
-  groupCount: { alignSelf: 'flex-start', paddingHorizontal: 6 },
   profileCard: { padding: 14, gap: 8, backgroundColor: theme.surface, borderRadius: 12, borderWidth: 1, borderColor: theme.line },
   heading: { fontSize: 20, fontWeight: '700', color: theme.heading },
   subheading: { fontSize: 16, fontWeight: '700', color: theme.heading, marginTop: 4 },

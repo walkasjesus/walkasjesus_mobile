@@ -13,7 +13,10 @@ import { Language, parseLocalizedCatalog, searchSteps, Step } from './catalog';
 import fontLicense from './assets/GreatVibes-license.json';
 import kalamLicense from './assets/Kalam-license.json';
 import dyslexicLicense from './assets/OpenDyslexic-license.json';
+import webviewLicenses from './assets/webview-licenses.json';
+import offlineLicenses from './assets/offline-licenses.json';
 import { theme } from './theme';
+import { CheckIndicator } from './StatusIndicators';
 import { parseKjvAvailability, parseKjvPassages } from './kjv';
 import FeedbackDialog from './FeedbackDialog';
 import FittedText from './FittedText';
@@ -23,6 +26,14 @@ import { NotificationProvider, useAccountNotifications } from './notifications';
 import { useStepNotices } from './useStepNotices';
 import Avatar from './Avatar';
 import type { AccountAppearance } from './Avatar';
+import CalendarPanel from './CalendarPanel';
+import { useCalendar } from './useCalendar';
+import { apiBase, apiRequest, configureOfflineStorage, offlineClient } from './offline';
+import { offlineStorage } from './offlineStorage';
+import { useOffline } from './useOffline';
+import OfflineNotice from './OfflineNotice';
+
+configureOfflineStorage(offlineStorage);
 
 const phoneLanguage: Language = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('nl') ? 'nl' : 'en';
 const translations = {
@@ -53,6 +64,7 @@ const translations = {
     linkError: 'The link could not be opened.',
     expand: 'Open step',
     licenses: 'Licenses and credits',
+    editorLicense: 'Notes editor and offline storage dependencies (MIT)',
     hideLicenses: 'Hide licenses and credits',
     illustrator: 'Illustrations: Jenske Visser',
     fontLicense: 'Great Vibes font license',
@@ -117,6 +129,7 @@ const translations = {
     linkError: 'De link kon niet worden geopend.',
     expand: 'Open stap',
     licenses: 'Licenties en bronvermeldingen',
+    editorLicense: 'Notitie-editor- en offlineopslagpakketten (MIT)',
     hideLicenses: 'Verberg licenties en bronvermeldingen',
     illustrator: 'Illustraties: Jenske Visser',
     fontLicense: 'Licentie lettertype Great Vibes',
@@ -172,6 +185,7 @@ function historyStep(state: unknown): number | null {
 }
 
 export default function App() {
+  const offline = useOffline();
   const [fontsLoaded, fontError] = useFonts({
     GreatVibes: require('./assets/GreatVibes-Regular.ttf'),
     Kalam: require('./assets/Kalam-Regular.ttf'),
@@ -220,17 +234,19 @@ export default function App() {
   const [failedImages, setFailedImages] = useState<number[]>([]);
   const [showLicenses, setShowLicenses] = useState(false);
   const [showFontLicenses, setShowFontLicenses] = useState(false);
+  const [showEditorLicense, setShowEditorLicense] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [useDyslexic, setUseDyslexic] = useState(false);
   const [bible, setBible] = useState<BiblePreference>(phoneLanguage === 'nl' ? 'openvertaling' : 'asv');
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const [section, setSection] = useState<'steps' | 'groups' | 'messages' | 'calendar' | 'account'>('steps');
   const stepNotices = useStepNotices(sessionToken, foreground);
+  const calendar = useCalendar(sessionToken, foreground, section === 'calendar');
   const [kjvAvailable, setKjvAvailable] = useState<boolean | null>(null);
   const [kjvPassages, setKjvPassages] = useState<{ stepId: number; passages: (string | null)[] } | null>(null);
   const [kjvPassagesError, setKjvPassagesError] = useState(false);
   const [settingsReady, setSettingsReady] = useState(false);
   const [settingsError, setSettingsError] = useState(false);
-  const [section, setSection] = useState<'steps' | 'groups' | 'messages' | 'account'>('steps');
   const [signedIn, setSignedIn] = useState(false);
   const [pendingRequests, setPendingRequests] = useState<number | null>(null);
   const [groupNavigation, setGroupNavigation] = useState<{ token: string; value: GroupNavigation } | null>(null);
@@ -244,6 +260,27 @@ export default function App() {
   const [unreadMessagesError, setUnreadMessagesError] = useState(false);
   const [groupStepStatus, setGroupStepStatus] = useState<{ token: string; value: GroupStepStatus } | null>(null);
   const [groupStatusLoading, setGroupStatusLoading] = useState(false);
+
+  useEffect(() => {
+    if (!process.env.EXPO_PUBLIC_API_URL) return;
+    offlineClient().activate(apiBase(), sessionToken);
+    if (!sessionToken || !foreground) return;
+    const sync = () => {
+      void offlineClient().synchronize(apiBase(), sessionToken, true).catch(() => {
+        console.warn('Account synchronization could not be completed.');
+      });
+    };
+    sync();
+    const timer = setInterval(sync, 15000);
+    return () => clearInterval(timer);
+  }, [sessionToken, foreground]);
+
+  useEffect(() => {
+    setResolution(null); setResolutionAttempt((value) => value + 1);
+    setSelectedSnapshot(null); setSnapshotContext(null);
+    setGroupDrawing(null); setStepGroup(null); setGroupNavigation(null);
+    setGroupStepStatus(null); setAccountAvatar(null);
+  }, [offline.dataRevision]);
 
   useEffect(() => {
     if (!contextToken || !contextGroupId || groupDrawing?.groupId === contextGroupId) return;
@@ -299,7 +336,7 @@ export default function App() {
     setGroupNavigation({ token, value });
   }, []);
 
-  const navigate = useCallback((next: 'steps' | 'groups' | 'messages' | 'account') => {
+  const navigate = useCallback((next: 'steps' | 'groups' | 'messages' | 'calendar' | 'account') => {
     if (Platform.OS === 'web' && (historyStep(window.history.state) !== null || window.history.state?.walkAsJesusGroupStep)) {
       const state = { ...window.history.state };
       delete state.walkAsJesusStep;
@@ -312,7 +349,7 @@ export default function App() {
     setResolution(null);
     setLinkError(false);
     setSection(next);
-    if (next === 'groups') groupsScroll.current?.scrollTo({ y: 0, animated: true });
+    if (next === 'groups' || next === 'calendar') groupsScroll.current?.scrollTo({ y: 0, animated: true });
   }, []);
 
   const welcomes = sessionToken && groupNavigation?.token === sessionToken
@@ -347,7 +384,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (sessionReady && !sessionToken && section === 'messages') setSection('account');
+    if (sessionReady && !sessionToken && (section === 'messages' || section === 'calendar')) setSection('account');
   }, [sessionReady, sessionToken, section]);
 
   useEffect(() => {
@@ -412,7 +449,7 @@ export default function App() {
   }, [sessionReady, sessionToken, foreground, section, selected, selectedSnapshot, groupStatusAttempt]);
 
   useEffect(() => {
-    if (!foreground || settingsError || linkError || !sessionToken || !stepNotices.value) return;
+    if (offline.offline || !foreground || settingsError || linkError || !sessionToken || !stepNotices.value) return;
     if (selectedStep && !waitingForResolution && !resolved?.error) {
       const groupId = activeContext?.groupId ?? (!selectedSnapshot ? stepNotices.value.last_group_id : null);
       if (groupId) void stepNotices.markRead(groupId, selectedStep.id);
@@ -430,7 +467,7 @@ export default function App() {
       });
       return () => { current = false; };
     }
-  }, [foreground, settingsError, linkError, sessionToken, stepNotices.value, stepNotices.markRead, selectedStep,
+  }, [offline.offline, foreground, settingsError, linkError, sessionToken, stepNotices.value, stepNotices.markRead, selectedStep,
     waitingForResolution, resolved?.error, activeContext?.groupId, selectedSnapshot, section, selected,
     groupStatusLoading, visibleGroupStatus?.group?.id, loading, error]);
 
@@ -517,7 +554,7 @@ export default function App() {
       return () => controller.abort();
     }
     setKjvAvailable(null);
-    fetch(`${base.replace(/\/$/, '')}/api/v1/bible/kjv/availability/`, { signal: controller.signal, cache: 'no-store' })
+    fetch(`${base.replace(/\/$/, '')}/api/v1/bible/kjv/availability/`, { signal: controller.signal, cache: 'no-store', credentials: 'omit' })
       .then(async (response) => {
         if (!response.ok) throw new Error(`KJV availability HTTP ${response.status}`);
         return parseKjvAvailability(await response.json());
@@ -544,7 +581,7 @@ export default function App() {
       return () => controller.abort();
     }
     fetch(`${base.replace(/\/$/, '')}/api/v1/bible/kjv/steps/${step.id}/`,
-      { signal: controller.signal, cache: 'no-store' })
+      { signal: controller.signal, cache: 'no-store', credentials: 'omit' })
       .then(async (response) => {
         if (!response.ok) throw new Error(`KJV passages HTTP ${response.status}`);
         return parseKjvPassages(await response.json(), step.references.length);
@@ -568,10 +605,8 @@ export default function App() {
     }
     setLoading(true);
     setError('');
-    fetch(`${base.replace(/\/$/, '')}/api/v1/catalog/`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`Catalog HTTP ${response.status}`);
-        const catalog: unknown = await response.json();
+    apiRequest(null, 'catalog/', 'GET', undefined, { signal: controller.signal, validate: parseLocalizedCatalog })
+      .then((catalog) => {
         setLocalizedSteps(parseLocalizedCatalog(catalog));
       })
       .catch((cause) => {
@@ -699,6 +734,7 @@ export default function App() {
     <ReadableFontContext.Provider value={useDyslexic && dyslexicLoaded}>
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
+      <OfflineNotice language={language} token={sessionToken} />
       {sessionToken && notificationSettings.error ? <Pressable accessibilityRole="button"
         onPress={notificationSettings.refresh} style={styles.notificationError}>
         <Text accessibilityRole="alert" style={styles.notificationErrorText}>
@@ -709,6 +745,12 @@ export default function App() {
       {sessionToken && unreadMessagesError ? <Text accessibilityRole="alert" style={styles.notificationErrorText}>
         {language === 'nl' ? 'Berichtmeldingen konden niet worden bijgewerkt.' : 'Message notifications could not be refreshed.'}
       </Text> : null}
+      {sessionToken && calendar.error ? <Pressable accessibilityRole="button"
+        onPress={calendar.refresh} style={styles.notificationError}>
+        <Text accessibilityRole="alert" style={styles.notificationErrorText}>{language === 'nl'
+          ? 'De agenda kon niet worden bijgewerkt. Tik om opnieuw te proberen.'
+          : 'The calendar could not be refreshed. Tap to retry.'}</Text>
+      </Pressable> : null}
       {sessionToken && stepNotices.error ? <Pressable accessibilityRole="button" onPress={stepNotices.retry} style={styles.notificationError}>
         <Text accessibilityRole="alert" style={styles.notificationErrorText}>{messages.stepNoticeError}</Text>
       </Pressable> : null}
@@ -748,8 +790,9 @@ export default function App() {
                   <Pressable key={choice} onPress={() => chooseLanguage(choice)} accessibilityRole="radio"
                     aria-checked={language === choice} accessibilityLabel={choice === 'en' ? 'English' : 'Nederlands'}
                     disabled={!settingsReady} accessibilityState={{ checked: language === choice, disabled: !settingsReady }}
-                    style={styles.link}>
-                    <Text style={styles.linkText}>{language === choice ? '● ' : '○ '}{choice === 'en' ? 'English' : 'Nederlands'}</Text>
+                    style={[styles.link, styles.choice]}>
+                    <CheckIndicator checked={language === choice} round />
+                    <Text style={[styles.linkText, styles.choiceLabel]}>{choice === 'en' ? 'English' : 'Nederlands'}</Text>
                   </Pressable>
                 ))}
                 <Text style={styles.sectionTitle}>{messages.typeface}</Text>
@@ -759,8 +802,9 @@ export default function App() {
                     accessibilityLabel={choice ? messages.dyslexicFont : messages.systemFont}
                     disabled={!settingsReady || (choice && !dyslexicLoaded)}
                     accessibilityState={{ checked: useDyslexic === choice, disabled: !settingsReady || (choice && !dyslexicLoaded) }}
-                    style={styles.link}>
-                    <Text style={styles.linkText}>{useDyslexic === choice ? '● ' : '○ '}{choice ? messages.dyslexicFont : messages.systemFont}</Text>
+                    style={[styles.link, styles.choice]}>
+                    <CheckIndicator checked={useDyslexic === choice} round />
+                    <Text style={[styles.linkText, styles.choiceLabel]}>{choice ? messages.dyslexicFont : messages.systemFont}</Text>
                   </Pressable>
                 ))}
                 <Text style={styles.sectionTitle}>{messages.bibleTranslation}</Text>
@@ -784,6 +828,11 @@ export default function App() {
                 <Text style={styles.bodyText}>{messages.kjvCredit}</Text>
                 <Text style={styles.bodyText}>{messages.dyslexicCredit}</Text>
                 {link(messages.dyslexicLicense, 'https://openfontlicense.org/open-font-license-official-text/')}
+                <Pressable onPress={() => setShowEditorLicense((value) => !value)} accessibilityRole="button"
+                  accessibilityState={{ expanded: showEditorLicense }} style={styles.link}>
+                  <Text style={styles.linkText}>{messages.editorLicense}</Text>
+                </Pressable>
+                {showEditorLicense ? <Text style={styles.bodyText}>{webviewLicenses.text}{'\n\n'}{offlineLicenses.text}</Text> : null}
                 <Pressable onPress={() => setShowFontLicenses((value) => !value)} accessibilityRole="button"
                   accessibilityState={{ expanded: showFontLicenses }} style={styles.link}>
                   <Text style={styles.linkText}>{showFontLicenses ? messages.hideFontLicenses : messages.showFontLicenses}</Text>
@@ -896,6 +945,8 @@ export default function App() {
           onMeasureMessageScreen={measureMessageScreen} stepNotices={stepNotices.value}
           onReadStepNotices={stepNotices.markRead} onRefreshStepNotices={stepNotices.retry} requestJump={requestJump}
           onNavigationLoaded={updateGroupNavigation} welcomeRevision={welcomeRevision} welcomeGroup={welcomeGroup} />
+        {section === 'calendar' && sessionToken && !selectedStep ? <CalendarPanel key={`${sessionToken}:${offline.dataRevision}`} token={sessionToken}
+          language={language} steps={steps} data={calendar.data} error={calendar.error} refresh={calendar.refresh} /> : null}
       </ScrollView>
       {waitingForResolution || resolved?.error ? (
         <View style={[styles.page, styles.content]}>
@@ -910,7 +961,7 @@ export default function App() {
           )}
         </View>
       ) : selectedStep ? (
-        <StepDetail key={selectedStep.id} step={selectedStep} language={language} bible={bible}
+        <StepDetail key={`${selectedStep.id}:${offline.dataRevision}`} step={selectedStep} language={language} bible={bible}
           bibleCredit={`${bibleNames[bible]} — ${bibleCredits[bible]}`}
           fontsLoaded={fontsLoaded} linkError={linkError} onHome={goHome} openLink={openLink}
           settingsReady={settingsReady} settingsError={settingsError} onChooseBible={chooseBible}
@@ -925,7 +976,7 @@ export default function App() {
       ) : null}
       <View style={styles.bottomBar}>
         {navigationItems.map((item) => {
-          const disabled = (item.id === 'messages' && !signedIn) || item.id === 'calendar';
+          const disabled = (item.id === 'messages' || item.id === 'calendar') && !signedIn;
           const active = selectedStep ? item.id === 'steps' : item.id === section;
           const requestCount = item.id === 'groups' && signedIn && notificationSettings.values?.membership_requests
             ? pendingRequests ?? 0 : 0;
@@ -934,14 +985,17 @@ export default function App() {
               : item.id === 'steps' ? stepNotices.value.groups.find((group) => group.id === stepNotices.value?.last_group_id)?.unread ?? 0 : 0
             : 0;
           const welcomeCount = item.id === 'groups' && signedIn ? welcomes.length : 0;
-          const badgeCount = item.id === 'messages' && signedIn ? unreadMessages : requestCount + stepCount + welcomeCount;
+          const calendarCount = item.id === 'calendar' && signedIn && notificationSettings.values?.calendar ? calendar.unread : 0;
+          const badgeCount = item.id === 'messages' && signedIn ? unreadMessages : requestCount + stepCount + welcomeCount + calendarCount;
           const badge = badgeCount !== null && badgeCount > 0;
           const image = item.id === 'steps' ? selectedStep?.drawing?.url : item.id === 'groups' ? groupDrawing?.url : null;
           return (
             <Pressable key={item.id} accessibilityRole="tab"
-              accessibilityLabel={`${item.label}${disabled ? ` (${item.id === 'messages'
-                ? language === 'nl' ? 'Inloggen vereist' : 'Sign in required' : messages.comingSoon})` : ''}${badge
+              accessibilityLabel={`${item.label}${disabled ? ` (${language === 'nl' ? 'Inloggen vereist' : 'Sign in required'})` : ''}${badge
                 ? `, ${item.id === 'messages' ? badgeCount === 1 ? messages.unreadOne : messages.unreadMany.replace('{count}', String(badgeCount))
+                  : item.id === 'calendar' ? `${calendarCount} ${language === 'nl'
+                    ? calendarCount === 1 ? 'agenda-update' : 'agenda-updates'
+                    : calendarCount === 1 ? 'calendar update' : 'calendar updates'}`
                   : [requestCount ? requestCount === 1 ? messages.pendingOne : messages.pendingMany.replace('{count}', String(requestCount)) : '',
                     stepCount ? stepCount === 1 ? messages.stepNoticeOne : messages.stepNoticeMany.replace('{count}', String(stepCount)) : '',
                     welcomeCount ? welcomeCount === 1 ? messages.welcomeNoticeOne
@@ -949,7 +1003,7 @@ export default function App() {
                     .filter(Boolean).join(', ')}` : ''}`}
               accessibilityState={{ selected: active, disabled }} disabled={disabled}
               onPress={() => {
-                if (item.id === 'steps' || item.id === 'groups' || item.id === 'messages' || item.id === 'account') {
+                if (item.id === 'steps' || item.id === 'groups' || item.id === 'messages' || item.id === 'calendar' || item.id === 'account') {
                   if (item.id === 'groups' && requestCount > 0) setRequestJump((value) => value + 1);
                   navigate(item.id);
                 }
@@ -979,6 +1033,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  choiceLabel: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: theme.charcoal },
   notificationError: { padding: 8, backgroundColor: theme.surface },
   notificationErrorText: { color: theme.error },

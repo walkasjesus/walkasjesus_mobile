@@ -14,15 +14,17 @@ from rest_framework.response import Response
 
 from core.models import ActiveCatalog, GroupMediaImage, GroupMediaSubmission, GroupStepMedia, GroupTreatment, JoinRequest, MediaMessage, MediaReaction, Membership, StepVersion, StudyGroup
 from core.group_step_media import ReviewUnavailable, group_media_identity, submit_or_refresh, website_review
-from core.tests import catalog
+from core.tests import accept_terms, catalog, initialize_test_privacy
 
 
 class MediaInteractionTests(TestCase):
     def setUp(self):
+        initialize_test_privacy(self)
         users = get_user_model()
         self.leader = users.objects.create_user(username='leader')
         self.member = users.objects.create_user(username='member')
         self.outsider = users.objects.create_user(username='outsider')
+        accept_terms(self.leader, self.member, self.outsider)
         self.group = StudyGroup.objects.create(name='Example', language='en')
         Membership.objects.create(group=self.group, user=self.leader, leader=True)
         self.member_period = Membership.objects.create(group=self.group, user=self.member)
@@ -182,8 +184,9 @@ class MediaInteractionTests(TestCase):
         self.assertIsNone(self.client.get(path).data[0]['status'])
         self.member_period.ended_at = timezone.now()
         self.member_period.save(update_fields=['ended_at'])
-        self.assertEqual(self.client.get(item + 'discussion/').status_code, 403)
-        self.assertEqual(self.client.post(item + 'read/', {'ids': []}, format='json').status_code, 403)
+        self.assertEqual(self.client.get(item + 'discussion/').data['messages'][0]['text'], 'A question')
+        self.assertEqual(self.client.post(item + 'discussion/', {'kind': 'comment', 'text': 'Not allowed'}, format='json').status_code, 403)
+        self.assertEqual(self.client.post(item + 'read/', {'ids': []}, format='json').status_code, 200)
 
     def test_group_media_namespace_is_separate_from_catalog_even_with_matching_ids(self):
         path = self.path() + 'group-media/'
@@ -283,7 +286,7 @@ class MediaInteractionTests(TestCase):
         self.member_period.ended_at = timezone.now()
         self.member_period.save(update_fields=['ended_at'])
         self.client.force_authenticate(self.member)
-        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.get(path).status_code, 200)
         self.assertEqual(self.client.post(path, data, format='json').status_code, 403)
 
     def test_group_media_accepts_shorts_and_existing_waj_videos(self):
@@ -473,17 +476,31 @@ class MediaInteractionTests(TestCase):
         }, format='json').data['messages'][0]
         self.assertEqual(self.client.get(self.path() + 'progress/').data['questions_unread'], 0)
         self.client.force_authenticate(self.member)
-        self.assertEqual(self.client.get(self.path() + 'progress/').data['questions_unread'], 2)
+        self.assertEqual(self.client.get(self.path() + 'progress/').data['questions_unread'], 1)
         self.assertEqual(self.client.post(read, {'ids': [hidden['id']]}, format='json').status_code, 403)
         self.assertEqual(self.client.post(read, {'ids': [media_message['id']]}, format='json').status_code, 403)
-        self.assertEqual(self.client.post(read, {'ids': [question['id']]}, format='json').data['unread'], 1)
-        self.assertEqual(self.client.post(read, {'ids': [question['id']]}, format='json').data['unread'], 1)
+        self.assertEqual(self.client.post(read, {'ids': [question['id']]}, format='json').data['unread'], 0)
+        self.assertEqual(self.client.post(read, {'ids': [question['id']]}, format='json').data['unread'], 0)
         self.assertEqual(self.client.post(read, {'ids': [reply['id']]}, format='json').data['unread'], 0)
         self.assertEqual(self.client.get(self.path(self.make_treatment()) + 'progress/').data['questions_unread'], 0)
         self.assertEqual(self.client.get(self.path() + 'progress/').data['summaries'][self.id1]['unread'], 1)
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(self.path() + 'progress/').status_code, 403)
         self.assertEqual(self.client.post(read, {'ids': []}, format='json').status_code, 403)
+
+    def test_sharing_a_group_question_is_immediate_idempotent_and_group_scoped(self):
+        url = self.path() + 'questions/share/'
+        payload = {'text': 'A shared reflection question?'}
+        first = self.client.post(url, payload, format='json')
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(self.client.post(url, payload, format='json').data['messages'], first.data['messages'])
+        self.assertEqual(MediaMessage.objects.filter(text=payload['text']).count(), 1)
+        self.assertEqual(self.client.post(url, {'text': 'x' * 257}, format='json').status_code, 400)
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        self.assertEqual(self.client.post(url, {'text': 'No longer allowed'}, format='json').status_code, 403)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(self.path() + 'questions/').status_code, 403)
 
     def test_message_names_follow_reaction_name_privacy(self):
         self.leader.first_name = 'Alex'

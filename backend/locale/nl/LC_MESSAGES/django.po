@@ -1,0 +1,114 @@
+# Dutch interface strings for the Walk as Jesus development backend.
+msgid ""
+msgstr ""
+"Project-Id-Version: Walk as Jesus Mobile\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-22 08:08+0000\n"
+"PO-Revision-Date: 2026-12-22 08:08+0000\n"
+"Last-Translator: Walk as Jesus contributors\n"
+"Language-Team: Dutch\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+#: core/templates/core/account_deletion.html:6
+#: core/templates/core/account_deletion.html:28
+msgid "Delete my account"
+msgstr "Mijn account verwijderen"
+
+#: core/templates/core/account_deletion.html:27
+msgid "Development environment only. This is not a published service."
+msgstr "Alleen een ontwikkelomgeving. Dit is geen gepubliceerde dienst."
+
+#: core/templates/core/account_deletion.html:30
+msgid "Your app account has been deleted."
+msgstr "Je appaccount is verwijderd."
+
+#: core/templates/core/account_deletion.html:31
+msgid "Website submitter-name cleanup is queued. The app administrator can follow its progress."
+msgstr "Het wissen van je indienersnaam op de website staat in de wachtrij. De appbeheerder kan de voortgang volgen."
+
+#: core/templates/core/account_deletion.html:32
+msgid "Other devices remove local copies when they synchronize. Offline devices and screenshots cannot be erased remotely."
+msgstr "Andere apparaten verwijderen lokale kopieën bij synchronisatie. Offline apparaten en schermafbeeldingen kunnen niet op afstand worden gewist."
+
+#: core/templates/core/account_deletion.html:34
+msgid "Delete your Walk as Jesus app account here, without installing the app."
+msgstr "Verwijder hier je Wandel als Jezus-appaccount, zonder de app te installeren."
+
+#: core/templates/core/account_deletion.html:36
+msgid "Verify your account first. You can review the deletion choices before confirming."
+msgstr "Bevestig eerst je accountgegevens. Daarna kun je de verwijderopties bekijken voordat je bevestigt."
+
+#: core/templates/core/account_deletion.html:38
+msgid "Your profile, contact details, private notes and login access will be removed. Choose whether to erase your app contributions or keep them without your account name."
+msgstr "Je profiel, contactgegevens, privénotities en inlogtoegang worden verwijderd. Kies of je appbijdragen worden gewist of zonder je accountnaam behouden blijven."
+
+#: core/templates/core/account_deletion.html:39
+msgid "Retained messages and images may still contain recognizable personal information."
+msgstr "Bewaarde berichten en afbeeldingen kunnen nog herkenbare persoonsgegevens bevatten."
+
+#: core/templates/core/account_deletion.html:41
+msgid "You are the last leader of these groups. Appoint a successor in the app, or explicitly agree to close them:"
+msgstr "Je bent de laatste leider van deze groepen. Wijs in de app een opvolger aan of geef uitdrukkelijk toestemming om ze te sluiten:"
+
+#: core/templates/core/account_deletion.html:44
+msgid "Enter your password again to confirm."
+msgstr "Voer je wachtwoord opnieuw in om te bevestigen."
+
+#: core/templates/core/account_deletion.html:60
+msgid "Review deletion"
+msgstr "Verwijderopties bekijken"
+
+#: core/templates/core/account_deletion.html:60
+msgid "Permanently delete my app account"
+msgstr "Mijn appaccount definitief verwijderen"
+
+#: core/templates/core/account_deletion.html:63
+msgid "Publications already approved on the website require a separate removal review. This form does not automatically remove them."
+msgstr "Voor al goedgekeurde publicaties op de website is een afzonderlijk verwijderverzoek nodig. Dit formulier verwijdert ze niet automatisch."
+
+#: core/web_deletion.py:16
+msgid "Email address"
+msgstr "E-mailadres"
+
+#: core/web_deletion.py:18
+msgid "Current password"
+msgstr "Huidig wachtwoord"
+
+#: core/web_deletion.py:27
+msgid "The email address or password is incorrect."
+msgstr "Het e-mailadres of wachtwoord is onjuist."
+
+#: core/web_deletion.py:34
+msgid "Contributions"
+msgstr "Bijdragen"
+
+#: core/web_deletion.py:35
+msgid "Erase my app contributions"
+msgstr "Mijn appbijdragen wissen"
+
+#: core/web_deletion.py:36
+msgid "Keep contributions without my account name"
+msgstr "Bijdragen zonder mijn accountnaam behouden"
+
+#: core/web_deletion.py:38
+msgid "I understand that account deletion cannot be undone."
+msgstr "Ik begrijp dat accountverwijdering niet ongedaan kan worden gemaakt."
+
+#: core/web_deletion.py:40
+msgid "Close groups where I am the last leader. Their permitted history remains read-only."
+msgstr "Sluit groepen waar ik de laatste leider ben. De toegestane historie blijft alleen-lezen beschikbaar."
+
+#: core/web_deletion.py:46
+msgid "The account changed. Start again."
+msgstr "Het account is gewijzigd. Begin opnieuw."
+
+#: core/web_deletion.py:77
+msgid "Deletion could not be completed. Your account may have changed, or recovery storage needs attention."
+msgstr "Verwijderen is niet gelukt. Je account kan zijn gewijzigd of de herstelopslag moet worden gecontroleerd."
+
+#: core/web_deletion.py:86
+msgid "Check your password and explicitly confirm closing any groups where you are the last leader."
+msgstr "Controleer je wachtwoord en bevestig uitdrukkelijk dat groepen waar je de laatste leider bent mogen worden gesloten."

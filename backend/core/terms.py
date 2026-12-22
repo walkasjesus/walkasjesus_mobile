@@ -1,0 +1,129 @@
+from copy import deepcopy
+
+from django.db import transaction
+from rest_framework import serializers
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from core.models import TermsAcceptance
+
+
+CURRENT_TERMS = '2026-12-21-draft-3'
+# Published versions must remain immutable; keep their text when adding a new version.
+TERMS = {
+    '2026-12-21-draft-1': {
+        'en': {
+            'title': 'Draft terms of use',
+            'notice': 'Development version: this proposal is not final legal advice or a finished privacy policy. Do not use sensitive or production data. Legal and privacy review is required before release.',
+            'sections': [
+                ('Account and purpose', 'Walk as Jesus supports personal preparation, study groups, messages and meeting planning. Use your own account, protect your login details and provide accurate account information. Email confirmation and password recovery use your email address.'),
+                ('Respectful participation', 'Treat others respectfully. Do not share unlawful, threatening, discriminatory or abusive material, spam, or material that infringes another person’s rights. Group leaders manage membership, invitations, step proposals and group content within their available permissions.'),
+                ('Photos, privacy and permission', 'Only upload or forward photos and other content you own or have permission to share. Respect the privacy of people shown or mentioned; obtain any necessary permission, including from a parent or guardian where applicable. Do not share sensitive information about others without a lawful basis. You allow the service to process and display your content only as needed for the app features and recipients you choose; this does not transfer ownership or authorize unrelated public publication.'),
+                ('Recipients and history', 'Profile pictures and colored initials are visible to signed-in users. Group messages, questions, reactions and group media are available according to membership and history permissions; former members may retain access to their permitted historical versions. Private conversations are for their participants and can remain available after group departure. Personal preparation is private to its owner. Account erasure and required removal take priority over historical access.'),
+                ('Copying and forwarding', 'Recipients can copy, forward or take screenshots of content. Check the destination before forwarding and respect confidentiality. The app does not offer end-to-end encryption; do not treat it as a place for secrets or confidential pastoral, medical or other sensitive information.'),
+                ('External media and source rights', 'Bible texts, illustrations, music, commentary and other sources retain their own licenses, attribution and regional restrictions. A public link is not permission to redistribute. Group media are not automatically published on the website; a separate review proposal is required. External services apply their own terms and privacy policies. YouTube metadata are requested by the app server; loading a YouTube thumbnail can disclose your IP address and the public video identifier to YouTube/Google.'),
+                ('Calendar and notifications', 'Check meeting dates, time zones, cancellations and poll results yourself. Export to your phone calendar is a one-time copy, not ongoing synchronization. Calendar access is optional and requires device permission. Notification settings control in-app badges; push notifications are not yet available.'),
+                ('Development limitations and privacy', 'This is an unfinished development service, without a promise of uninterrupted availability or reliable backups. Account, membership, message, image, reaction, read-status and calendar data are processed to provide the corresponding features. Final operator/contact details, privacy grounds, retention periods, age rules, reporting/moderation procedures and account-deletion routes must still be completed and reviewed before production. Mandatory legal rights are not excluded by this proposal.'),
+                ('Changes and acceptance', 'We record the version, language and time of your explicit acceptance. A photo agreement from an older app version does not count as acceptance of these terms. Relevant feature or policy changes require updating the terms and, where needed, a new version and renewed acceptance. You may sign out instead of accepting.'),
+            ],
+        },
+        'nl': {
+            'title': 'Conceptgebruiksvoorwaarden',
+            'notice': 'Ontwikkelversie: dit voorstel is geen definitief juridisch advies of afgerond privacybeleid. Gebruik geen gevoelige of productiegegevens. Voor release is juridische en privacy-inhoudelijke beoordeling nodig.',
+            'sections': [
+                ('Account en doel', 'Wandel als Jezus ondersteunt persoonlijke voorbereiding, studiegroepen, berichten en het plannen van ontmoetingen. Gebruik je eigen account, bescherm je inloggegevens en geef juiste accountinformatie op. E-mailbevestiging en wachtwoordherstel gebruiken je e-mailadres.'),
+                ('Respectvol deelnemen', 'Ga respectvol met anderen om. Deel geen onrechtmatige, bedreigende, discriminerende of beledigende inhoud, spam of materiaal dat rechten van anderen schendt. Groepsleiders beheren lidmaatschap, uitnodigingen, stapvoordrachten en groepsinhoud binnen hun beschikbare bevoegdheden.'),
+                ('Foto’s, privacy en toestemming', 'Upload of stuur alleen foto’s en andere inhoud door waarvan je eigenaar bent of waarvoor je toestemming hebt. Houd rekening met de privacy van afgebeelde of genoemde personen; verkrijg noodzakelijke toestemming, waar van toepassing ook van een ouder of voogd. Deel geen gevoelige informatie over anderen zonder geldige grondslag. Je staat de dienst toe je inhoud uitsluitend te verwerken en te tonen voor de appfuncties en ontvangers die je kiest; dit draagt geen eigendom over en geeft geen toestemming voor andere openbare publicatie.'),
+                ('Ontvangers en geschiedenis', 'Profielfoto’s en gekleurde voorletters zijn zichtbaar voor ingelogde gebruikers. Groepsberichten, vragen, reacties en groepsmedia zijn toegankelijk volgens lidmaatschaps- en historierechten; oud-leden kunnen hun toegestane historische versies blijven zien. Privégesprekken zijn voor de deelnemers en kunnen na vertrek uit een groep beschikbaar blijven. Persoonlijke voorbereiding is alleen voor de eigenaar. Accountwissen en verplichte verwijdering gaan voor op historierechten.'),
+                ('Kopiëren en doorsturen', 'Ontvangers kunnen inhoud kopiëren, doorsturen of vastleggen met een schermafbeelding. Controleer de bestemming bij doorsturen en respecteer vertrouwelijkheid. De app biedt geen end-to-endversleuteling; gebruik haar niet voor geheimen of vertrouwelijke pastorale, medische of andere gevoelige informatie.'),
+                ('Externe media en bronrechten', 'Bijbelteksten, illustraties, muziek, commentaar en andere bronnen houden hun eigen licenties, bronvermeldingen en regionale beperkingen. Een openbare link geeft geen toestemming voor herpublicatie. Groepsmedia worden niet automatisch op de website gepubliceerd; daarvoor is een apart beoordelingsvoorstel nodig. Externe diensten hanteren hun eigen voorwaarden en privacybeleid. De appserver vraagt YouTube-metadata op; bij het laden van een YouTube-afbeelding kunnen je IP-adres en de openbare video-ID met YouTube/Google worden gedeeld.'),
+                ('Agenda en meldingen', 'Controleer zelf afspraakdatums, tijdzones, annuleringen en polluitslagen. Export naar je telefoonagenda is een eenmalige kopie, geen doorlopende synchronisatie. Agendatoegang is optioneel en vereist toesteltoestemming. Meldingsinstellingen regelen badges in de app; pushmeldingen zijn nog niet beschikbaar.'),
+                ('Ontwikkelbeperkingen en privacy', 'Dit is een onafgeronde ontwikkeldienst, zonder belofte van ononderbroken beschikbaarheid of betrouwbare back-ups. Account-, lidmaatschaps-, bericht-, afbeeldings-, reactie-, leesstatus- en agendagegevens worden verwerkt voor de bijbehorende functies. Definitieve aanbieder/contactgegevens, privacygrondslagen, bewaartermijnen, leeftijdsregels, meld-/moderatieprocedures en routes voor accountverwijdering moeten voor productie nog worden uitgewerkt en beoordeeld. Dit voorstel sluit dwingende wettelijke rechten niet uit.'),
+                ('Wijzigingen en akkoord', 'We bewaren de versie, taal en het tijdstip van je expliciete akkoord. Een fotoafspraak uit een oudere appversie geldt niet als akkoord op deze voorwaarden. Relevante functie- of beleidswijzigingen vragen om aangepaste voorwaarden en waar nodig een nieuwe versie en hernieuwd akkoord. In plaats van akkoord te gaan kun je uitloggen.'),
+            ],
+        },
+    },
+}
+
+
+TERMS['2026-12-21-draft-2'] = deepcopy(TERMS['2026-12-21-draft-1'])
+TERMS['2026-12-21-draft-2']['en']['sections'].append((
+    'Contact details, private notes and group questions',
+    'Your name, email address and optional phone number are visible to current members of your groups, not to the public or former members. You can change or clear your phone number in your account. Private notes can contain basic text formatting and remain accessible only to their owner. Sharing a question with your group makes it visible there immediately, with your profile name and avatar. Sharing with all groups also shares it with your own group when available, but wider publication still requires review; only the question, language, step number and profile name are sent for that review.',
+))
+TERMS['2026-12-21-draft-2']['nl']['sections'].append((
+    'Contactgegevens, privénotities en groepsvragen',
+    'Je naam, e-mailadres en optionele telefoonnummer zijn zichtbaar voor huidige leden van je groepen, niet voor het publiek of oud-leden. Je kunt je telefoonnummer wijzigen of leegmaken bij je account. Privénotities kunnen eenvoudige tekstopmaak bevatten en blijven uitsluitend toegankelijk voor de eigenaar. Een vraag delen met je groep maakt haar daar direct zichtbaar, met je profielnaam en avatar. Delen met alle groepen deelt haar ook met je eigen groep als die beschikbaar is, maar bredere publicatie vereist nog steeds beoordeling; alleen de vraag, taal, het stapnummer en de profielnaam worden daarvoor doorgestuurd.',
+))
+
+TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-21-draft-2'])
+TERMS[CURRENT_TERMS]['en']['sections'].extend([
+    ('Offline copies and synchronization',
+     'Previously loaded permitted content can be read offline. Saved app copies are encrypted and separated by account and app server; login secrets use secure device storage, while web sign-in remains in memory. Offline changes are not queued. Reconnecting checks current access and erasure state before reusing saved copies. Signing out clears local account copies. Offline devices and screenshots cannot be erased remotely. KJV passages, YouTube preview metadata and administrator report snapshots are not saved by this offline cache. Device storage can be cleared by the operating system; saved copies are not a backup.'),
+    ('Reporting and blocking',
+     'Reporting explicitly shares only the selected contribution, including any attached photo, the reason and optional explanation with the app administrator, not the entire conversation. An administrator may resolve the report or permanently erase that contribution and its historical versions. Blocking stops new private messages and their notifications in both directions. Existing private history and shared group contributions remain visible and can still be reported.'),
+    ('Account deletion, closed groups and recovery',
+     'You can delete your account in the app or through the development account-deletion website, choosing erasure of app contributions or retention without your account name. Retained text and photos may still identify you. Your profile, contact details, private notes and login access are removed either way. A last leader must appoint a successor or explicitly close the affected groups; closure stops new participation and writing while permitted history remains read-only. Website submitter-name cleanup is retried separately; already approved website publications require a separate removal review. Erasure and revoked history grants take priority over archives and database recovery. Fictional development data have no automatic expiry; production retention rules and responsible contacts remain subject to review.'),
+])
+TERMS[CURRENT_TERMS]['nl']['sections'].extend([
+    ('Offline kopieën en synchronisatie',
+     'Eerder geladen toegestane inhoud kan offline worden gelezen. Opgeslagen appkopieën zijn versleuteld en gescheiden per account en appserver; inloggeheimen staan in beveiligde toestelopslag, terwijl webinlog alleen in het geheugen blijft. Offline wijzigingen worden niet in een wachtrij gezet. Opnieuw verbinden controleert actuele toegang en verwijderstatus vóór hergebruik van opgeslagen kopieën. Uitloggen wist lokale accountkopieën. Offline apparaten en schermafbeeldingen kunnen niet op afstand worden gewist. KJV-teksten, YouTube-previewmetadata en beheerderskopieën van meldingen worden niet in deze offlinecache opgeslagen. Het besturingssysteem kan toestelopslag opruimen; opgeslagen kopieën zijn geen back-up.'),
+    ('Melden en blokkeren',
+     'Melden deelt na expliciete bevestiging uitsluitend de geselecteerde bijdrage, met eventuele bijbehorende foto, reden en optionele toelichting met de appbeheerder, niet het hele gesprek. Een beheerder kan de melding afhandelen of die bijdrage met historische versies definitief wissen. Blokkeren stopt nieuwe privéberichten en bijbehorende meldingen in beide richtingen. Bestaande privégeschiedenis en gedeelde groepsbijdragen blijven zichtbaar en kunnen nog worden gemeld.'),
+    ('Accountverwijdering, gesloten groepen en herstel',
+     'Je kunt je account verwijderen in de app of via de ontwikkelwebsite voor accountverwijdering, met wissen van appbijdragen of behouden zonder accountnaam. Behouden tekst en foto’s kunnen je nog herkenbaar maken. Je profiel, contactgegevens, privénotities en inlogtoegang worden in beide gevallen verwijderd. Een laatste leider moet een opvolger aanwijzen of de betreffende groepen expliciet sluiten; sluiten stopt nieuwe deelname en schrijven, terwijl toegestane historie alleen-lezen blijft. Het wissen van indienersnamen op de website wordt afzonderlijk opnieuw geprobeerd; al goedgekeurde websitepublicaties vereisen een aparte verwijderbeoordeling. Wissen en ingetrokken historietoekenningen gaan vóór archieven en databaseherstel. Fictieve ontwikkelgegevens verlopen niet automatisch; productiebewaartermijnen en verantwoordelijke contactpersonen moeten nog worden beoordeeld.'),
+])
+
+
+def terms_language(request):
+    return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'
+
+
+class AcceptedTerms(IsAuthenticated):
+    message = 'Accept the current terms of use before using this feature.'
+    code = 'terms_required'
+
+    def has_permission(self, request, view):
+        return super().has_permission(request, view) and TermsAcceptance.objects.filter(
+            user=request.user, version=CURRENT_TERMS,
+        ).exists()
+
+
+class TermsConsentSerializer(serializers.Serializer):
+    terms_version = serializers.ChoiceField(choices=[CURRENT_TERMS])
+    terms_accepted = serializers.BooleanField()
+
+    def validate_terms_accepted(self, value):
+        if not value:
+            raise serializers.ValidationError('Explicit acceptance is required.')
+        return value
+
+
+class TermsView(APIView):
+    def get_permissions(self):
+        return [IsAuthenticated()] if self.request.method == 'POST' else [AllowAny()]
+
+    def get(self, request):
+        document = TERMS[CURRENT_TERMS][terms_language(request)]
+        response = Response({
+            **document, 'version': CURRENT_TERMS,
+            'sections': [{'title': title, 'body': body} for title, body in document['sections']],
+            'links': [
+                {'title': 'YouTube-voorwaarden' if terms_language(request) == 'nl' else 'YouTube Terms of Service', 'url': 'https://www.youtube.com/t/terms'},
+                {'title': 'Google Privacybeleid' if terms_language(request) == 'nl' else 'Google Privacy Policy', 'url': 'https://policies.google.com/privacy'},
+            ],
+            'accepted': request.user.is_authenticated and TermsAcceptance.objects.filter(
+                user=request.user, version=CURRENT_TERMS,
+            ).exists(),
+        })
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = TermsConsentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        TermsAcceptance.objects.get_or_create(user=request.user, version=CURRENT_TERMS,
+            defaults={'language': terms_language(request)})
+        return Response(status=204)

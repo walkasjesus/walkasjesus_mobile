@@ -8,11 +8,12 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import IsAuthenticated
+from core.terms import AcceptedTerms
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.images import GroupMediaImageSerializer, forward_image
+from core.history import membership_periods
 from core.models import (
     ActiveCatalog, GroupTreatment, MediaMessage, MediaMessageEdit, MediaMessageImage, MediaMessageReaction, MediaMessageRead, MediaReaction, Membership,
     StepMediaLink, StepVersion, StudyGroup, TreatmentProgress,
@@ -33,7 +34,7 @@ def no_store(response):
 
 def context(request, group_id, treatment_id, *, write=False):
     group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
-    periods = list(Membership.objects.filter(group=group, user=request.user).order_by('started_at', 'id'))
+    periods = membership_periods(group.pk, request.user)
     if not periods:
         raise PermissionDenied('Group membership is required.')
     active = any(period.ended_at is None for period in periods)
@@ -140,6 +141,8 @@ def unread_by_section(group_id, step_id, media_ids, periods, user, *, group_medi
         section = roots[current['id']]
         for message_id in chain:
             roots[message_id] = section
+        if message['media_id'] is None and message['reply_to_id'] is not None:
+            continue
         if message['user_id'] != user.id and not message['has_read']:
             counts[str(message['media_id'])][section] += 1
     return counts
@@ -203,7 +206,7 @@ class ProgressSerializer(serializers.Serializer):
 
 
 class TreatmentProgressView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def get(self, request, group_id, treatment_id):
@@ -317,7 +320,7 @@ def discussion_state(group, treatment, media_id, periods, user, *, group_media=F
 
 
 class MediaDiscussionView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
     group_media = False
 
     def get_context(self, request, group_id, treatment_id, index, *, write=False):
@@ -399,6 +402,26 @@ class MediaDiscussionView(APIView):
 
 class MessageIdSerializer(serializers.Serializer):
     id = serializers.IntegerField(min_value=1)
+
+
+class GroupQuestionShareView(MediaDiscussionView):
+    @transaction.atomic
+    def post(self, request, group_id, treatment_id):
+        group, treatment, periods, _, _ = self.get_context(request, group_id, treatment_id, None, write=True)
+        serializer = GroupQuestionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        existing = MediaMessage.objects.filter(visible_messages(periods)).filter(
+            group=group, step_id=treatment.version.step_id, media_id=None, group_media=False,
+            user=request.user, kind='question', text=serializer.validated_data['text'], reply_to=None, deleted_at=None,
+        ).exists()
+        if not existing:
+            MediaMessage.objects.create(group=group, step_id=treatment.version.step_id, user=request.user,
+                                        kind='question', text=serializer.validated_data['text'])
+        return no_store(Response(discussion_state(group, treatment, None, periods, request.user)))
+
+
+class GroupQuestionSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=256)
 
 
 class MediaMessageImageView(MediaDiscussionView):

@@ -13,6 +13,7 @@ import { parseGroupMediaImage } from './mediaInteractions';
 import { useNotificationSettings } from './notifications';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
+import { CornerBadge } from './StatusIndicators';
 
 const copy = {
   en: {
@@ -22,7 +23,7 @@ const copy = {
     retry: 'Try again', unreadOne: '1 unread message', unread: '{count} unread messages',
     chooseIcon: 'Channel icon', chat: 'Chat', prayer: 'Prayer', book: 'Book', heart: 'Heart', people: 'People',
     chooseImage: 'Choose channel image', imageChosen: 'Channel image selected', retryImage: 'Retry image upload',
-    confirmImage: 'Share this image with active group members? Confirm that you have permission to share it. Location and other image metadata are removed. A previous image will be replaced.',
+    confirmImage: 'Replace the current channel image for the group?',
     imageError: 'The channel image could not be loaded or saved. Choose a JPEG, PNG or WebP up to 1.5 MB and try again.',
   },
   nl: {
@@ -32,7 +33,7 @@ const copy = {
     retry: 'Opnieuw proberen', unreadOne: '1 ongelezen bericht', unread: '{count} ongelezen berichten',
     chooseIcon: 'Kanaalpictogram', chat: 'Gesprek', prayer: 'Gebed', book: 'Boek', heart: 'Hart', people: 'Mensen',
     chooseImage: 'Kanaalafbeelding kiezen', imageChosen: 'Kanaalafbeelding gekozen', retryImage: 'Afbeelding opnieuw uploaden',
-    confirmImage: 'Deze afbeelding delen met actieve groepsleden? Bevestig dat je deze mag delen. Locatie en andere afbeeldingsgegevens worden verwijderd. Een eerdere afbeelding wordt vervangen.',
+    confirmImage: 'De huidige kanaalafbeelding voor de groep vervangen?',
     imageError: 'De kanaalafbeelding kon niet worden geladen of opgeslagen. Kies een JPEG, PNG of WebP van maximaal 1,5 MB en probeer opnieuw.',
   },
 } as const;
@@ -180,7 +181,7 @@ export default function GroupConversations({ token, groupId, language, leader, t
       {button(t.back, () => { setSelected(null); setPendingImage(null); setImageError(false); })}
       <Text accessibilityRole="header" style={styles.title}>{title(selected)}</Text>
       {leader && canWrite && selected.step_id === null ? <>
-        {button(t.chooseImage, () => setConfirmImage(true))}
+        {button(t.chooseImage, () => selected.image_updated_at ? setConfirmImage(true) : void chooseImage())}
         {pendingImage ? button(t.retryImage, () => void run(async () => uploadImage(selected, pendingImage))) : null}
       </> : null}
       <MessageThread key={selected.id} token={token} path={`${base}${selected.id}/messages/`} language={language}
@@ -197,7 +198,7 @@ export default function GroupConversations({ token, groupId, language, leader, t
           style={[interactionStyles.bar, styles.channel]}>
           <ChannelAvatar item={item} token={token} path={base} drawing={step?.drawing?.url} language={language} />
           <Text style={[interactionStyles.barLabel, styles.channelLabel]}>{title(item)}</Text>
-          {unread ? <Text accessible={false} style={styles.badge}>{unread}</Text> : null}
+          <CornerBadge count={unread} />
         </Pressable>;
       })}
       {canWrite && uniqueSteps.filter((item) => !conversations?.some((conversation) => conversation.step_id === item.step_id))
@@ -216,7 +217,7 @@ export default function GroupConversations({ token, groupId, language, leader, t
         <View accessibilityRole="radiogroup" style={styles.icons}>{channelIcons.map((item) => <Pressable key={item} accessibilityRole="radio"
           accessibilityLabel={t[item]} accessibilityState={{ checked: icon === item }} aria-checked={icon === item} onPress={() => setIcon(item)}
           style={[styles.iconChoice, icon === item && styles.iconSelected]}><Text>{iconImages[item]}</Text></Pressable>)}</View>
-        {button(t.chooseImage, () => setConfirmImage(true))}
+        {button(t.chooseImage, () => void chooseImage())}
         {pendingImage ? <Text>{t.imageChosen}</Text> : null}
         {button(t.create, () => void run(async () => {
           const created = parseConversation(await groupRequest(token, base, 'POST', { name: channel, icon }));
@@ -239,13 +240,12 @@ const styles = StyleSheet.create({
   muted: { color: theme.muted },
   error: { color: theme.error },
   input: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, color: theme.ink, backgroundColor: theme.surface },
-  channel: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  channel: { position: 'relative', flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 22 },
   channelLabel: { flex: 1 },
   icon: { fontSize: 23, width: 36, textAlign: 'center' },
   image: { width: 36, height: 36, borderRadius: 18 },
   icons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   iconChoice: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.line, borderRadius: 8 },
   iconSelected: { borderColor: theme.goldDark, borderWidth: 2 },
-  badge: { color: '#fff', backgroundColor: theme.error, borderRadius: 10, overflow: 'hidden', paddingHorizontal: 6 },
   disabled: { opacity: 0.5 },
 });

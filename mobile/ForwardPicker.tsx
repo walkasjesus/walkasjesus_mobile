@@ -9,20 +9,16 @@ import { interactionStyles } from './interactionStyles';
 import { parseGroupMediaImage } from './mediaInteractions';
 import { parsePrivateConversations } from './privateChatData';
 import type { PrivateConversation } from './privateChatData';
-import { usePhotoAgreement } from './Avatar';
-import FeedbackDialog from './FeedbackDialog';
 import { Text } from './ReadableText';
 import { theme } from './theme';
 
 const copy = {
   en: { title: 'Forward to', private: 'Private messages', groups: 'Groups', cancel: 'Cancel',
     loading: 'Loading destinations…', error: 'Could not load destinations or forward this message. Try again.',
-    empty: 'No destinations available.', sent: 'Message forwarded.',
-    agreement: 'I only share photos I have permission to share and respect the privacy of others.' },
+    empty: 'No destinations available.', sent: 'Message forwarded.' },
   nl: { title: 'Doorsturen naar', private: 'Privéberichten', groups: 'Groepen', cancel: 'Annuleren',
     loading: 'Bestemmingen laden…', error: 'Bestemmingen laden of bericht doorsturen is niet gelukt. Probeer opnieuw.',
-    empty: 'Geen bestemmingen beschikbaar.', sent: 'Bericht doorgestuurd.',
-    agreement: 'Ik deel alleen foto’s waarvoor ik toestemming heb en houd rekening met de privacy van anderen.' },
+    empty: 'Geen bestemmingen beschikbaar.', sent: 'Bericht doorgestuurd.' },
 } as const;
 
 export default function ForwardPicker({ token, language, text, imagePath, onClose }: {
@@ -39,7 +35,6 @@ export default function ForwardPicker({ token, language, text, imagePath, onClos
   const [error, setError] = useState(false);
   const [sent, setSent] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const agreement = usePhotoAgreement(token);
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -83,15 +78,12 @@ export default function ForwardPicker({ token, language, text, imagePath, onClos
     </Pressable>;
   }
   function choose(path: string) {
-    if (imagePath) void agreement.request(() => void send(path));
-    else void send(path);
+    void send(path);
   }
   return <View style={styles.container}>
     <Text accessibilityRole="header">{t.title}</Text>
-    <FeedbackDialog language={language} message={agreement.confirm ? t.agreement : ''}
-      onClose={agreement.cancel} onConfirm={() => void agreement.accept()} />
     {loading ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
-    {error || agreement.error ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
+    {error ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
       {button(language === 'nl' ? 'Opnieuw proberen' : 'Try again', () => setAttempt((value) => value + 1))}
     </View> : null}
     {sent ? <Text>{t.sent}</Text> : group && channels ? <>

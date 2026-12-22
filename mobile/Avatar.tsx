@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { groupRequest } from './groups';
 import { Text } from './ReadableText';
@@ -53,7 +53,7 @@ function requestAvatars(token: string, ids: number[]): Promise<AvatarData[]> {
   });
 }
 
-export function useAvatars(token: string, ids: number[]) {
+export function useAvatars(token: string, ids: number[], attempt = 0) {
   const [stored, setStored] = useState<{ token: string; values: Record<number, AvatarData> } | null>(null);
   const [error, setError] = useState(false);
   const key = [...new Set(ids)].sort((a, b) => a - b).join(',');
@@ -69,43 +69,8 @@ export function useAvatars(token: string, ids: number[]) {
       if (active) setError(true);
     });
     return () => { active = false; };
-  }, [token, key]);
+  }, [token, key, attempt]);
   return { values: stored?.token === token ? stored.values : {}, error };
-}
-
-export function usePhotoAgreement(token: string) {
-  const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState(false);
-  const [pending, setPending] = useState<(() => void) | null>(null);
-  const checking = useRef(false);
-  async function request(next: () => void) {
-    if (checking.current || confirm) return;
-    checking.current = true;
-    setError(false);
-    try {
-      const current = parseAppearance(await groupRequest(token, 'accounts/appearance/'));
-      if (current.photo_agreed) next();
-      else { setPending(() => next); setConfirm(true); }
-    } catch (cause) {
-      console.warn('Photo agreement could not be loaded:', cause);
-      setError(true);
-    } finally { checking.current = false; }
-  }
-  async function accept() {
-    if (checking.current || !pending) return;
-    checking.current = true;
-    setConfirm(false);
-    try {
-      parseAppearance(await groupRequest(token, 'accounts/appearance/', 'PATCH', { photo_agreed: true }));
-      pending?.();
-      setPending(null);
-    } catch (cause) {
-      console.warn('Photo agreement could not be saved:', cause);
-      setPending(null);
-      setError(true);
-    } finally { checking.current = false; }
-  }
-  return { confirm, error, request, accept, cancel: () => { setConfirm(false); setPending(null); } };
 }
 
 export default function Avatar({ name, data, size = 28 }: { name: string | null; data?: AvatarData | null; size?: number }) {

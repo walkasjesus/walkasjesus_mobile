@@ -1,19 +1,25 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import type { Language } from './catalog';
 import { GroupRequestError, groupRequest, parsePreparation } from './groups';
-import { Text, TextInput } from './ReadableText';
+import { Text } from './ReadableText';
 import { theme } from './theme';
 import FeedbackDialog from './FeedbackDialog';
 import { interactionStyles } from './interactionStyles';
 import CompletionControls from './CompletionControls';
 import { getProgress, setProgress as saveProgress } from './mediaInteractions';
 import type { Progress } from './mediaInteractions';
+import NotesEditor from './NotesEditor';
+import { notesText, parseNotes, plainNotes } from './richNotes';
+import type { NotesDocument } from './richNotes';
+import { useOffline } from './useOffline';
+import { offlineClient } from './offline';
 
 const copy = {
   en: {
     title: 'Private preparation', help: 'Only you can see your notes.',
     loading: 'Loading preparation…', notes: 'Private notes',
+    readOnly: 'Archive: read-only.',
     save: 'Save preparation', saved: 'Preparation saved.', retry: 'Try again',
     error: 'Could not load or save your preparation. Please try again.',
     forbidden: 'You no longer have access to this group.',
@@ -21,10 +27,12 @@ const copy = {
     allHelp: 'Apply to all media and Bible references in this step.',
     progressLoading: 'Loading progress…', progressError: 'Could not load or save progress. Please try again.',
     unavailableMedia: 'Some older media cannot be marked because their identity is unavailable.',
+    cancel: 'Cancel', editorError: 'The notes editor could not be used, or your notes exceed 20000 characters. Reopen it to try again.',
   },
   nl: {
-    title: 'Privévoorbereiding', help: 'Alleen jij kunt je notities zien.',
-    loading: 'Voorbereiding laden…', notes: 'Privénotities',
+    title: 'Privé notities', help: 'Alleen jij kunt je notities zien.',
+    loading: 'Voorbereiding laden…', notes: 'Mijn aantekeningen',
+    readOnly: 'Archief: alleen lezen.',
     save: 'Voorbereiding opslaan', saved: 'Voorbereiding opgeslagen.', retry: 'Opnieuw proberen',
     error: 'Je voorbereiding kon niet worden geladen of opgeslagen. Probeer opnieuw.',
     forbidden: 'Je hebt geen toegang meer tot deze groep.',
@@ -32,6 +40,7 @@ const copy = {
     allHelp: 'Pas toe op alle media en Bijbelverwijzingen van deze stap.',
     progressLoading: 'Voortgang laden…', progressError: 'Je voortgang kon niet worden geladen of opgeslagen. Probeer opnieuw.',
     unavailableMedia: 'Sommige oudere media kunnen niet worden gemarkeerd omdat hun identiteit ontbreekt.',
+    cancel: 'Annuleren', editorError: 'De notitie-editor werkt niet of je aantekeningen bevatten meer dan 20000 tekens. Open opnieuw om het nogmaals te proberen.',
   },
 } as const;
 
@@ -44,10 +53,16 @@ type Props = {
 export default function PreparationPanel({ language, token, groupId, treatmentId, hasReferences,
   progress, progressBusy = false, onChangeProgress }: Props) {
   const t = copy[language];
+  const offline = useOffline();
   const path = `groups/${groupId}/treatments/${treatmentId}/preparation/`;
   const [notes, setNotes] = useState('');
+  const [document, setDocument] = useState<NotesDocument | null>(null);
+  const [draftDocument, setDraftDocument] = useState<NotesDocument | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editorError, setEditorError] = useState(false);
   const [prepared, setPrepared] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [fresh, setFresh] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<'' | 'error' | 'forbidden'>('');
@@ -60,17 +75,23 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
   const [bulkAttempt, setBulkAttempt] = useState(0);
   const externalProgress = progress !== undefined;
   const currentProgress = progress ?? ownProgress;
+  const canWrite = currentProgress?.can_write === true && !offline.offline && fresh;
 
   useEffect(() => {
     let active = true;
     setBusy(true);
+    setFresh(false);
     setError('');
-    groupRequest(token, path).then((value) => {
+    groupRequest(token, path, 'GET', undefined, { validate: parsePreparation }).then((value) => {
       const data = parsePreparation(value);
       if (active) {
+        const latestDocument = data.notes_document === null ? plainNotes(data.notes) : parseNotes(data.notes_document);
         setNotes(data.notes);
+        setDocument(latestDocument);
+        setDraftDocument(latestDocument);
         setPrepared(data.prepared);
         setLoaded(true);
+        setFresh(!offlineClient().isOfflineCopy(value));
       }
     }).catch((cause) => {
       if (active) {
@@ -79,7 +100,7 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
       }
     }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [token, path, attempt]);
+  }, [token, path, attempt, offline.offline]);
 
   useEffect(() => {
     if (externalProgress) return;
@@ -116,21 +137,23 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
     }
   }
 
-  async function save() {
+  async function save(value: NotesDocument) {
     setBusy(true);
     setError('');
     setSaved(false);
     try {
-      const result = parsePreparation(await groupRequest(token, path, 'PUT', { notes, prepared }));
+      const result = parsePreparation(await groupRequest(token, path, 'PUT', { notes: notesText(value), prepared, notes_document: value },
+        { cacheResponse: true, validate: parsePreparation }));
       setNotes(result.notes);
       setPrepared(result.prepared);
+      setDocument(result.notes_document === null ? plainNotes(result.notes) : parseNotes(result.notes_document));
+      setEditing(false);
       setSaved(true);
       setFeedback('saved');
     } catch (cause) {
       console.warn('Preparation could not be saved');
       const message = cause instanceof GroupRequestError && (cause.status === 403 || cause.status === 404) ? 'forbidden' : 'error';
       setError(message);
-      setFeedback(message);
     } finally {
       setBusy(false);
     }
@@ -142,6 +165,7 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
       <FeedbackDialog language={language} message={feedback ? t[feedback] : ''} onClose={() => setFeedback('')} />
       <FeedbackDialog language={language} message={bulkFeedback ? t.progressError : ''} onClose={() => setBulkFeedback(false)} />
       <Text style={styles.description}>{t.help}</Text>
+      {currentProgress && !currentProgress.can_write ? <Text style={styles.description}>{t.readOnly}</Text> : null}
       <Text style={styles.description}>{t.allHelp}</Text>
       {bulkError ? <>
         <Text accessibilityRole="alert" style={styles.error}>{t.progressError}</Text>
@@ -150,7 +174,7 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
         </Pressable>
       </> : !currentProgress ? <Text style={styles.description}>{t.progressLoading}</Text> : null}
       {currentProgress ? <>
-        <CompletionControls progress={currentProgress}
+        <CompletionControls progress={{ ...currentProgress, can_write: canWrite }}
           keys={[...(hasReferences ? ['bible'] : []), ...currentProgress.media.flatMap((item) => item.id ? [item.id] : [])]}
           viewedLabel={t.allViewed} skippedLabel={t.allSkipped} busy={bulkBusy || progressBusy}
           onChange={(keys, status) => void changeAll(keys, status)} />
@@ -161,12 +185,27 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
       {saved ? <Text style={styles.description}>{t.saved}</Text> : null}
       {loaded ? (
         <>
-          <Text style={styles.label}>{t.notes}</Text>
-          <TextInput accessibilityLabel={t.notes} value={notes} onChangeText={(value) => { setNotes(value); setSaved(false); }}
-            editable={!busy} multiline maxLength={20000} style={styles.input} />
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void save()} style={interactionStyles.bar}>
-            <Text style={interactionStyles.barLabel}>{t.save}</Text>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => {
+            setDraftDocument(document); setEditorError(false); setEditing(true); setSaved(false);
+          }} style={interactionStyles.bar}>
+            <Text style={interactionStyles.barLabel}>{t.notes}</Text>
           </Pressable>
+          {notes ? <Text numberOfLines={3} style={styles.description}>{notes}</Text> : null}
+          <Modal visible={editing} animationType="slide" onRequestClose={() => { if (!busy) setEditing(false); }}>
+            <View style={styles.editor}>
+              <Text accessibilityRole="header" style={styles.heading}>{t.notes}</Text>
+              <View style={styles.editorActions}>
+                <Pressable accessibilityRole="button" disabled={busy} style={styles.editorButton} onPress={() => setEditing(false)}><Text>{t.cancel}</Text></Pressable>
+                {canWrite ? <Pressable accessibilityRole="button" disabled={busy || editorError || !draftDocument} style={styles.editorButton}
+                  onPress={() => { if (draftDocument) void save(draftDocument); }}><Text>{t.save}</Text></Pressable> : null}
+              </View>
+              {editorError ? <Text accessibilityRole="alert" style={styles.error}>{t.editorError}</Text> : null}
+              {error ? <Text accessibilityRole="alert" style={styles.error}>{t[error]}</Text> : null}
+              {editing && document ? <NotesEditor initial={document} language={language} readOnly={!canWrite} onChange={(value) => {
+                setDraftDocument(value); setEditorError(false);
+              }} onError={() => setEditorError(true)} /> : null}
+            </View>
+          </Modal>
         </>
       ) : error ? (
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => setAttempt((value) => value + 1)} style={interactionStyles.bar}>
@@ -178,11 +217,11 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
 }
 
 const styles = StyleSheet.create({
+  editor: { flex: 1, paddingTop: 40, backgroundColor: theme.surface },
+  editorActions: { flexDirection: 'row', justifyContent: 'space-between', padding: 8, gap: 8 },
+  editorButton: { minHeight: 44, flexShrink: 1, justifyContent: 'center', padding: 8 },
   panel: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 12, gap: 8 },
   heading: { color: theme.heading, fontWeight: '700' },
-  label: { color: theme.heading, fontWeight: '600' },
   description: { color: theme.muted, lineHeight: 21 },
   error: { color: theme.error, lineHeight: 21 },
-  input: { borderWidth: 1, borderColor: '#a99b7c', borderRadius: 7, padding: 10, minHeight: 100,
-    textAlignVertical: 'top', color: theme.ink, backgroundColor: theme.surface },
 });

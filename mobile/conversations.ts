@@ -4,12 +4,30 @@ export const channelIcons = ['chat', 'prayer', 'book', 'heart', 'people'] as con
 export type ChannelIcon = typeof channelIcons[number];
 export type Conversation = { id: number; step_id: number | null; name: string; icon: ChannelIcon;
   image_updated_at: string | null; unread: number; first_unread: number | null };
+export type ReplyPreview = { id: number; user_id: number; name: string; text: string; has_image: boolean };
 export type ConversationMessage = {
   id: number; user_id: number; name: string; own: boolean; text: string; reply_to: number | null; created_at: string;
+  reply: ReplyPreview | null;
   reactions: Record<string, number>; reactors: { user_id: number; name: string | null; emoji: string }[];
   own_reaction: string; read: boolean; has_image: boolean; peer_read?: boolean;
 };
 export type MessagePage = { messages: ConversationMessage[]; more: boolean; can_write: boolean };
+
+export async function initialMessagePage(
+  load: (cursor?: { after: number }) => Promise<MessagePage>, anchor: number | null,
+) {
+  const latest = await load();
+  if (anchor === null || latest.messages.some((message) => message.id === anchor)) {
+    return { page: latest, older: latest.more, later: false, loadContext: false };
+  }
+  const page = await load({ after: anchor - 1 });
+  return { page, older: anchor > 1, later: page.more, loadContext: anchor > 1 };
+}
+
+export function replyExcerpt(text: string): string {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  return (normalized.match(/.+?(?:[.!?]+(?=\s|$)|$)/g) ?? []).slice(0, 2).map((part) => part.trim()).join(' ');
+}
 
 export function messagePagePath(path: string, cursor?: { before: number } | { after: number }): string {
   const query = new URLSearchParams();
@@ -43,6 +61,15 @@ function object(value: unknown): value is Record<string, unknown> {
 
 function id(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function parseReply(value: unknown, replyId: number | null): ReplyPreview | null {
+  if (value === null && replyId === null) return null;
+  if (!object(value) || !id(value.id) || value.id !== replyId || !id(value.user_id) ||
+      typeof value.name !== 'string' || typeof value.text !== 'string' || typeof value.has_image !== 'boolean') {
+    throw new Error('Invalid reply preview');
+  }
+  return { id: value.id, user_id: value.user_id, name: value.name, text: value.text, has_image: value.has_image };
 }
 
 export function parseConversation(value: unknown): Conversation {
@@ -94,8 +121,10 @@ export function parseMessagePage(value: unknown, search?: string): MessagePage {
       }
       return { user_id: reactor.user_id, name: reactor.name, emoji: reactor.emoji };
     });
+    const reply = parseReply(item.reply, item.reply_to);
     return { id: item.id, user_id: item.user_id, name: item.name, own: item.own,
       text: item.text, reply_to: item.reply_to, created_at: item.created_at,
+      reply,
       reactions, reactors, own_reaction: item.own_reaction, read: item.read, has_image: item.has_image,
       ...(typeof item.peer_read === 'boolean' ? { peer_read: item.peer_read } : {}) };
   });

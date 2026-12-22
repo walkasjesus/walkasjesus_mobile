@@ -1,15 +1,19 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, Exists, Max, OuterRef, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
+from core.terms import AcceptedTerms
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.media_interactions import no_store, treatment_visibility
+from core.history import membership_periods
+from core.rich_notes import notes_text, validate_notes_document
 from core.models import ActiveCatalog, GroupNavigation, GroupStepNotice, GroupStepProposal, GroupTreatment, GroupWelcome, Invitation, JoinRequest, Membership, PersonalPreparation, StepVersion, StudyGroup
 
 
@@ -85,8 +89,15 @@ def create_step_notices(group, actor, step_id, kind):
     ])
 
 
+def propose_group_step(group, actor, step_id):
+    _, created = GroupStepProposal.objects.get_or_create(group=group, user=actor, step_id=step_id)
+    if created:
+        create_step_notices(group, actor, step_id, 'proposed')
+    return created
+
+
 class GroupStepNoticeView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request):
         membership = Membership.objects.filter(group_id=OuterRef('group_id'), user=request.user, ended_at__isnull=True)
@@ -157,7 +168,7 @@ def submit_join_request(group, user):
 
 class GroupListView(APIView):
     def get_permissions(self):
-        return [AllowAny()] if self.request.method == 'GET' else [IsAuthenticated()]
+        return [AllowAny()] if self.request.method == 'GET' else [AcceptedTerms()]
 
     def get(self, request):
         filters = GroupFilterSerializer(data=request.query_params)
@@ -189,7 +200,7 @@ class GroupListView(APIView):
 
 
 class ArchivedGroupListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request):
         periods = Membership.objects.filter(user=request.user)
@@ -201,10 +212,10 @@ class ArchivedGroupListView(APIView):
 
 
 class ArchivedTreatmentListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request, group_id):
-        periods = list(Membership.objects.filter(group_id=group_id, user=request.user))
+        periods = membership_periods(group_id, request.user)
         if not periods or any(period.ended_at is None for period in periods):
             raise PermissionDenied('A former group membership is required.')
         treatments = GroupTreatment.objects.filter(
@@ -217,7 +228,7 @@ class ArchivedTreatmentListView(APIView):
 
 
 class GroupNavigationView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request):
         last_group_id = GroupNavigation.objects.filter(
@@ -265,7 +276,7 @@ class GroupNavigationView(APIView):
 
 
 class GroupWelcomeReadView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def post(self, request, welcome_id):
@@ -280,7 +291,7 @@ class GroupWelcomeReadView(APIView):
 
 
 class GroupStepStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request):
         group = GroupNavigation.objects.filter(
@@ -302,23 +313,25 @@ class GroupStepStatusView(APIView):
 
 
 class GroupDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request, group_id):
         group = get_object_or_404(StudyGroup, pk=group_id)
         membership = active_membership(group, request.user)
-        return Response({
+        return no_store(Response({
             'group': GroupSerializer(group).data,
             'leader': membership.leader,
             'members': [
                 {
                     'id': member.user_id,
                     'leader': member.leader,
-                    **({'email': member.user.email} if membership.leader or member.user_id == request.user.id else {}),
+                    'name': member.user.first_name,
+                    'email': member.user.email,
+                    'phone': member.user.contact.phone if hasattr(member.user, 'contact') else '',
                 }
-                for member in group.memberships.filter(ended_at__isnull=True).select_related('user').order_by('id')
+                for member in group.memberships.filter(ended_at__isnull=True).select_related('user', 'user__contact').order_by('id')
             ],
-        })
+        }))
 
     @transaction.atomic
     def patch(self, request, group_id):
@@ -331,7 +344,7 @@ class GroupDetailView(APIView):
 
 
 class JoinRequestView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def post(self, request, group_id):
@@ -353,7 +366,7 @@ class JoinRequestView(APIView):
 
 
 class ResolveJoinRequestView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def post(self, request, group_id, request_id):
@@ -386,7 +399,7 @@ class ResolveJoinRequestView(APIView):
 
 
 class InvitationListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request, group_id):
         group = get_object_or_404(StudyGroup, pk=group_id)
@@ -407,7 +420,7 @@ class InvitationListView(APIView):
 
 
 class InvitationView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def post(self, request):
@@ -421,7 +434,7 @@ class InvitationView(APIView):
 
 
 class RevokeInvitationView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def delete(self, request, group_id, invitation_id):
@@ -435,7 +448,7 @@ class RevokeInvitationView(APIView):
 
 
 class MembershipView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def patch(self, request, group_id, user_id):
@@ -453,22 +466,29 @@ class MembershipView(APIView):
         membership.save(update_fields=['leader'])
         return Response(status=204)
 
-    @transaction.atomic
     def delete(self, request, group_id, user_id):
-        group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
-        actor = active_membership(group, request.user)
-        if actor.user_id != user_id:
-            active_membership(group, request.user, leader=True)
-        membership = get_object_or_404(Membership, group=group, user_id=user_id, ended_at__isnull=True)
-        if membership.leader and group.memberships.filter(leader=True, ended_at__isnull=True).count() == 1:
-            return Response({'detail': 'The group must retain a leader.'}, status=400)
-        membership.ended_at = timezone.now()
-        membership.save(update_fields=['ended_at'])
+        from core.privacy import privacy_transaction
+        from core.privacy_actions import account_identity, privacy_event
+
+        with privacy_transaction() as journal:
+            group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
+            actor = active_membership(group, request.user)
+            if actor.user_id != user_id:
+                active_membership(group, request.user, leader=True)
+            membership = get_object_or_404(Membership, group=group, user_id=user_id, ended_at__isnull=True)
+            if membership.leader and group.memberships.filter(leader=True, ended_at__isnull=True).count() == 1:
+                return Response({'detail': 'The group must retain a leader.'}, status=400)
+            journal.append(privacy_event(
+                'membership_end', group_id=str(group.storage_id),
+                account_id=str(account_identity(membership.user).storage_id),
+                actor=str(account_identity(request.user).storage_id),
+            ))
+            journal.apply_pending()
         return Response(status=204)
 
 
 class TreatmentListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request, group_id):
         group = get_object_or_404(StudyGroup, pk=group_id)
@@ -503,7 +523,7 @@ class TreatmentListView(APIView):
 
 
 class StepProposalListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get(self, request, group_id):
         group = get_object_or_404(StudyGroup, pk=group_id)
@@ -528,9 +548,7 @@ class StepProposalListView(APIView):
             return Response({'detail': 'No catalog has been imported.'}, status=503)
         if not any(item['id'] == step_id for item in catalog.document['steps']):
             return Response({'detail': 'Step not found in the active catalog.'}, status=400)
-        _, created = GroupStepProposal.objects.get_or_create(group=group, user=request.user, step_id=step_id)
-        if created:
-            create_step_notices(group, request.user, step_id, 'proposed')
+        created = propose_group_step(group, request.user, step_id)
         return Response({'created': created}, status=201 if created else 200)
 
     @transaction.atomic
@@ -545,7 +563,7 @@ class StepProposalListView(APIView):
 
 
 class SelectStepProposalsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def post(self, request, group_id):
@@ -573,7 +591,7 @@ class SelectStepProposalsView(APIView):
 
 
 class CompleteTreatmentView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     @transaction.atomic
     def post(self, request, group_id, treatment_id):
@@ -590,20 +608,30 @@ class CompleteTreatmentView(APIView):
 class PersonalPreparationSerializer(serializers.Serializer):
     notes = serializers.CharField(allow_blank=True, max_length=20000, trim_whitespace=False)
     prepared = serializers.BooleanField()
+    notes_document = serializers.JSONField(required=False, allow_null=True, validators=[validate_notes_document])
+
+    def validate(self, attrs):
+        document = attrs.get('notes_document')
+        attrs['notes_document'] = document
+        if document is not None:
+            attrs['notes'] = notes_text(document)
+        return attrs
 
 
 class PersonalPreparationView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AcceptedTerms]
 
     def get_treatment(self, request, group_id, treatment_id):
-        group = get_object_or_404(StudyGroup, pk=group_id)
-        active_membership(group, request.user)
-        return get_object_or_404(GroupTreatment, pk=treatment_id, group=group)
+        periods = membership_periods(group_id, request.user)
+        if not periods:
+            raise Http404
+        return get_object_or_404(GroupTreatment.objects.filter(treatment_visibility(periods)), pk=treatment_id, group_id=group_id)
 
+    @transaction.atomic
     def get(self, request, group_id, treatment_id):
         treatment = self.get_treatment(request, group_id, treatment_id)
         preparation = PersonalPreparation.objects.filter(treatment=treatment, user=request.user).first()
-        response = Response(PersonalPreparationSerializer(preparation).data if preparation else {'notes': '', 'prepared': False})
+        response = Response(PersonalPreparationSerializer(preparation).data if preparation else {'notes': '', 'prepared': False, 'notes_document': None})
         response['Cache-Control'] = 'private, no-store'
         return response
 
