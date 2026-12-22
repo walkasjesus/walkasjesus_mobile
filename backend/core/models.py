@@ -13,6 +13,7 @@ class ActiveCatalog(models.Model):
 class AccountEmail(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='account_email')
     normalized_email = models.EmailField(max_length=254, unique=True)
+    onboarding_pending = models.BooleanField(default=False)
 
 
 class AccountContact(models.Model):

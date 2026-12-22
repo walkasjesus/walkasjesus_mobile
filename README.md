@@ -20,8 +20,16 @@ python3 -m venv .venv
 .venv/bin/python manage.py migrate
 .venv/bin/python manage.py init_privacy_guard
 .venv/bin/python manage.py create_demo_catalog
-.venv/bin/python manage.py runserver 127.0.0.1:8001
+./run_server.sh
 ```
+
+The mobile backend runs independently of the website's `run_server.sh`.
+Its script listens on `127.0.0.1:8001` by default, uses the backend's own
+virtual environment, and accepts Django `runserver` arguments, for example
+`./run_server.sh 127.0.0.1:8002`. It does not run migrations or initialize data.
+Optional machine-specific KJV paths can be set in the Git-ignored
+`backend/config/local_settings.py`; these override the corresponding
+environment variables. See [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for details.
 
 `create_demo_catalog` refuses to replace an existing catalog. It creates only
 fictional steps. The website now provides a public catalog export; see
@@ -52,6 +60,11 @@ on a message bubble for actions, including replying privately to its author.
 Private replies open the private messages tab using existing recipient
 permissions and do not automatically copy group content. Group steps have
 separate new/proposed, active and completed tabs.
+Active group members can select and start proposed steps; completed steps are
+omitted from the new-step search. The old free-text participant count remains
+in the API for compatibility but is no longer shown or edited in the app.
+New accounts receive a persistent one-time introduction after signing in.
+Apply backend migration `0038` before starting the updated backend.
 
 Group media accept an optional source creator/author, also transferred during
 explicit website review. Update the website review endpoint before the app

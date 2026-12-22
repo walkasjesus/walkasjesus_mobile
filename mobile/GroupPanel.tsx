@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Image, Pressable, Share, StyleSheet, View } from 'react-native';
 import type { Language, Step } from './catalog';
-import { searchSteps } from './catalog';
 import {
   GroupRequestError, groupFilterQuery, groupRequest, invitationToken, parseGroupDetail, parseGroups,
-  parseArchivedGroups, parseInvitations, parseRequests, parseStepProposals, parseTreatments,
+  parseArchivedGroups, parseInvitations, parseRequests, parseStepProposals, parseTreatments, searchNewGroupSteps,
 } from './groups';
 import type { ArchivedGroup, Group, GroupDetail, GroupDrawing, GroupFilters, GroupNavigation, Invitation, JoinRequest, StepProposal, Treatment } from './groups';
 import { Text, TextInput } from './ReadableText';
@@ -64,8 +63,7 @@ const copy = {
     create: 'Create a group', save: 'Save group', cancel: 'Cancel', back: 'Back to groups',
     name: 'Group name', city: 'City', groupLanguage: 'Group language', description: 'Characteristics',
     descriptionExample: 'E.g. in-depth, intimate, challenging', audience: 'Target audience',
-    audienceExample: 'E.g. ages 21–99', participants: 'Number of participants',
-    participantsExample: 'E.g. 7–10 participants', goal: 'Purpose',
+    audienceExample: 'E.g. ages 21–99', goal: 'Purpose',
     goalExample: 'E.g. Growing more into the image of the Lord Jesus',
     favorite: 'Group’s favorite step', noFavorite: 'No favorite step', frequency: 'Frequency',
     day: 'Day', period: 'Time of day', other: 'Other', structured: 'Choose a regular time',
@@ -131,8 +129,7 @@ const copy = {
     create: 'Groep aanmaken', save: 'Groep opslaan', cancel: 'Annuleren', back: 'Terug naar groepsoverzicht',
     name: 'Groepsnaam', city: 'Plaats', groupLanguage: 'Groepstaal', description: 'Kenmerken',
     descriptionExample: 'Bijv. Diepgaand, intiem, confronterend', audience: 'Doelgroep',
-    audienceExample: 'Bijv. 21-99 jaar', participants: 'Aantal deelnemers',
-    participantsExample: 'Bijv. 7-10 deelnemers', goal: 'Doel',
+    audienceExample: 'Bijv. 21-99 jaar', goal: 'Doel',
     goalExample: 'Bijv. Meer groeien naar het beeld van de Here Jezus',
     favorite: 'Favoriete stap van de groep', noFavorite: 'Geen favoriete stap', frequency: 'Frequentie',
     day: 'Dag', period: 'Dagdeel', other: 'Anders', structured: 'Kies een vast moment',
@@ -178,7 +175,7 @@ const copy = {
   },
 } as const;
 
-type Draft = Omit<Group, 'id' | 'created_at' | 'active_member_count'> & { map_place?: string | null };
+type Draft = Omit<Group, 'id' | 'created_at' | 'active_member_count' | 'participant_count'> & { map_place?: string | null };
 type ConfirmAction = { label: string; run: () => Promise<void> };
 type GroupTab = 'steps' | 'members' | 'requests' | 'invitations' | 'settings' | 'conversations';
 const periods = ['morning', 'afternoon', 'evening'] as const;
@@ -213,7 +210,7 @@ function Choice<T extends string | number>({ label, value, options, onChange, di
 }
 
 function emptyDraft(language: Language): Draft {
-  return { name: '', city: '', language, description: '', audience: '', participant_count: '', goal: '',
+  return { name: '', city: '', language, description: '', audience: '', goal: '',
     max_participants: null, map_latitude: null, map_longitude: null, map_label: '',
     favorite_step: null, meeting_time: '', meeting_frequency: null, meeting_day: null, meeting_period: '',
     discoverable: false, open_for_members: true };
@@ -267,6 +264,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
     ? steps.find((step) => step.id === detail.group.favorite_step)?.drawing?.url ?? null
     : null;
   const drawingGroupId = detail?.group.id;
+  const searchableSteps = searchNewGroupSteps(steps, treatments, query);
 
   useEffect(() => {
     onGroupDrawingChange(drawingGroupId ? { groupId: drawingGroupId, url: groupDrawing } : null);
@@ -534,7 +532,6 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
         ) : null}
         {group.description ? <Text style={styles.description}>✨ {t.description}: {group.description}</Text> : null}
         {group.audience ? <Text style={styles.description}>🎯 {t.audience}: {group.audience}</Text> : null}
-        {group.participant_count ? <Text style={styles.description}>👥 {t.participants}: {group.participant_count}</Text> : null}
         {group.active_member_count !== null ? <Text style={styles.description}>{t.currentMembers}: {group.active_member_count}</Text> : null}
         {group.max_participants !== null ? <Text style={styles.description}>{t.capacity}: {group.max_participants}</Text> : null}
         {group.goal ? <Text style={styles.description}>🌱 {t.goal}: {group.goal}</Text> : null}
@@ -545,6 +542,17 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
         <Text style={styles.description}>{t.spokenLanguage}: {languageName(group.language)}</Text>
       </>
     );
+  }
+
+  function stepIllustration(step: Step | undefined) {
+    const drawing = step?.drawing;
+    return drawing && !failedDrawings.includes(drawing.url)
+      ? <Image source={{ uri: drawing.url }} style={styles.stepIcon} accessible={false}
+        onError={() => {
+          console.warn('Group step illustration could not be displayed');
+          setFailedDrawings((current) => [...current, drawing.url]);
+        }} />
+      : <Text accessible={false} style={styles.stepFallback}>👣</Text>;
   }
 
   function languageName(code: string) {
@@ -609,7 +617,6 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 onChange={(value) => setDraft({ ...draft, language: value })} />
               {input(t.description, draft.description, (value) => setDraft({ ...draft, description: value }), t.descriptionExample)}
               {input(t.audience, draft.audience, (value) => setDraft({ ...draft, audience: value }), t.audienceExample)}
-              {input(t.participants, draft.participant_count, (value) => setDraft({ ...draft, participant_count: value }), t.participantsExample)}
               {input(t.maxParticipants, capacityInput, setCapacityInput, undefined, true)}
               {input(t.goal, draft.goal, (value) => setDraft({ ...draft, goal: value }), t.goalExample)}
               <Choice label={t.favorite} value={draft.favorite_step ?? 0} disabled={busy}
@@ -780,7 +787,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 <>
                 <Text style={styles.description}>{t.settingsHelp}</Text>
                 {button(t.groupSettings, () => {
-                const { id, created_at, ...values } = detail.group;
+                const { id, created_at, participant_count, ...values } = detail.group;
                 setDraft(values);
                 setCapacityInput(values.max_participants === null ? '' : String(values.max_participants));
                 setOtherMeeting(!!values.meeting_time);
@@ -912,38 +919,41 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {selecting ? (
                 <View style={styles.card}>
                   {input(t.search, query, setQuery)}
-                  {!searchSteps(steps, query).length ? <Text style={styles.description}>{t.noSteps}</Text> : null}
-                  {searchSteps(steps, query).map((step) => (
-                    <View key={step.id}>
-                      {button(`${management ? t.choose : t.propose}: ${step.id}. ${step.title}`, () => void perform(async () => {
+                  {!searchableSteps.length ? <Text style={styles.description}>{t.noSteps}</Text> : null}
+                  {searchableSteps.map((step) => (
+                    <Pressable key={step.id} accessibilityRole="button"
+                      accessibilityLabel={`${management ? t.choose : t.propose}: ${t.stepNumber.replace('{number}', String(step.id))}: ${step.title}`}
+                      disabled={busy} style={[interactionStyles.bar, styles.stepCard]} onPress={() => void perform(async () => {
                         await groupRequest(token, `groups/${detail.group.id}/${management ? 'treatments' : 'step-proposals'}/`, 'POST', { step_id: step.id });
                         setSelecting(false);
                         setQuery('');
                         await loadDetail(detail.group.id);
                         if (!management) setProposalNotice('proposalSent');
-                      }))}
-                    </View>
+                      })}>
+                      {stepIllustration(step)}
+                      <Text style={[styles.label, styles.stepText]}>{t.stepNumber.replace('{number}', String(step.id))}: {step.title}</Text>
+                      <Text accessible={false} style={interactionStyles.barIcon}>›</Text>
+                    </Pressable>
                   ))}
                 </View>
               ) : null}
               <Text accessibilityRole="header" style={styles.subheading}>{t.proposals}</Text>
               {!proposals.length ? <Text style={styles.description}>{t.noProposals}</Text> : null}
               {proposals.map((proposal) => {
-                const title = steps.find((step) => step.id === proposal.step_id)?.title
-                  ?? t.stepNumber.replace('{number}', String(proposal.step_id));
+                const step = steps.find((item) => item.id === proposal.step_id);
+                const title = `${t.stepNumber.replace('{number}', String(proposal.step_id))}${step ? `: ${step.title}` : ''}`;
                 const checked = selectedProposals.includes(proposal.step_id);
                 return (
                   <View key={proposal.step_id} style={styles.card}>
-                    {management ? (
                       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled: busy }}
                         aria-checked={checked} disabled={busy}
                         onPress={() => setSelectedProposals((selected) => checked
                           ? selected.filter((id) => id !== proposal.step_id) : [...selected, proposal.step_id])}
                         style={styles.proposalChoice}>
+                        {stepIllustration(step)}
+                        <Text style={[styles.label, styles.stepText]}>{title}</Text>
                         <CheckIndicator checked={checked} />
-                        <Text style={[styles.label, styles.stepText]}>{proposal.step_id}. {title}</Text>
                       </Pressable>
-                    ) : <Text style={styles.label}>{proposal.step_id}. {title}</Text>}
                     <Text style={styles.description}>{t.proposedBy}: {proposal.proposers.map((person) =>
                       person.name.trim() || `${t.member} ${person.id}`).join(', ')}</Text>
                     {proposal.mine ? button(t.withdrawProposal, () => void perform(async () => {
@@ -954,7 +964,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                   </View>
                 );
               })}
-              {management && proposals.length ? button(t.selectProposals, () => void perform(async () => {
+              {proposals.length ? button(t.selectProposals, () => void perform(async () => {
                 try {
                   await groupRequest(token, `groups/${detail.group.id}/step-proposals/select/`, 'POST', { step_ids: selectedProposals });
                 } catch (cause) {
@@ -969,20 +979,13 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {!treatments.some((item) => Boolean(item.completed_at) === (stepTab === 'completed'))
                 ? <Text style={styles.description}>{t.noTreatments}</Text> : null}
               {treatments.filter((item) => Boolean(item.completed_at) === (stepTab === 'completed')).map((item) => {
-                const drawing = item.content[language].drawing;
                 return token ? (
                 <View key={item.id} style={styles.stepRow}>
                   <Pressable accessibilityRole="button"
                     accessibilityLabel={t.openStep.replace('{number}', String(item.step_id)).replace('{title}', item.content[language].title)}
                     onPress={() => onOpenSnapshot(item.content, { token, groupId: detail.group.id, treatmentId: item.id })}
                     style={[interactionStyles.bar, styles.stepCard]}>
-                    {drawing && !failedDrawings.includes(drawing.url)
-                      ? <Image source={{ uri: drawing.url }} style={styles.stepIcon} accessible={false}
-                        onError={() => {
-                          console.warn('Group step illustration could not be displayed');
-                          setFailedDrawings((current) => [...current, drawing.url]);
-                        }} />
-                      : <Text accessible={false} style={styles.stepFallback}>👣</Text>}
+                    {stepIllustration(item.content[language])}
                     <View style={styles.stepText}>
                       <Text numberOfLines={2} style={styles.label}>{t.stepNumber.replace('{number}', String(item.step_id))}: {item.content[language].title}</Text>
                     </View>

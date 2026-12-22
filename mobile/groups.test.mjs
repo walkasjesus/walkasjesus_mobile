@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupFilterQuery, invitationToken, parseArchivedGroups, parseGroupDetail, parseGroupNavigation, parseGroupStepNotices, parseGroupStepStatus, parseGroups, parsePreparation, parseRequests, parseStepProposals, parseTreatments, selectTreatment } from './groups.ts';
+import { groupFilterQuery, invitationToken, parseArchivedGroups, parseGroupDetail, parseGroupNavigation, parseGroupStepNotices, parseGroupStepStatus, parseGroups, parsePreparation, parseRequests, parseStepProposals, parseTreatments, searchNewGroupSteps, selectTreatment } from './groups.ts';
 import { groupDiscussionMessages, parseDiscussion, parseGroupMediaImage, parseMediaSummary, parseProgress, visibleReactionEmoji } from './mediaInteractions.ts';
 import { initialMessagePage, messageLinks, messagePagePath, parseConversation, parseConversationList, parseMessagePage, replyExcerpt } from './conversations.ts';
 import { parsePrivateConversation, parsePrivateRecipients } from './privateChatData.ts';
@@ -21,6 +21,13 @@ const step = {
   references: [], questions: [], media: [],
   urls: { en: 'https://example.org/step/1', nl: 'https://example.org/stap/1' },
 };
+
+test('new group step search excludes completed steps but keeps active and untouched steps', () => {
+  const steps = [{ id: 1, title: 'Follow me' }, { id: 2, title: 'Follow him' }, { id: 3, title: 'Pray' }];
+  const treatments = [{ step_id: 1, completed_at: '2026-01-01' }, { step_id: 2, completed_at: null }];
+  assert.deepEqual(searchNewGroupSteps(steps, treatments, '').map((item) => item.id), [2, 3]);
+  assert.deepEqual(searchNewGroupSteps(steps, treatments, 'follow').map((item) => item.id), [2]);
+});
 
 test('prioritizes used reactions and fits suggestions into available width', () => {
   assert.deepEqual(visibleReactionEmoji({ '🔥': 2, '👍': 1 }, '🔥', true, 166, {}),

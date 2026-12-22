@@ -153,16 +153,17 @@ class GroupWorkflowTests(TestCase):
             'step_id': 1, 'mine': False, 'proposers': [{'id': self.leader.pk, 'name': 'Leader'}],
         }])
         self.assertEqual(self.client.delete(url, {'step_id': 1}, format='json').status_code, 404)
-        self.assertEqual(self.client.post(url + 'select/', {'step_ids': [1]}, format='json').status_code, 403)
         self.client.force_authenticate(self.outsider)
         for response in (self.client.get(url), self.client.post(url, {'step_id': 2}, format='json'),
-                         self.client.delete(url, {'step_id': 1}, format='json')):
+                         self.client.delete(url, {'step_id': 1}, format='json'),
+                         self.client.post(url + 'select/', {'step_ids': [1]}, format='json')):
             self.assertEqual(response.status_code, 404)
         self.client.force_authenticate(self.member)
         self.client.delete(self.base + f'members/{self.member.pk}/')
         self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url + 'select/', {'step_ids': [1]}, format='json').status_code, 404)
 
-    def test_leader_selects_several_proposed_steps_atomically_and_preserves_others(self):
+    def test_member_selects_several_proposed_steps_atomically_and_preserves_others(self):
         self.join()
         active = ActiveCatalog.objects.create(pk=1, revision='first', document=catalog())
         url = self.base + 'step-proposals/'
@@ -174,6 +175,7 @@ class GroupWorkflowTests(TestCase):
         self.assertEqual(self.client.post(url + 'select/', {'step_ids': [1, 1]}, format='json').status_code, 400)
         self.assertEqual(self.client.post(url + 'select/', {'step_ids': [1, 4]}, format='json').status_code, 409)
         self.assertEqual(self.client.get(self.base + 'treatments/').data, [])
+        self.client.force_authenticate(self.member)
         response = self.client.post(url + 'select/', {'step_ids': [1, 2]}, format='json')
         self.assertEqual(response.status_code, 201)
         self.assertEqual([item['step_id'] for item in response.data], [1, 2])
@@ -181,6 +183,7 @@ class GroupWorkflowTests(TestCase):
         self.assertEqual(list(GroupStepProposal.objects.values_list('step_id', flat=True)), [3])
         self.assertEqual(self.client.post(url + 'select/', {'step_ids': [1, 2]}, format='json').status_code, 409)
         self.assertEqual(len(self.client.get(self.base + 'treatments/').data), 2)
+        self.client.force_authenticate(self.leader)
         self.assertEqual(self.client.post(self.base + 'treatments/', {'step_id': 3}, format='json').status_code, 201)
         self.assertFalse(GroupStepProposal.objects.exists())
 

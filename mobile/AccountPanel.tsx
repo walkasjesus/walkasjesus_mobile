@@ -55,7 +55,7 @@ type Mode = 'login' | 'register' | 'forgot' | 'resend' | 'link';
 type Link = { action: 'verify' | 'reset'; uid: string; token: string };
 type Session = { token: string; userId: number | null };
 type Profile = { name: string; email: string; phone: string };
-type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'connectionError' | 'nameRequired' | 'profileSaveError' | 'termsRequired' | 'localLogout' | 'deleted' | 'deletedPending';
+type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'registered' | 'connectionError' | 'nameRequired' | 'profileSaveError' | 'termsRequired' | 'localLogout' | 'deleted' | 'deletedPending';
 
 const storageKey = 'walkasjesus-session';
 const messages = {
@@ -70,6 +70,9 @@ const messages = {
     link: 'Enter confirmation link', linkLabel: 'Paste the confirmation or password reset link',
     send: 'Send', confirm: 'Continue', logout: 'Sign out', signedIn: 'Signed in',
     sent: 'If the account is eligible, an email has been sent.',
+    registered: 'If the account can be created, a confirmation link has been sent to {email}.',
+    onboarding: 'Welcome! You can create a new group or ask to join an existing group.',
+    onboardingError: 'The welcome could not be loaded or saved. Press OK to try again.',
     devMail: 'Development: the email appears in the app backend log.',
     confirmed: 'Your email is confirmed. You can now sign in.',
     reset: 'Your password has been changed. You can now sign in.',
@@ -103,6 +106,9 @@ const messages = {
     link: 'Bevestigingslink invoeren', linkLabel: 'Plak de bevestigingslink of wachtwoordherstellink',
     send: 'Versturen', confirm: 'Doorgaan', logout: 'Uitloggen', signedIn: 'Ingelogd',
     sent: 'Als het account hiervoor in aanmerking komt, is een e-mail verstuurd.',
+    registered: 'Als het account kan worden aangemaakt, is een bevestigingslink gestuurd naar {email}.',
+    onboarding: 'Welkom! Je kunt een nieuwe groep aanmaken of vragen om je bij een bestaande groep te voegen.',
+    onboardingError: 'Het welkom kon niet worden geladen of opgeslagen. Druk op OK om het opnieuw te proberen.',
     devMail: 'Ontwikkelomgeving: de e-mail staat in het log van de appbackend.',
     confirmed: 'Je e-mailadres is bevestigd. Je kunt nu inloggen.',
     reset: 'Je wachtwoord is gewijzigd. Je kunt nu inloggen.',
@@ -222,6 +228,10 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
   const [sessionReady, setSessionReady] = useState(Platform.OS === 'web');
   const [incomingInvitation, setIncomingInvitation] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>('');
+  const [registrationEmail, setRegistrationEmail] = useState('');
+  const [onboarding, setOnboarding] = useState<{ token: string; status: 'pending' | 'error' } | null>(null);
+  const [onboardingAttempt, setOnboardingAttempt] = useState(0);
+  const onboardingBusy = useRef(false);
   const [busy, setBusy] = useState(Platform.OS !== 'web');
   const [navigation, setNavigation] = useState<GroupNavigation | null>(null);
   const [navigationError, setNavigationError] = useState(false);
@@ -243,6 +253,43 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
   sessionToken.current = session?.token ?? null;
   const previousSection = useRef(section);
   const previousJump = useRef(requestJump);
+
+  useEffect(() => {
+    let active = true;
+    setOnboarding(null);
+    if (session) {
+      const token = session.token;
+      request('onboarding', null, language, token, 'GET').then((value) => {
+        if (!value || typeof value !== 'object' || !('pending' in value) || typeof value.pending !== 'boolean') {
+          throw new Error('Invalid onboarding response');
+        }
+        if (active && value.pending) setOnboarding({ token, status: 'pending' });
+      }).catch((error) => {
+        console.warn('Account welcome could not be loaded:', error);
+        if (active) setOnboarding({ token, status: 'error' });
+      });
+    }
+    return () => { active = false; };
+  }, [session, language, onboardingAttempt]);
+
+  async function closeOnboarding() {
+    if (!session || !onboarding || onboarding.token !== session.token || onboardingBusy.current) return;
+    if (onboarding.status === 'error') {
+      setOnboardingAttempt((value) => value + 1);
+      return;
+    }
+    const token = session.token;
+    onboardingBusy.current = true;
+    try {
+      await request('onboarding', null, language, token);
+      if (sessionToken.current === token) setOnboarding(null);
+    } catch (error) {
+      console.warn('Account welcome could not be acknowledged:', error);
+      if (sessionToken.current === token) setOnboarding({ token, status: 'error' });
+    } finally {
+      onboardingBusy.current = false;
+    }
+  }
 
   useEffect(() => {
     const openingGroups = section === 'groups' && previousSection.current !== 'groups';
@@ -477,7 +524,10 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
         const path = mode === 'register' ? 'register' : mode === 'forgot' ? 'forgot-password' : 'resend-confirmation';
         await request(path, { email, ...(mode === 'register' ? { password, name, ...registrationTerms } : {}) }, language);
         setPassword('');
-        setMessage('sent');
+        if (mode === 'register') {
+          setRegistrationEmail(email.trim());
+          setMessage('registered');
+        } else setMessage('sent');
       }
     } catch (error) {
       setMessage(error instanceof ConnectionError ? 'connectionError' : 'error');
@@ -566,11 +616,18 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
     <>
     {pendingSession && !session ? <TermsAgreement key={pendingSession.token} language={language} token={pendingSession.token}
       onAccepted={() => setAcceptedToken(pendingSession.token)} onDecline={() => void logout()} /> : null}
+    <FeedbackDialog language={language} message={session && onboarding?.token === session.token
+      ? onboarding.status === 'pending' ? t.onboarding : t.onboardingError : ''} onClose={() => void closeOnboarding()} />
     <View style={[styles.panel, section !== 'account' && styles.hidden]}>
       <Text accessibilityRole="header" style={styles.heading}>
         {session && mode !== 'link' ? t.account : t[mode]}
       </Text>
-      <FeedbackDialog language={language} message={message ? t[message] : ''} onClose={() => setMessage('')} />
+      <FeedbackDialog language={language}
+        message={message === 'registered' ? `${t.registered.replace('{email}', registrationEmail)}${__DEV__ ? `\n\n${t.devMail}` : ''}` : message ? t[message] : ''}
+        onClose={() => {
+          if (message === 'registered') setMode('link');
+          setMessage('');
+        }} />
       {__DEV__ && message === 'sent' ? <Text style={styles.description}>{t.devMail}</Text> : null}
       {busy ? <Text>{t.waiting}</Text> : null}
       {session && mode !== 'link' ? (

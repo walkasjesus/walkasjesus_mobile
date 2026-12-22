@@ -35,7 +35,7 @@ from core.group_step_media import (
     GroupMediaYouTubePreviewView, GroupStepMediaView, MediaSubmissionView,
 )
 from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, StepConversationView
-from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, ResetPasswordView, SendAccountLinkView
+from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountOnboardingView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, ResetPasswordView, SendAccountLinkView
 from core.private_conversations import PrivateConversationListView, PrivateMessageImageView, PrivateMessagesView, PrivateReadView, PrivateRecipientsView, PrivateSearchView
 from core.question_review import QuestionSubmissionListView, QuestionSubmissionRefreshView
 from core.groups import (
@@ -73,6 +73,7 @@ urlpatterns = [
     path('api/v1/accounts/confirm/', ConfirmEmailView.as_view(), name='confirm-email'),
     path('api/v1/accounts/login/', LoginView.as_view(), name='login'),
     path('api/v1/accounts/logout/', LogoutView.as_view(), name='logout'),
+    path('api/v1/accounts/onboarding/', AccountOnboardingView.as_view(), name='account-onboarding'),
     path('api/v1/accounts/profile/', AccountProfileView.as_view(), name='account-profile'),
     path('api/v1/accounts/appearance/', AccountAppearanceView.as_view(), name='account-appearance'),
     path('api/v1/accounts/avatars/', AccountAvatarsView.as_view(), name='account-avatars'),

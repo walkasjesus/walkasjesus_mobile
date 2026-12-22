@@ -1,11 +1,50 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
+from pathlib import Path
 from unittest.mock import patch
 
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 
+from config import settings as config_settings
 from core.kjv import _available, _client_ip
 from core.models import ActiveCatalog
 from core.tests import catalog
+
+
+class KJVLocalSettingsTests(SimpleTestCase):
+    def test_local_settings_override_environment_and_invalid_file_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'config'
+            config.mkdir()
+            (config / '__init__.py').touch()
+            shutil.copyfile(config_settings.__file__, config / 'settings.py')
+            environment = os.environ.copy()
+            environment.update(KJV_BIBLE_PATH='env-bible', KJV_GEOIP_DATABASE='env-geo', DJANGO_DEBUG='1')
+            command = [sys.executable, '-c', (
+                'import json; from config import settings; '
+                'print(json.dumps([settings.KJV_BIBLE_PATH, settings.KJV_GEOIP_DATABASE]))'
+            )]
+
+            def read_settings():
+                return subprocess.run(command, cwd=directory, env=environment, capture_output=True, text=True)
+
+            result = read_settings()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), ['env-bible', 'env-geo'])
+            local = config / 'local_settings.py'
+            local.write_text("KJV_BIBLE_PATH = 'local-bible'\nKJV_GEOIP_DATABASE = 'local-geo'\n", encoding='utf-8')
+            result = read_settings()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), ['local-bible', 'local-geo'])
+            local.write_text("KJV_BIBLE_PATH = 'local-bible'\n", encoding='utf-8')
+            result = read_settings()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('ImportError', result.stderr)
 
 
 @override_settings(KJV_BIBLE_PATH='/private/kjv.json', KJV_GEOIP_DATABASE='/private/country.mmdb')

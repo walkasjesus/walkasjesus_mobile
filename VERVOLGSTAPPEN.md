@@ -5,6 +5,24 @@
 Deze ontwikkelronde sluit af met een **ontwikkelprototype**, geen openbare
 release. Stap 02 is **nog niet klaar**.
 
+### Accountwelkom en groepsstappen
+
+- Na registratie vermeldt de popup het opgegeven e-mailadres en opent daarna
+  het scherm voor de bevestigingslink. De formulering blijft voor bestaande
+  accounts bewust algemeen. Nieuwe accounts zien na hun eerste aanmelding een
+  welkom over groepen aanmaken en erbij aansluiten. Bevestiging wordt per
+  account bewaard; bestaande accounts krijgen deze melding niet alsnog.
+- Actieve groepsleden kunnen voordrachten selecteren en starten. De lijst
+  toont stapillustraties en sluit afgeronde stappen uit bij het zoeken.
+  Het oude vrije veld voor aantal deelnemers verdwijnt uit de app; bestaande
+  gegevens en het API-veld blijven behouden voor compatibiliteit.
+- Backendmigratie 0038 voegt een standaard uitgeschakelde welkomststatus toe
+  en is toegepast op de lokale ontwikkelomgeving.
+- Gecontroleerd: 44 gerichte backendtests, 65 clienttests, TypeScript en
+  web-/Android-/iOS-exports. De account- en groepsschermen zijn met fictieve
+  gegevens in de browser bekeken op 320 en 1280 pixels; fysieke toestellen
+  zijn niet gecontroleerd.
+
 ### Groepsmedia en groepen ontdekken
 
 - Bij groepsmedia kan de maker van de bron worden ingevuld; deze wordt ook
@@ -109,7 +127,7 @@ release. Stap 02 is **nog niet klaar**.
   stapinhoud bekijken. In een geïsoleerde browserproef doorliepen twee fictieve
   accounts de uitnodiging, goedkeuring en afronding; de laatste leider kon
   niet vertrekken. Nederlandse en Engelse weergave zijn bekeken.
-- Groepen kunnen kenmerken, doelgroep, aantal deelnemers, doel en een
+- Groepen kunnen kenmerken, doelgroep, maximale groepsgrootte, doel en een
   favoriete stap met illustratie instellen. Vindbare groepen zijn te filteren
   op frequentie, dag en dagdeel; een vrij ontmoetingsmoment is een alternatief
   en verschijnt niet in die filters. Deze gegevens zijn bij vindbare groepen
@@ -654,8 +672,13 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    Start daarna de backend, ook als je geen sleutel gebruikt:
 
    ```sh
-   .venv/bin/python manage.py runserver 127.0.0.1:8001
+   ./run_server.sh
    ```
+
+   Dit script start alleen de mobiele backend op `127.0.0.1:8001`, los van
+   het website-startscript. Een ander adres kun je meegeven, bijvoorbeeld
+   `./run_server.sh 127.0.0.1:8002`. Migraties en initialisatie worden niet
+   automatisch uitgevoerd.
 
    Bevestigings- en herstelmails verschijnen in deze terminal; er wordt geen
    echte mail verstuurd. De links bevatten geheime tokens: deel ze niet en
@@ -755,6 +778,17 @@ het starten van de backend:
 export KJV_BIBLE_PATH=/absoluut/pad/naar/kjv.json
 export KJV_GEOIP_DATABASE=/absoluut/pad/naar/GeoLite2-Country.mmdb
 ```
+
+Of maak het Git-genegeerde bestand `backend/config/local_settings.py` met:
+
+```python
+KJV_BIBLE_PATH = '/absoluut/pad/naar/kjv.json'
+KJV_GEOIP_DATABASE = '/absoluut/pad/naar/GeoLite2-Country.mmdb'
+```
+
+De backend laadt beide instellingen automatisch, ook bij andere startmethoden.
+Dit bestand heeft voorrang op de omgevingsvariabelen en moet beide instellingen
+bevatten. Gebruik uitsluitend een vertrouwd lokaal bestand.
 
 Zonder deze bestanden, bij verouderde database, bij een onbekend land of in
 het VK wordt KJV niet aangeboden. Privé- en localhostadressen zijn niet

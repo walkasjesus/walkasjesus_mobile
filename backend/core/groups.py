@@ -610,7 +610,7 @@ class SelectStepProposalsView(APIView):
     @transaction.atomic
     def post(self, request, group_id):
         group = get_object_or_404(StudyGroup.objects.select_for_update(), pk=group_id)
-        active_membership(group, request.user, leader=True)
+        active_membership(group, request.user)
         serializer = ProposalSelectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         step_ids = serializer.validated_data['step_ids']

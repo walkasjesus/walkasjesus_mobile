@@ -1,4 +1,4 @@
-import { parseStep } from './catalog.ts';
+import { parseStep, searchSteps } from './catalog.ts';
 import type { Language, Step } from './catalog';
 
 export type Group = {
@@ -37,6 +37,10 @@ export type Treatment = {
   completed_at: string | null;
   content: Record<Language, Step>;
 };
+export function searchNewGroupSteps(steps: Step[], treatments: Treatment[], query: string): Step[] {
+  const completed = new Set(treatments.filter((item) => item.completed_at !== null).map((item) => item.step_id));
+  return searchSteps(steps.filter((step) => !completed.has(step.id)), query);
+}
 export type GroupNavigation = {
   last_group_id: number | null;
   pending_count: number;

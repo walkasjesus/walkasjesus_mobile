@@ -80,6 +80,31 @@ class AccountWorkflowTests(TestCase):
             'uid': 'bm90LWEtbnVtYmVy', 'token': 'bad', 'password': 'Another-correct-horse-42!',
         }, format='json').status_code, 400)
 
+    def test_onboarding_is_private_persistent_and_acknowledged(self):
+        url = '/api/v1/accounts/onboarding/'
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.register()
+        self.confirm()
+        token = self.login().data['token']
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token)
+        response = self.client.get(url)
+        self.assertEqual(response.data, {'pending': True})
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertEqual(self.client.get(url).data, {'pending': True})
+        self.assertEqual(self.client.post('/api/v1/accounts/logout/').status_code, 204)
+        self.client.credentials()
+        token = self.login().data['token']
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token)
+        self.assertEqual(self.client.get(url).data, {'pending': True})
+        self.assertEqual(self.client.post(url).status_code, 204)
+        self.assertEqual(self.client.post(url).status_code, 204)
+        self.assertEqual(self.client.get(url).data, {'pending': False})
+        self.client.post('/api/v1/accounts/logout/')
+        self.client.credentials()
+        token = self.login().data['token']
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token)
+        self.assertEqual(self.client.get(url).data, {'pending': False})
+
     def test_registration_requires_nonempty_name(self):
         for name in (None, '', '   ', 'x' * 151):
             data = {'email': self.email, 'password': self.password}

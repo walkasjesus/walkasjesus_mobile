@@ -138,7 +138,7 @@ class RegisterView(APIView):
         try:
             with transaction.atomic():
                 user.save()
-                AccountEmail.objects.create(user=user, normalized_email=email)
+                AccountEmail.objects.create(user=user, normalized_email=email, onboarding_pending=True)
                 TermsAcceptance.objects.create(user=user, version=CURRENT_TERMS, language=terms_language(request))
                 send_account_email(user, 'verify', request_language(request))
         except IntegrityError:
@@ -193,6 +193,22 @@ class LogoutView(APIView):
     def post(self, request):
         if isinstance(request.auth, Token):
             request.auth.delete()
+        return Response(status=204)
+
+
+class AccountOnboardingView(APIView):
+    permission_classes = [AcceptedTerms]
+
+    def get(self, request):
+        account = get_object_or_404(AccountEmail, user=request.user)
+        response = Response({'pending': account.onboarding_pending})
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    def post(self, request):
+        account = get_object_or_404(AccountEmail, user=request.user)
+        account.onboarding_pending = False
+        account.save(update_fields=['onboarding_pending'])
         return Response(status=204)
 
 
