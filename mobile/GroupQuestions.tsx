@@ -15,9 +15,9 @@ import { useOffline } from './useOffline';
 import type { ReportTarget } from './privacyData';
 
 const copy = {
-  en: { actions: 'Question actions', edit: 'Edit', remove: 'Delete', save: 'Save', cancel: 'Cancel',
+  en: { actions: 'Question actions', edit: 'Edit', remove: 'Delete', removeQuestion: 'Delete question', save: 'Save', cancel: 'Cancel',
     input: 'Edit question', confirm: 'Delete this question? Former members may retain their permitted historical version.' },
-  nl: { actions: 'Vraagacties', edit: 'Bewerken', remove: 'Verwijderen', save: 'Opslaan', cancel: 'Annuleren',
+  nl: { actions: 'Vraagacties', edit: 'Bewerken', remove: 'Verwijderen', removeQuestion: 'Vraag verwijderen', save: 'Opslaan', cancel: 'Annuleren',
     input: 'Vraag bewerken', confirm: 'Deze vraag verwijderen? Oud-leden kunnen hun toegestane historische versie behouden.' },
 } as const;
 
@@ -72,15 +72,22 @@ export default function GroupQuestions({ context, language, revision, unread, on
     {error || avatars.error ? <Pressable accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)}>
       <Text accessibilityRole="alert" style={styles.error}>{language === 'nl' ? 'Groepsvragen of avatars laden mislukt. Opnieuw proberen.' : 'Questions or avatars could not be loaded. Try again.'}</Text>
     </Pressable> : null}
-    {items.map((item) => <Pressable key={item.id} style={styles.question} disabled={busy}
-      accessibilityRole="button" accessibilityLabel={`${item.text}. ${t.actions}`}
-      onLongPress={() => setActions(item)} onAccessibilityAction={() => setActions(item)}
-      accessibilityActions={[{ name: 'activate', label: t.actions }]}
-      onPress={(event) => { if ('detail' in event.nativeEvent && event.nativeEvent.detail === 0) setActions(item); }}>
-      <Avatar name={item.name} data={avatars.values[item.user_id]} />
-      <View style={styles.content}><Text style={styles.author}>{item.name || (language === 'nl' ? 'Groepslid' : 'Group member')}</Text>
-        <Text>{item.text}</Text></View>
-    </Pressable>)}
+    {items.map((item) => <View key={item.id} style={styles.question}>
+      <Pressable style={styles.questionContent} disabled={busy}
+        accessibilityRole="button" accessibilityLabel={`${item.text}. ${t.actions}`}
+        onLongPress={() => setActions(item)} onAccessibilityAction={() => setActions(item)}
+        accessibilityActions={[{ name: 'activate', label: t.actions }]}
+        onPress={(event) => { if ('detail' in event.nativeEvent && event.nativeEvent.detail === 0) setActions(item); }}>
+        <Avatar name={item.name} data={avatars.values[item.user_id]} />
+        <View style={styles.content}><Text style={styles.author}>{item.name || (language === 'nl' ? 'Groepslid' : 'Group member')}</Text>
+          <Text>{item.text}</Text></View>
+      </Pressable>
+      {item.can_delete && !offline.offline ? <Pressable accessibilityRole="button"
+        accessibilityLabel={`${t.removeQuestion}: ${item.text}`} accessibilityState={{ disabled: busy }}
+        disabled={busy} style={styles.remove} onPress={() => setDeleteId(item.id)}>
+        <Text style={styles.removeText} accessible={false}>×</Text>
+      </Pressable> : null}
+    </View>)}
     {actions ? <MessageActions language={language} onClose={() => setActions(null)} actions={[
       ...(actions.own && !offline.offline ? [{ label: t.edit, onPress: () => { setEditing(actions); setText(actions.text); setActions(null); } }] : []),
       ...(actions.can_delete && !offline.offline ? [{ label: t.remove, onPress: () => { setDeleteId(actions.id); setActions(null); } }] : []),
@@ -107,6 +114,9 @@ export default function GroupQuestions({ context, language, revision, unread, on
 const styles = StyleSheet.create({
   list: { gap: 10 }, title: { color: theme.heading, fontWeight: '700' },
   question: { flexDirection: 'row', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderColor: theme.line },
+  questionContent: { flex: 1, minWidth: 0, flexDirection: 'row', gap: 10 },
+  remove: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
+  removeText: { color: theme.error, fontSize: 26, fontWeight: '700' },
   content: { flex: 1, minWidth: 0 }, author: { color: theme.muted, fontSize: 12 }, error: { color: theme.error },
   backdrop: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.35)' },
   editor: { padding: 15, backgroundColor: theme.surface, borderRadius: 10, gap: 10 },

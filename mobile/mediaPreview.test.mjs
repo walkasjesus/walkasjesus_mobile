@@ -1,8 +1,83 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseYoutubePreview, youtubePreviewUrl, youtubeVideoId } from './youtubePreview.ts';
+import { linkDetails } from './linkPreviewData.ts';
+import { parseGuestMusicSettings, parseMediaPreferences, parseStepSongs, selectedSongProvider, songSources } from './songs.ts';
 
 const id = 'M7lc1UVf-VE';
+const spotifyId = '7makk4oTQel546B0PZlDM5';
+
+test('song alternatives retain source identity and do not mix changed or historical metadata', () => {
+  const song = { title: 'Example', author: 'Artist', url: `https://youtu.be/${id}`, type: 'song', language: 'en', sourceIndex: 5 };
+  const spotify_url = `https://open.spotify.com/track/${spotifyId}`;
+  const data = parseStepSongs({ songs: [{ url: song.url, title: song.title, author: song.author, status: 'matched', spotify_url }],
+    playlist_url: `https://open.spotify.com/playlist/${spotifyId}`, pending: false, sync_error: false });
+  assert.deepEqual(songSources(song, data), { youtube: song.url, spotify: spotify_url });
+  assert.equal(songSources({ ...song, title: 'Different historical title' }, data).spotify, null);
+  assert.equal(songSources({ ...song, author: 'Other artist' }, data).spotify, null);
+  assert.equal(songSources({ ...song, author: undefined }, data).spotify, spotify_url);
+  assert.equal(songSources({ ...song, author: '' }, data).spotify, spotify_url);
+  assert.equal(songSources({ ...song, author: undefined }, {
+    ...data, songs: [...data.songs, { ...data.songs[0], author: 'Another artist' }],
+  }).spotify, null);
+  assert.equal(song.author, 'Artist');
+  assert.equal(songSources({ ...song, url: 'https://youtu.be/other-video' }, data).spotify, null);
+  assert.deepEqual(songSources({ ...song, url: spotify_url }, null), { youtube: null, spotify: spotify_url });
+  assert.equal(songSources({ ...song, url: spotify_url }, { ...data,
+    songs: [{ ...data.songs[0], url: spotify_url, status: 'unavailable', spotify_url: null }] }).spotify, null);
+  assert.deepEqual(parseMediaPreferences({ song_provider: 'spotify', spotify_embed_allowed: true }),
+    { song_provider: 'spotify', spotify_embed_allowed: true });
+  assert.throws(() => parseMediaPreferences({ song_provider: 'unknown', spotify_embed_allowed: true }));
+  assert.throws(() => parseMediaPreferences({ song_provider: 'spotify', spotify_embed_allowed: false }));
+  assert.throws(() => parseStepSongs({ ...data, songs: [{ ...data.songs[0], spotify_url: 'https://evil.example/track/1' }] }));
+  assert.throws(() => parseStepSongs({ ...data, songs: [{ ...data.songs[0], status: 'no_match' }] }));
+});
+
+test('guest music settings require explicit device permission and reject corrupt saved settings', () => {
+  assert.deepEqual(parseGuestMusicSettings(null), { song_provider: 'youtube', spotify_allowed: false });
+  assert.deepEqual(parseGuestMusicSettings('{"song_provider":"spotify","spotify_allowed":true}'),
+    { song_provider: 'spotify', spotify_allowed: true });
+  for (const value of ['invalid', 'null', '{}', '{"song_provider":"spotify","spotify_allowed":"true"}',
+    '{"song_provider":["spotify"],"spotify_allowed":true}', '{"song_provider":"other","spotify_allowed":true}']) {
+    assert.throws(() => parseGuestMusicSettings(value));
+  }
+});
+test('an unavailable provider falls back without changing the saved preference', () => {
+  const preference = 'spotify';
+  assert.equal(selectedSongProvider(preference, { youtube: 'youtube-url', spotify: null }), 'youtube');
+  assert.equal(selectedSongProvider(preference, { youtube: 'youtube-url', spotify: 'spotify-url' }), 'spotify');
+  assert.equal(selectedSongProvider('youtube', { youtube: null, spotify: 'spotify-url' }), 'spotify');
+  assert.equal(selectedSongProvider(preference, { youtube: null, spotify: null }), null);
+});
+
+test('Spotify previews use canonical official embeds without tracking or private URL parameters', () => {
+  for (const kind of ['track', 'album', 'artist', 'playlist', 'episode', 'show']) {
+    for (const prefix of ['', 'intl-nl/', 'embed/']) {
+      assert.deepEqual(linkDetails(`https://open.spotify.com/${prefix}${kind}/${spotifyId}?si=tracking#private`), {
+        hostname: 'open.spotify.com', spotify: true,
+        embedUrl: `https://open.spotify.com/embed/${kind}/${spotifyId}`,
+      });
+    }
+  }
+});
+
+test('untrusted, unsupported and short links never become Spotify embeds', () => {
+  for (const url of [
+    `https://open.spotify.com.evil.example/track/${spotifyId}`,
+    `https://evil.example/track/${spotifyId}`,
+    `http://open.spotify.com/track/${spotifyId}`,
+    `https://open.spotify.com:8443/track/${spotifyId}`,
+    `https://open.spotify.com/track/${spotifyId}/extra`,
+    `https://open.spotify.com/unknown/${spotifyId}`,
+    'https://open.spotify.com/track/invalid', 'https://spotify.link/shortlink',
+  ]) assert.equal(linkDetails(url)?.embedUrl, null);
+  for (const url of ['not a URL', 'javascript:alert(1)', 'file:///etc/hosts',
+    `https://name:secret@open.spotify.com/track/${spotifyId}`]) assert.equal(linkDetails(url), null);
+  assert.equal(linkDetails('https://spotify.link/shortlink').spotify, true);
+  assert.deepEqual(linkDetails('https://example.org/blog?secret=hidden#heading'), {
+    hostname: 'example.org', spotify: false, embedUrl: null,
+  });
+});
 
 test('recognizes supported YouTube video links without accepting lookalike domains', () => {
   for (const url of [

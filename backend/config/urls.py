@@ -26,12 +26,14 @@ from core.moderation import ContentReportView, ReportAdministrationView
 from core.web_deletion import account_deletion_page
 from core.calendar import CalendarAnswerView, CalendarEntryView, CalendarView, GroupCalendarView
 from core.youtube import YouTubePreviewView
+from core.spotify import StepSongsView
+from core.accounts import AccountMediaPreferencesView
 from core.group_places import PlaceSearchView
 from core.group_map import GroupMapView
 from core.kjv import KJVAvailabilityView, KJVStepView
 from core.media_interactions import GroupQuestionShareView, MediaDiscussionView, MediaMessageImageView, MediaReadView, TreatmentProgressView
 from core.group_step_media import (
-    GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
+    GroupMediaDeleteView, GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
     GroupMediaYouTubePreviewView, GroupStepMediaView, MediaSubmissionView,
 )
 from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, StepConversationView
@@ -65,6 +67,7 @@ urlpatterns = [
     path('api/v1/groups/<int:group_id>/calendar/<int:entry_id>/', CalendarEntryView.as_view(), name='calendar-entry'),
     path('api/v1/groups/<int:group_id>/calendar/<int:entry_id>/answer/', CalendarAnswerView.as_view(), name='calendar-answer'),
     path('api/v1/media/youtube/<str:video_id>/', YouTubePreviewView.as_view(), name='youtube-preview'),
+    path('api/v1/steps/<int:step_id>/songs/', StepSongsView.as_view(), name='step-songs'),
     path('api/v1/bible/kjv/availability/', KJVAvailabilityView.as_view(), name='kjv-availability'),
     path('api/v1/bible/kjv/steps/<int:step_id>/', KJVStepView.as_view(), name='kjv-step'),
     path('api/v1/steps/<int:step_id>/question-proposals/', QuestionSubmissionListView.as_view(), name='question-proposals'),
@@ -75,6 +78,7 @@ urlpatterns = [
     path('api/v1/accounts/logout/', LogoutView.as_view(), name='logout'),
     path('api/v1/accounts/onboarding/', AccountOnboardingView.as_view(), name='account-onboarding'),
     path('api/v1/accounts/profile/', AccountProfileView.as_view(), name='account-profile'),
+    path('api/v1/accounts/media-preferences/', AccountMediaPreferencesView.as_view(), name='account-media-preferences'),
     path('api/v1/accounts/appearance/', AccountAppearanceView.as_view(), name='account-appearance'),
     path('api/v1/accounts/avatars/', AccountAvatarsView.as_view(), name='account-avatars'),
     path('api/v1/accounts/notification-preferences/', NotificationPreferencesView.as_view(), name='notification-preferences'),
@@ -124,6 +128,7 @@ urlpatterns = [
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/<int:message_id>/image/', MediaMessageImageView.as_view(), name='question-message-image'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/questions/read/', MediaReadView.as_view(), name='step-questions-read'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/', GroupStepMediaView.as_view(), name='group-step-media'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/', GroupMediaDeleteView.as_view(), name='group-media-delete'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:index>/discussion/', GroupMediaDiscussionView.as_view(), name='group-media-discussion'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:index>/discussion/<int:message_id>/image/', GroupMediaMessageImageView.as_view(), name='group-media-message-image'),
     path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:index>/read/', GroupMediaReadView.as_view(), name='group-media-read'),

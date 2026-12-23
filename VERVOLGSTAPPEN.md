@@ -5,6 +5,117 @@
 Deze ontwikkelronde sluit af met een **ontwikkelprototype**, geen openbare
 release. Stap 02 is **nog niet klaar**.
 
+### Spotify-tabjes en centrale playlists
+
+- Liederen krijgen een gezamenlijke YouTube-/Spotify-keuze voor de hele sectie
+  wanneer beide diensten beschikbaar zijn. Reacties, conceptreacties en voortgang blijven gedeeld.
+  Een tab kiezen bewaart de voorkeur bij het account; die is ook instelbaar via
+  **Account > Voorkeursdienst voor muziek**. Ontbreekt een dienst, dan wordt de
+  beschikbare getoond zonder de opgeslagen voorkeur te veranderen. Gasten
+  bewaren hun keuze alleen op het apparaat en kunnen de openbare playlistlink
+  zonder account openen.
+- Na expliciet akkoord op voorwaardenversie `2026-12-22-draft-6` en online
+  accountcontrole laden Spotify-players direct wanneer ze worden getoond,
+  zonder autoplay of herhaalde privacytekst. Dit geldt ook voor groepslinks.
+  Gasten kunnen na afzonderlijke eenmalige apparaattoestemming ook de player
+  laden en die toestemming intrekken. Voor akkoord en offline wordt geen player
+  geladen. Gastinstellingen en accountvoorkeuren blijven gescheiden.
+- Publieke auteurmetadata worden achterwaarts compatibel meegeexporteerd.
+  `sync_spotify` koppelt alleen exacte titel/artiest-overeenkomsten en kiest
+  met productgoedkeuring het eerste afspeelbare resultaat in Spotify-volgorde.
+  Dezelfde opname als op YouTube is niet gegarandeerd. De command onderhoudt
+  openbare playlists op een centraal beheeraccount. Playlistnamen
+  en beschrijvingen zijn Engels; de taal van de nummers blijft ongewijzigd.
+  Expliciet anders benoemde versies worden niet gekoppeld, tijdelijke fouten
+  niet opgeslagen als afwezigheid en bestaande playlistnummers niet verwijderd.
+  Een matchingbeleidsversie in de interne cachesleutel voorkomt hergebruik van
+  beslissingen uit het eerdere beleid dat meerdere uitvoeringen weigerde.
+- Installatie en autorisatie staan in README. De ontbrekende mobiele
+  voorkeurentabel veroorzaakte de laad-/opslagfout; migratie 0039 is met toestemming
+  op de lokale database uitgevoerd. Website-migraties 0047 en 0048 zijn ook
+  uitgevoerd. De website beheert nu PKCE, tokens, matching en playlists;
+  de mobiele backend alleen de accountvoorkeur en publieke leesproxy.
+  Spotify-configuratie is lokaal naar de private website-instellingen verplaatst.
+  De website gebruikt PKCE, geen Spotify Client Secret. De afzonderlijke
+  `SPOTIFY_TOKEN_KEY` is gevalideerd en behouden; de ingestelde markt is `NL`.
+  De lokale website-callback is geregistreerd en de beheerautorisatie is
+  geslaagd. Voor Personal API-toegang moet de eigenaar van de developer-app
+  Premium hebben; alleen een toegestane Premium-gebruiker toevoegen volstaat niet.
+- De actieve mobiele catalogus is met toestemming vanuit de openbare
+  website-export vernieuwd: alle 204 liederen hebben nu artiestmetadata.
+  Bestaande groepsmomentopnamen, gesprekken en privegegevens zijn niet gewijzigd.
+- Getest met fictieve gegevens: backendmatching, tokenrotatie, quota-afhandeling,
+  idempotente playlists, voorwaarden, accountisolatie en accountwissen; aparte
+  exporttests controleren het auteurveld. Browserchecks op 320 en 1280 pixels
+  controleren automatische previews, gedeelde reacties en voorkeur na opnieuw
+  inloggen. Spotify heeft op 320 pixels 300 pixels werkelijke breedte, zonder
+  pagina-overloop. Externe diensten zijn hierbij grotendeels nagebootst; het
+  officiele embedvoorbeeld is ook live bekeken. Een geldige embed-HTTP-status
+  bewijst geen beschikbaar nummer: Spotify kan een foutpagina binnen het iframe
+  tonen, daarom blijft de directe link aanwezig.
+- In de vorige ronde slaagden 77 backendtests, 14 website-exporttests, 70
+  clienttests, TypeScript en web-/iOS-/Android-exports. In deze ronde slaagden
+  23 gerichte mobiele backendtests, 24 website-/exporttests en 70 clienttests,
+  plus TypeScript, syntaxchecks, Django-checks en migratieconsistentie.
+  Dit controleert ook voorkeurbehoud, publieke toegang en de leesproxy zonder
+  doorsturen van accountgeheimen. Platformexports zijn niet opnieuw uitgevoerd.
+- Website-stappen en Wet van de Messias gebruiken tabjes met een
+  apparaatvoorkeur en eenmalige, intrekbare Spotify-toestemming; lessen niet.
+  Browserchecks in NL en EN op 320 en 1280 pixels controleren beide pagina's,
+  voorkeurbehoud na herladen, toetsenbordbediening, toestemming/intrekken en
+  een zichtbare opslagfout. De websiteplayer is op 320 pixels 292 pixels breed,
+  zonder horizontale overloop of pagina-JavaScriptfouten. Externe players zijn
+  nagebootst; dit bevestigt geen live Spotify-beschikbaarheid.
+- In de eerdere matchingronde zijn 11 gerichte websitetests en beide Python-syntaxchecks geslaagd
+  voor het nieuwe matchingbeleid. Met expliciete toestemming is stap 1 live
+  gesynchroniseerd: drie matches en een openbare playlist met Engelse naam.
+  De playlist is bij Spotify teruggelezen en bevat de drie geselecteerde
+  nummers; de draaiende website-API levert de drie matches en playlistlink
+  zonder pending- of syncfout. In die matchingronde is geen UI-code gewijzigd;
+  browser- en platformcontroles zijn toen niet opnieuw uitgevoerd.
+- De nieuwste UI-ronde plaatst op stappen en Wet van de Messias precies twee
+  knoppen rechts naast Liederen, in de bestaande studieknopstijl. De toestemming
+  staat onder de playlistlink met een opvallende inverted knop.
+  De mobiele songroute is nu openbaar; accountvoorkeuren blijven afgeschermd.
+  De actieve catalogus was al actueel: ontbrekende knoppen kwamen ook door
+  oude groepsversies zonder artiest. Met expliciete productgoedkeuring mag
+  alleen een unieke exacte URL/titel-match die weergave verrijken; een bekende
+  afwijkende artiest blijft geweigerd. Geen nieuwe import of wijziging van
+  momentopnamen, reacties of voortgang is nodig.
+- Voor deze UI-wijzigingen slaagden 11 gerichte websitetests, twee mobiele
+  backendtests, 19 clienttests, TypeScript en de JavaScript-syntaxcheck.
+  Browserchecks in NL en EN op 320 en 1280 pixels controleren de gezamenlijke
+  keuze en toestemming. Op beide websitepagina's staan de knoppen ook op
+  320 pixels naast de kop; de players zijn 292 pixels breed zonder overloop.
+  In de app zijn de gastplaylist, keuze, toestemming, intrekken, behoud na
+  herladen en zichtbare opslagfout gecontroleerd; de player is 300 pixels breed.
+  De lokale API's zijn echt gebruikt, externe players nagebootst. Dit bewijst
+  geen fysieke iOS-/Android-weergave of live afspelen. Platformexports zijn
+  deze UI-ronde niet opnieuw uitgevoerd.
+- De volledige catalogussynchronisatie en quota-acceptatie zijn nog niet
+  uitgevoerd. Fysieke toestellen, MariaDB-concurrentie en
+  juridische/publicatieacceptatie blijven open.
+
+### Eigen groepsvragen en linkkaarten
+
+- Eigen groepsvragen hebben rechts een rood verwijderkruisje met bevestiging.
+  Bestaande leidersrechten, servercontrole en toegestane archiefversies blijven
+  behouden; offline worden geen verwijderacties aangeboden.
+- Spotify-links tonen het officiele volledige logo en gebruiken nu de
+  automatische player volgens de voorwaarden hierboven.
+  De oorspronkelijke link blijft ook bij ontbrekende previews beschikbaar.
+  Website-/bloglinks tonen zoals gekozen alleen een lokale kaart met icoon,
+  ingevoerde titel en domeinnaam; er worden geen afbeeldingen of teksten opgehaald.
+- De vorige previewronde introduceerde voorwaardenversie `2026-12-22-draft-5`, in NL en EN. Bestaande
+  accounts moeten opnieuw akkoord gaan; oude teksten en akkoordbewijzen blijven
+  behouden. Zie README voor bronrechten en beperkingen.
+- In die vorige previewronde gecontroleerd: 52 gerichte backendtests, vier previewtests, TypeScript en
+  web-/iOS-/Android-bundels. Met fictieve gegevens zijn verwijderen/annuleren,
+  linkkaarten en de live Spotify-player in de browser gecontroleerd op 320 en
+  1280 pixels, in NL en EN. Spotify wordt niet vooraf geladen, de gedeelde URL
+  bevat geen trackingparameters en sluiten verwijdert het iframe.
+  Fysieke iOS-/Android-toestellen en MariaDB zijn niet getest.
+
 ### Accountwelkom en groepsstappen
 
 - Na registratie vermeldt de popup het opgegeven e-mailadres en opent daarna
@@ -348,16 +459,15 @@ release. Stap 02 is **nog niet klaar**.
   Ze tonen het type en de ingevoerde titel, en ondersteunen persoonlijke
   voortgang en dezelfde emoji, reacties, vragen en ongelezentellers als
   catalogusmedia. Discussies blijven bij herhaling van de stap beschikbaar;
-  voortgang geldt per behandeling. Actieve leden kunnen een eigen
-  voorbeeldafbeelding toevoegen, vervangen en verwijderen na bevestiging dat
-  zij die mogen delen. De server accepteert JPEG, PNG en WebP tot 1,5 MB,
-  verwijdert metadata en bewaart alleen de huidige verkleinde afbeelding.
-  Afbeeldingen zijn alleen zichtbaar binnen de toegestane historie. Vervangen
-  verwijdert de bestaande afbeelding ook als deze buiten die historie valt;
-  dit wordt vooraf gemeld. Een onzichtbare afbeelding kan niet afzonderlijk
-  worden verwijderd. De app
-  vraagt geen externe thumbnail of metadata op. Een link openen gaat naar
-  de externe aanbieder. Afbeeldingen gaan niet mee naar website-review.
+  voortgang geldt per behandeling. Bestaande voorbeeldafbeeldingen blijven
+  zichtbaar binnen de toegestane historie; de app biedt geen knoppen meer om
+  ze toe te voegen, wijzigen of verwijderen. YouTube-voorbeelden gebruiken
+  de bestaande previewdienst; een link openen gaat naar de externe aanbieder.
+  Afbeeldingen gaan niet mee naar website-review.
+  De groepsleider en degene die een item toevoegde kunnen het na bevestiging
+  definitief wissen, inclusief groepsreacties en afbeeldingen. Het wisjournaal
+  voorkomt herstel uit een oude database; een websitevoorstel of publieke
+  resource blijft bestaan. De app biedt geen melding voor groepsmedia meer.
   Werk voor deze functies eerst de backend en daarna de app bij.
   De rubriek staat aanvankelijk open en is ook vanuit het stapmenu bereikbaar;
   beide tonen de groepsafbeelding, of een algemeen groepsicoon als terugval.
@@ -366,8 +476,11 @@ release. Stap 02 is **nog niet klaar**.
   wordt die iedere 30 seconden ververst. Openstaande items hebben ook zelf een
   melding; de menuknop opent het nieuwste openstaande item, ook bij Shorts.
   Een lid kan ze afzonderlijk en met een rechtenverklaring voorstellen voor
-  website-review; alleen stapnummer, titel, URL, type en taal worden gedeeld.
-  De app toont de reviewstatus en een eventuele algemene afwijsreden. Een
+  website-review; alleen stapnummer, titel, auteur, URL, type en taal worden
+  gedeeld. De app toont de reviewstatus en een eventuele algemene afwijsreden.
+  De beoordelaar kan een andere publieke stap kiezen en een aparte toelichting
+  meegeven. Alleen de indiener en groepsleiders zien de toelichting en gewijzigde
+  publieke stap; interne reviewnotities blijven privé. Een
   goedgekeurde link wordt pas publiek na goedkeuring door de websitebeheerder.
   Shorts hebben een eigen horizontale reeks; bestaande WAJ-video's blijven
   zichtbaar, maar zijn geen keuze meer voor nieuwe groepslinks. Shorts-links
@@ -586,6 +699,13 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    .venv/bin/python -m pip install -r requirements.txt
    ```
 
+   Kopieer bij een nieuwe installatie `config/settings.py.example` naar
+   `config/settings.py`. Overschrijf een bestaand bestand niet. De gedeelde
+   instellingen staan in `config/base_settings.py`; het Git-genegeerde
+   `settings.py` importeert die en bevat lokale afwijkingen en sleutels.
+   Beperk de bestandsrechten tot de servergebruiker, bijvoorbeeld met
+   `chmod 600 config/settings.py`.
+
 2. Controleer eerst of `db.sqlite3` uitsluitend ontwikkeldata bevat. De volgende
    migraties wijzigen die database. Bekijk het plan en voer ze alleen uit als
    dit de bedoelde ontwikkelomgeving is. De nieuwe groepsvelden vereisen de
@@ -618,20 +738,20 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    stappen. Dat laatste commando weigert een bestaande catalogus te vervangen.
 
 3. Configureer voor website-review dezelfde afzonderlijke, willekeurige
-   `MOBILE_REVIEW_SERVICE_KEY` in de beveiligde omgevingen van website en
-   appbackend. Stel op de appbackend ook `MOBILE_REVIEW_WEBSITE_URL` in.
+   `MOBILE_REVIEW_SERVICE_KEY` bij de website en in het Git-genegeerde
+   `backend/config/settings.py`. Stel daar ook `MOBILE_REVIEW_WEBSITE_URL` in;
+   lokaal is dit `http://localhost:8000`.
    Gebruik HTTPS; alleen voor een lokale loopback-preview met DEBUG is HTTP
    toegestaan. Zonder deze instellingen melden reviewaanvragen een fout en
-   kunnen ze opnieuw worden geprobeerd. Plaats sleutels niet in bronbestanden,
-   Git of de chat. Controleer vóór gebruik het migratieplan van beide databases.
+   kunnen ze opnieuw worden geprobeerd. Plaats sleutels niet in gevolgde
+   bestanden, Git of de chat. Controleer vóór gebruik het migratieplan van beide
+   databases.
 
    Op deze ontwikkelmachine staat de lokale sleutel in
    `~/.config/walkasjesus/mobile-review-service-key` met bestandsrechten 600.
-   Laad bij een handmatige herstart in beide serverterminals de sleutel met
-   `export MOBILE_REVIEW_SERVICE_KEY="$(cat ~/.config/walkasjesus/mobile-review-service-key)"`.
-   Stel daarnaast in de appbackendterminal
-   `export MOBILE_REVIEW_WEBSITE_URL=http://localhost:8000` in voordat je de
-   server start. Gebruik deze lokale configuratie niet voor productie.
+   Omgevingsvariabelen blijven beschikbaar als alternatief; expliciete waarden
+   in `settings.py` hebben voorrang. Gebruik deze lokale configuratie niet voor
+   productie.
 
    Na het beoordelen van vragen kunnen gepubliceerde databasevertalingen
    afzonderlijk worden geëxporteerd en in een andere website-installatie
@@ -652,22 +772,21 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    alleen ververst die catalogus niet. Opschoning van eerder verzonden
    indienersgegevens gebruikt de privacyjobs en tombstones hierboven.
 
-   Configureer desgewenst de YouTube Data API-sleutel als omgevingsvariabele in
-   de backendterminal:
+   Configureer desgewenst de YouTube Data API-sleutel in het Git-genegeerde
+   `config/settings.py` of als omgevingsvariabele in de backendterminal:
 
    ```sh
    printf 'YouTube Data API-sleutel: '
-   read -rs YOUTUBE_DATA_API_KEY
+   read -rs YOUTUBE_API_KEY
    printf '\n'
-   export YOUTUBE_DATA_API_KEY
+   export YOUTUBE_API_KEY
    ```
 
    Gebruik een sleutel die beperkt is tot de YouTube Data API en waar mogelijk
-   tot het server-IP. Plaats hem niet in bronbestanden, Git, Expo-variabelen of
-   de chat. Zonder sleutel blijven videolinks bruikbaar maar zijn previews niet
-   beschikbaar. Voor permanent beheer gebruik je een beveiligde
-   serveromgeving of secrets-manager; de variabele blijft in deze terminal en
-   wordt doorgegeven aan processen die daaruit worden gestart.
+   tot het server-IP. Plaats hem niet in gevolgde bestanden, Git,
+   Expo-variabelen of de chat. Zonder sleutel blijven videolinks bruikbaar maar
+   zijn previews niet beschikbaar. Een omgevingsvariabele blijft in deze
+   terminal en wordt doorgegeven aan processen die daaruit worden gestart.
 
    Start daarna de backend, ook als je geen sleutel gebruikt:
 
@@ -779,16 +898,13 @@ export KJV_BIBLE_PATH=/absoluut/pad/naar/kjv.json
 export KJV_GEOIP_DATABASE=/absoluut/pad/naar/GeoLite2-Country.mmdb
 ```
 
-Of maak het Git-genegeerde bestand `backend/config/local_settings.py` met:
+Of configureer beide waarden in het Git-genegeerde
+`backend/config/settings.py`:
 
 ```python
 KJV_BIBLE_PATH = '/absoluut/pad/naar/kjv.json'
 KJV_GEOIP_DATABASE = '/absoluut/pad/naar/GeoLite2-Country.mmdb'
 ```
-
-De backend laadt beide instellingen automatisch, ook bij andere startmethoden.
-Dit bestand heeft voorrang op de omgevingsvariabelen en moet beide instellingen
-bevatten. Gebruik uitsluitend een vertrouwd lokaal bestand.
 
 Zonder deze bestanden, bij verouderde database, bij een onbekend land of in
 het VK wordt KJV niet aangeboden. Privé- en localhostadressen zijn niet

@@ -82,6 +82,8 @@ def validate_catalog(document):
                     or not all(isinstance(medium.get(key), str) and medium[key].strip()
                                for key in ('title', 'type', 'language'))):
                 raise ValueError(f'Step {step["id"]} has invalid media.')
+            if 'author' in medium and not isinstance(medium['author'], str):
+                raise ValueError(f'Step {step["id"]} has an invalid media author.')
             if 'id' in medium:
                 try:
                     identity = medium['id']

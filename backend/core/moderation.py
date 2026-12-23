@@ -20,7 +20,7 @@ from core.terms import AcceptedTerms
 
 
 class ReportSerializer(serializers.Serializer):
-    kind = serializers.ChoiceField(choices=tuple(CONTENT_MODELS))
+    kind = serializers.ChoiceField(choices=tuple(kind for kind in CONTENT_MODELS if kind != 'group_media'))
     id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
     reason = serializers.ChoiceField(choices=('harassment', 'privacy', 'rights', 'spam', 'other'))
     explanation = serializers.CharField(max_length=1000, allow_blank=True, default='')

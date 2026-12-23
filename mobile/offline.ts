@@ -36,8 +36,10 @@ function metadata(value: unknown): value is Metadata {
     typeof value.syncedAt === 'number' && Number.isFinite(value.syncedAt) && typeof value.appAdmin === 'boolean';
 }
 function cacheable(path: string, token: string | null) {
+  if (/^steps\/\d+\/songs\/(?:\?|$)/.test(path)) return false;
   if (/^(?:bible\/|media\/youtube\/|admin\/)/.test(path)) return false;
   if (/^groups\/\d+\/treatments\/\d+\/group-media\/\d+\/youtube\/(?:\?|$)/.test(path)) return false;
+  if (/^groups\/\d+\/treatments\/\d+\/group-media\/\d+\/review\/(?:\?|$)/.test(path)) return false;
   return path === 'catalog/' || path.startsWith('groups/') ||
     (!!token && /^(?:accounts\/|private-conversations\/|calendar\/)/.test(path));
 }

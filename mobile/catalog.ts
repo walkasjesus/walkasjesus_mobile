@@ -3,7 +3,7 @@ export const bibleIds = ['openvertaling', 'openvertaling-parafrase', 'statenvert
 export type BibleId = typeof bibleIds[number];
 type LocalText = { text: string; fallback: boolean };
 export type Reference = LocalText & { kind: string; passages: Record<BibleId, string | null> | null };
-export type Medium = { title: string; type: string; language: string; url: string; sourceIndex: number };
+export type Medium = { title: string; author?: string; type: string; language: string; url: string; sourceIndex: number };
 type Drawing = { url: string; author: string };
 export type Step = {
   id: number;
@@ -90,10 +90,12 @@ export function parseStep(item: unknown, language: Language): Step {
   const media = item.media.map((medium: unknown, sourceIndex: number): Medium => {
     if (!object(medium) || typeof medium.title !== 'string' || !medium.title.trim() ||
         typeof medium.type !== 'string' || !medium.type.trim() ||
-        typeof medium.language !== 'string' || !medium.language.trim()) {
+        typeof medium.language !== 'string' || !medium.language.trim() ||
+        (medium.author !== undefined && typeof medium.author !== 'string')) {
       throw new Error('Invalid media');
     }
-    return { title: medium.title, type: medium.type, language: medium.language, url: webUrl(medium.url), sourceIndex };
+    return { title: medium.title, author: medium.author ?? '', type: medium.type, language: medium.language,
+      url: webUrl(medium.url), sourceIndex };
   }).filter((medium: Medium) => ['any', 'unknown', 'en', language].includes(medium.language.toLowerCase()));
   let drawing: Drawing | null = null;
   if (item.drawing != null) {

@@ -45,6 +45,17 @@ test('prepares both languages from the same catalog', () => {
   assert.deepEqual(steps.nl[0].media.map((item) => item.title), ['Dutch', 'English']);
 });
 
+test('reads optional public song artists while preserving source indices and old catalogs', () => {
+  const input = document();
+  assert.equal(parseCatalog(input, 'en')[0].media[0].author, '');
+  input.steps[0].media[1].author = 'Example artist';
+  const medium = parseCatalog(input, 'en')[0].media[0];
+  assert.equal(medium.author, 'Example artist');
+  assert.equal(medium.sourceIndex, 1);
+  input.steps[0].media[1].author = 42;
+  assert.throws(() => parseCatalog(input, 'en'));
+});
+
 test('rejects duplicate steps, missing translations and unsafe links', () => {
   const duplicate = document();
   duplicate.steps[76].id = 1;

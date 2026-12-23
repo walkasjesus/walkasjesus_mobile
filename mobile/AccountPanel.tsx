@@ -9,6 +9,7 @@ import FeedbackDialog from './FeedbackDialog';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
 import { NotificationSettings } from './notifications';
+import { SongSettings } from './SongSettings';
 import PrivacySettings from './PrivacySettings';
 import MessagesPanel from './MessagesPanel';
 import type { PrivateReplyRequest } from './PrivateReplyNavigation';
@@ -678,6 +679,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
               if (sessionToken.current === session.token) setAppearance(value);
             }} /> : null}
           <NotificationSettings language={language} />
+          <SongSettings language={language} />
           {profile ? <ContactSettings token={session.token} language={language} phone={profile.phone}
             onChange={(phone) => {
               if (sessionToken.current === session.token) setProfile((current) => current && { ...current, phone });

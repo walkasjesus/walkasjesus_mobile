@@ -21,6 +21,13 @@ class AccountContact(models.Model):
     phone = models.CharField(max_length=32, blank=True)
 
 
+class AccountMediaPreferences(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='media_preferences')
+    song_provider = models.CharField(max_length=7, default='youtube', choices=[
+        ('youtube', 'YouTube'), ('spotify', 'Spotify'),
+    ])
+
+
 class AccountLifecycle(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='lifecycle')
     storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)

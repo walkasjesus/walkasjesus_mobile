@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { Language } from './catalog';
 import { groupRequest, GroupRequestError } from './groups';
 import { interactionPath, parseMediaSummary } from './mediaInteractions';
@@ -9,6 +9,7 @@ import { sectionIcons } from './mediaIcons';
 import CompletionControls from './CompletionControls';
 import MediaDiscussion from './MediaDiscussion';
 import GroupMediaPreview from './GroupMediaPreview';
+import { linkDetails } from './linkPreviewData';
 import GroupIcon from './GroupIcon';
 import FeedbackDialog from './FeedbackDialog';
 import { interactionStyles } from './interactionStyles';
@@ -16,17 +17,15 @@ import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
 import { CheckIndicator } from './StatusIndicators';
 import { useNotificationSettings } from './notifications';
-import ReportContribution from './ReportContribution';
-import type { ReportTarget } from './privacyData';
 import { useOffline } from './useOffline';
 
-type Props = { context: InteractionContext; language: Language; openLink: (url: string) => void;
+type Props = { context: InteractionContext; stepId: number; language: Language; openLink: (url: string) => void;
   groupDrawing: string | null; onPendingChange: (count: number | null) => void;
   jumpRequest: number; onJumpToOffset: (offset: number) => void; canWrite?: boolean };
 type ItemBase = { id: number; title: string; author: string; url: string; media_type: string; language: string };
-type Item = ItemBase & { status: 'viewed' | 'skipped' | null; summary: MediaSummary; image_updated_at: string | null };
+type Item = ItemBase & { status: 'viewed' | 'skipped' | null; summary: MediaSummary; image_updated_at: string | null; can_delete: boolean };
 type ReviewStatus = 'not_submitted' | 'unsent' | 'failed' | 'pending' | 'approved' | 'rejected';
-type Review = { status: ReviewStatus; rejection_reason: string; is_public: boolean };
+type Review = { status: ReviewStatus; rejection_reason: string; is_public: boolean; applicant_feedback: string | null; published_step_id: number | null };
 const allowedTypes = mediaTypes.filter((type) => type.id !== 'other' && type.id !== 'wajvideo');
 const shortWidth = 200;
 const shortGap = 10;
@@ -36,7 +35,6 @@ const copy = {
     title: 'Group media', description: 'These links are visible to active group members only.',
     archive: 'Historical group media: read-only within your permitted history.',
     empty: 'No group media yet.', add: 'Add media', name: 'Title', author: 'Creator / author (optional)', url: 'Link',
-    previewPrivacy: 'YouTube previews contact Google and may share your IP address and the public video ID, never group or account details.',
     type: 'Media type', language: 'Language', any: 'Language independent', save: 'Save link',
     error: 'Could not load or save group media. Check the link and try again.', retry: 'Try again',
     shortsError: 'Check the title, language and link. Use a YouTube Shorts, Instagram Reel, TikTok video or Facebook Reel link.',
@@ -48,12 +46,15 @@ const copy = {
     review: 'Share with all groups', reviewError: 'The review request or status could not be loaded. Please try again.',
     reflect: 'A good fit for this step?', rights: 'Sharing and usage rights',
     fit: 'Do you think {type} would be a valuable addition to this step?',
-    compact: 'Do you think {type} is compact enough for people coming to this without prior knowledge?',
+    compact: 'Do you think {type} is compact enough for people coming to this step without prior knowledge?',
     subjects: { song: 'this song', movie: 'this movie', shortmovie: 'this short video', shorts: 'this Short',
       wajvideo: 'this Walk as Jesus video', sermon: 'this sermon', podcast: 'this podcast',
       testimony: 'this testimony', blog: 'this blog', book: 'this book', other: 'this resource' },
     confirmReview: 'Share the step number, title, creator/author, link, media type and language with the website for public review? No account, group or chat details are sent. By confirming, you declare that sharing and the proposed publication are permitted. A reviewer will check the source and rights.',
     noLongerPublic: 'Not currently public',
+    remove: 'Remove group media', removeError: 'The group media could not be removed. Please try again.',
+    confirmRemove: 'Permanently remove this group media and its comments and reactions? Any website submission or publication remains unchanged.',
+    moved: 'Published under step {step}.', feedback: 'Reviewer feedback',
     reviewStates: { not_submitted: 'Not proposed', unsent: 'Not yet sent', failed: 'Sending failed; please retry',
       pending: 'Awaiting review', approved: 'Approved', rejected: 'Rejected' },
     reasons: { too_many_resources: 'There are already many resources for this step.',
@@ -63,7 +64,6 @@ const copy = {
     title: 'Media van de groep', description: 'Deze links zijn alleen zichtbaar voor actieve groepsleden.',
     archive: 'Historische groepsmedia: alleen lezen binnen je toegestane geschiedenis.',
     empty: 'Nog geen groepsmedia.', add: 'Media toevoegen', name: 'Titel', author: 'Maker / auteur (optioneel)', url: 'Link',
-    previewPrivacy: 'YouTube-voorbeelden maken verbinding met Google en kunnen je IP-adres en de openbare video-ID delen, nooit groeps- of accountgegevens.',
     type: 'Mediatype', language: 'Taal', any: 'Taalonafhankelijk', save: 'Link opslaan',
     error: 'Groepsmedia konden niet worden geladen of opgeslagen. Controleer de link en probeer opnieuw.',
     shortsError: 'Controleer de titel, taal en link. Gebruik een link naar een YouTube Short, Instagram Reel, TikTok-video of Facebook Reel.',
@@ -81,6 +81,9 @@ const copy = {
       testimony: 'deze getuigenis', blog: 'deze blog', book: 'dit boek', other: 'dit media-item' },
     confirmReview: 'Stapnummer, titel, maker/auteur, link, mediatype en taal met de website delen voor openbare review? Er worden geen account-, groeps- of chatgegevens verstuurd. Door te bevestigen verklaar je dat delen en de voorgestelde publicatie zijn toegestaan. Een beoordelaar controleert de bron en rechten.',
     noLongerPublic: 'Momenteel niet openbaar',
+    remove: 'Groepsmedia verwijderen', removeError: 'De groepsmedia konden niet worden verwijderd. Probeer opnieuw.',
+    confirmRemove: 'Deze groepsmedia en de reacties definitief verwijderen? Een ingediend voorstel of gepubliceerde media op de website blijven bestaan.',
+    moved: 'Gepubliceerd bij stap {step}.', feedback: 'Toelichting van de beoordelaar',
     reviewStates: { not_submitted: 'Niet voorgesteld', unsent: 'Nog niet verzonden', failed: 'Verzenden mislukt; probeer opnieuw',
       pending: 'Wacht op beoordeling', approved: 'Goedgekeurd', rejected: 'Afgewezen' },
     reasons: { too_many_resources: 'Er zijn al veel media voor deze stap.',
@@ -105,10 +108,12 @@ function parseItems(value: unknown): Item[] {
     const base = parseItem(item);
     if (!item || typeof item !== 'object' || !('status' in item) ||
         !(item.status === null || item.status === 'viewed' || item.status === 'skipped') || !('summary' in item) ||
-        !('image_updated_at' in item) || !(item.image_updated_at === null || typeof item.image_updated_at === 'string')) {
+        !('image_updated_at' in item) || !(item.image_updated_at === null || typeof item.image_updated_at === 'string') ||
+        ('can_delete' in item && typeof item.can_delete !== 'boolean')) {
       throw new Error('Invalid group media progress');
     }
-    return { ...base, status: item.status, summary: parseMediaSummary(item.summary), image_updated_at: item.image_updated_at };
+    return { ...base, status: item.status, summary: parseMediaSummary(item.summary),
+      image_updated_at: item.image_updated_at, can_delete: 'can_delete' in item && item.can_delete === true };
   });
 }
 
@@ -117,17 +122,22 @@ function parseReview(value: unknown): Review {
   if (!value || typeof value !== 'object' || !('status' in value) ||
       typeof value.status !== 'string' || !states.some((status) => status === value.status) ||
       !('rejection_reason' in value) || typeof value.rejection_reason !== 'string' ||
-      !('is_public' in value) || typeof value.is_public !== 'boolean') throw new Error('Invalid review status');
+      !('is_public' in value) || typeof value.is_public !== 'boolean' ||
+      !('applicant_feedback' in value) || !(value.applicant_feedback === null || typeof value.applicant_feedback === 'string') ||
+      !('published_step_id' in value) || !(value.published_step_id === null ||
+        (typeof value.published_step_id === 'number' && Number.isInteger(value.published_step_id) &&
+          value.published_step_id >= 1 && value.published_step_id <= 77))) throw new Error('Invalid review status');
   const status = states.find((item) => item === value.status);
   if (!status) throw new Error('Invalid review status');
-  return { status, rejection_reason: value.rejection_reason, is_public: value.is_public };
+  return { status, rejection_reason: value.rejection_reason, is_public: value.is_public,
+    applicant_feedback: value.applicant_feedback, published_step_id: value.published_step_id };
 }
 
-export default function GroupStepMedia({ context, language, openLink, groupDrawing, onPendingChange, jumpRequest, onJumpToOffset, canWrite: remoteCanWrite = true }: Props) {
+export default function GroupStepMedia({ context, stepId, language, openLink, groupDrawing, onPendingChange, jumpRequest, onJumpToOffset, canWrite: remoteCanWrite = true }: Props) {
+  const narrow = useWindowDimensions().width <= 400;
   const t = copy[language];
   const offline = useOffline();
   const canWrite = remoteCanWrite && !offline.offline;
-  const [report, setReport] = useState<ReportTarget | null>(null);
   const { values: notificationPreferences } = useNotificationSettings();
   const [expanded, setExpanded] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -145,6 +155,9 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState(false);
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
   const [progressBusy, setProgressBusy] = useState(false);
   const [progressError, setProgressError] = useState(false);
   const revision = useRef(0);
@@ -300,13 +313,31 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
     }
   }
 
+  async function remove(itemId: number) {
+    if (deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(false);
+    try {
+      await groupRequest(context.token, `${path}${itemId}/`, 'DELETE', { confirmed: true });
+      revision.current += 1;
+      setItems((current) => current?.filter((item) => item.id !== itemId) ?? null);
+      setAttempt((value) => value + 1);
+    } catch (failure) {
+      console.warn('Group media could not be removed:', failure);
+      setDeleteError(true);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   function renderItem(item: Item) {
     const state = reviews[item.id];
     const type = mediaTypes.find((value) => value.id === item.media_type);
     const reason = state?.rejection_reason && Object.prototype.hasOwnProperty.call(t.reasons, state.rejection_reason)
       ? t.reasons[state.rejection_reason as keyof typeof t.reasons] : '';
     return (
-      <View key={item.id} style={[styles.mediaItem, (items?.findIndex((value) => value.id === item.id) ?? 0) % 2 === 1 && styles.alternateMedia, item.media_type === 'shorts' && styles.shortCard]}
+      <View key={item.id} style={[styles.mediaItem, (items?.findIndex((value) => value.id === item.id) ?? 0) % 2 === 1 && styles.alternateMedia,
+        item.media_type === 'shorts' && styles.shortCard, narrow && linkDetails(item.url)?.spotify && styles.narrowMedia]}
         onLayout={(event) => {
           if (item.media_type !== 'shorts') itemPositions.current[item.id] = event.nativeEvent.layout.y;
           jumpToTarget();
@@ -316,14 +347,16 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
           <Image source={sectionIcons[type?.id ?? 'other']} style={styles.mediaIcon} resizeMode="contain" accessible={false} />
           <Text style={styles.muted}>{type?.[language] ?? item.media_type} · {item.language}</Text>
         </View>
-        <GroupMediaPreview title={item.title} url={item.url} language={language} openLink={openLink}
-          token={context.token} path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at} canWrite={canWrite}
-          onChanged={() => { revision.current += 1; setAttempt((value) => value + 1); }} />
-        {item.author ? <Text style={styles.muted}>{item.author}</Text> : null}
-        <Pressable accessibilityRole="button" onPress={() => setReport({
-          kind: 'group_media', id: item.id, text: `${item.title}\n${item.url}`,
-          ...(item.image_updated_at ? { imagePath: `${path}${item.id}/image/` } : {}),
-        })} style={styles.link}><Text style={styles.action}>{language === 'nl' ? 'Melden' : 'Report'}</Text></Pressable>
+        <View>
+          <GroupMediaPreview title={item.author ? `${item.title} - ${item.author}` : item.title}
+            url={item.url} language={language} openLink={openLink} token={context.token}
+            path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at}
+            reserveActionSpace={canWrite && item.can_delete} />
+          {canWrite && item.can_delete ? <Pressable accessibilityRole="button" accessibilityLabel={`${t.remove}: ${item.title}`}
+            disabled={deleteBusy} onPress={() => setDeleteId(item.id)} style={styles.removeButton}>
+            <Text accessible={false} style={styles.removeIcon}>×</Text>
+          </Pressable> : null}
+        </View>
         <MediaDiscussion context={context} index={item.id} groupMediaId={item.id} language={language} canWrite={canWrite}
           summary={item.summary} onSummary={(update) => {
             revision.current += 1;
@@ -339,16 +372,24 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
           <Text style={interactionStyles.barLabel}>{t.review}</Text>
         </Pressable> : null}
         {state ? <Text style={styles.muted}>{t.reviewStates[state.status]}{reason ? `: ${reason}` : ''}</Text> : null}
+        {state?.published_step_id && state.published_step_id !== stepId ?
+          <Text style={styles.muted}>{t.moved.replace('{step}', String(state.published_step_id))}</Text> : null}
+        {state?.applicant_feedback ? <Text style={styles.muted}>{t.feedback}: {state.applicant_feedback}</Text> : null}
         {state?.status === 'approved' && !state.is_public ? <Text style={styles.muted}>{t.noLongerPublic}</Text> : null}
       </View>
     );
   }
 
   return (
-    <View style={styles.section}>
-      {report ? <ReportContribution token={context.token} language={language} target={report} onClose={() => setReport(null)} /> : null}
+    <View style={[styles.section, narrow && items?.some((item) => linkDetails(item.url)?.spotify) && styles.narrowMedia]}>
       <FeedbackDialog language={language} message={reviewError ? t.reviewError : ''} onClose={() => setReviewError(false)} />
       <FeedbackDialog language={language} message={progressError ? t.error : ''} onClose={() => setProgressError(false)} />
+      <FeedbackDialog language={language} message={deleteError ? t.removeError : ''} onClose={() => setDeleteError(false)} />
+      <FeedbackDialog language={language} message={deleteId === null ? '' : t.confirmRemove}
+        onClose={() => setDeleteId(null)} onConfirm={() => {
+          if (deleteId !== null) void remove(deleteId);
+          setDeleteId(null);
+        }} />
       <FeedbackDialog language={language} message={confirmId === null ? '' : t.confirmReview} compact
         onClose={() => setConfirmId(null)} onConfirm={() => {
           if (confirmId !== null) void review(confirmId, 'submit');
@@ -386,7 +427,6 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
           jumpToTarget();
         }}>
           <Text style={styles.muted}>{remoteCanWrite ? t.description : t.archive}</Text>
-          <Text style={styles.muted}>{t.previewPrivacy}</Text>
           {canWrite ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: adding }}
             onPress={() => setAdding(!adding)} style={[interactionStyles.bar, styles.addButton]}>
             <Text style={styles.addButtonText}>{t.add} {adding ? '−' : '+'}</Text>
@@ -455,6 +495,7 @@ export default function GroupStepMedia({ context, language, openLink, groupDrawi
 
 const styles = StyleSheet.create({
   section: { backgroundColor: theme.surface, borderRadius: 10, padding: 16 },
+  narrowMedia: { paddingHorizontal: 0 },
   content: { gap: 8, paddingTop: 10 },
   addButton: { backgroundColor: theme.gold, borderColor: theme.goldDark, justifyContent: 'center' },
   addButtonText: { color: theme.charcoal, fontWeight: '700', textAlign: 'center' },
@@ -465,7 +506,8 @@ const styles = StyleSheet.create({
   action: { color: theme.goldDark, letterSpacing: 0.5 },
   label: { color: theme.heading, fontWeight: '600' },
   input: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, color: theme.ink, backgroundColor: theme.surface },
-  link: { minHeight: 44, justifyContent: 'center' },
+  removeButton: { position: 'absolute', right: 0, top: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  removeIcon: { color: '#b32525', fontSize: 28, fontWeight: '700' },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   shortsStrip: { gap: shortGap, paddingTop: shortPadding, paddingHorizontal: shortPadding, paddingBottom: 8 },
   mediaItem: { gap: 8, padding: 10, borderWidth: 1, borderColor: theme.line, borderRadius: 10, marginBottom: 8 },

@@ -29,6 +29,15 @@ function fixture() {
 }
 const path = 'groups/1/treatments/1/preparation/';
 
+test('public song metadata sends no account credentials and is never reused offline', async () => {
+  const { client, server } = fixture();
+  await client.request(base, null, 'steps/1/songs/');
+  assert.equal(server.requests.length, 1);
+  assert.equal(server.requests[0].options.headers.Authorization, undefined);
+  server.offline = true;
+  await assert.rejects(client.request(base, null, 'steps/1/songs/'), NetworkUnavailableError);
+});
+
 test('the browser fetch receives its required global receiver', async () => {
   const { storage } = fixture();
   const client = new OfflineClient(storage, function () {
@@ -108,8 +117,8 @@ test('logout rejects late reads and cannot repopulate cleared storage', async ()
 
 test('writes are not queued and restricted content is never persisted', async () => {
   const { client, server, entries } = fixture();
-  for (const excluded of ['bible/kjv/', 'media/youtube/preview/', 'admin/reports/',
-    'groups/1/treatments/2/group-media/3/youtube/']) {
+  for (const excluded of ['bible/kjv/', 'media/youtube/preview/', 'steps/1/songs/', 'admin/reports/',
+    'groups/1/treatments/2/group-media/3/youtube/', 'groups/1/treatments/2/group-media/3/review/']) {
     await client.request(base, token, excluded);
     assert.ok([...entries.values()].every((scope) => [...scope.keys()].every((key) => !key.startsWith(excluded))));
     server.offline = true;

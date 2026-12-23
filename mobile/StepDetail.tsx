@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { FlatList, Image, ImageBackground, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Image, ImageBackground, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { groupReferences } from './catalog';
 import type { Language, Step } from './catalog';
 import BibleSelector from './BibleSelector';
@@ -27,6 +27,8 @@ import { youtubeVideoId } from './youtubePreview';
 import { useNotificationSettings } from './notifications';
 import QuestionProposals from './QuestionProposals';
 import GroupQuestions from './GroupQuestions';
+import SongPreview, { StepSongsHeader, useStepSongs } from './SongPreview';
+import { linkDetails } from './linkPreviewData';
 
 const copy = {
   en: {
@@ -122,6 +124,8 @@ export default function StepDetail({
   const t = copy[language];
   const { values: notificationPreferences } = useNotificationSettings();
   const groups = groupMedia(step.media);
+  const narrow = useWindowDimensions().width <= 400;
+  const songCollection = useStepSongs(step.id, step.media.some((item) => item.type === 'song'));
   const [expandedReferences, setExpandedReferences] = useState<Record<string, boolean>>({});
   const [showBibleSelector, setShowBibleSelector] = useState(false);
   const [showPreparation, setShowPreparation] = useState(false);
@@ -277,7 +281,7 @@ export default function StepDetail({
           ))}
         </ScrollView>
       </View>
-      <ScrollView ref={content} style={styles.page} contentContainerStyle={styles.content}>
+      <ScrollView ref={content} style={styles.page} contentContainerStyle={[styles.content, narrow && styles.narrowContent]}>
         <View style={styles.titleBox}>
           <Text style={[styles.title, fontsLoaded && styles.titleFont]} accessibilityRole="header">{step.title}</Text>
           {step.fallback ? <Text style={styles.fallback}>{t.fallback}</Text> : null}
@@ -375,17 +379,17 @@ export default function StepDetail({
         {step.questions.length || (preparation && progress) || accountToken ? (
           <View style={styles.section} onLayout={(event) => recordPosition('questions', event.nativeEvent.layout.y)}>
             <Text style={styles.sectionTitle} accessibilityRole="header">{t.questions}</Text>
+            {step.questions.map((question, index) => (
+              <Text key={index} style={styles.bodyText}>
+                • {question.text}{question.fallback ? ` (${t.fallback})` : ''}
+              </Text>
+            ))}
             {preparation && progress ? <GroupQuestions key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:questions`}
               context={preparation} language={language} revision={questionRevision}
               unread={progress.questions_unread} onRead={(unread) => {
                 summaryRevision.current += 1;
                 setProgress((current) => current ? { ...current, questions_unread: unread } : current);
               }} /> : null}
-            {step.questions.map((question, index) => (
-              <Text key={index} style={styles.bodyText}>
-                • {question.text}{question.fallback ? ` (${t.fallback})` : ''}
-              </Text>
-            ))}
             {accountToken ? <QuestionProposals token={accountToken} stepId={step.id} language={language}
               context={progress?.can_write ? preparation ?? undefined : undefined}
               onShared={() => setQuestionRevision((value) => value + 1)} /> : null}
@@ -394,7 +398,7 @@ export default function StepDetail({
         {preparation && progress ? (
           <View onLayout={(event) => recordPosition('groupMedia', event.nativeEvent.layout.y)}>
             <GroupStepMedia key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}`}
-              context={preparation} language={language} openLink={openLink} groupDrawing={groupImage} canWrite={progress.can_write}
+              context={preparation} stepId={step.id} language={language} openLink={openLink} groupDrawing={groupImage} canWrite={progress.can_write}
               onPendingChange={setGroupMediaPending} jumpRequest={groupMediaJump}
               onJumpToOffset={(offset) => {
                 const position = positions.current.groupMedia;
@@ -413,8 +417,11 @@ export default function StepDetail({
           });
           const listened = type.id === 'song' || type.id === 'podcast';
           const renderCard = ({ item, index }: { item: typeof items[number]; index: number }) => (
-            <View key={`${item.url}-${index}`} style={[styles.mediaItem, index % 2 === 1 && styles.alternateMedia, type.id === 'shorts' && styles.shortCard]}>
-              <MediaPreview {...item} language={language} openLink={openLink} />
+            <View key={`${item.url}-${index}`} style={[styles.mediaItem, index % 2 === 1 && styles.alternateMedia,
+              type.id === 'shorts' && styles.shortCard,
+              narrow && (type.id === 'song' || linkDetails(item.url)?.spotify) && styles.narrowMedia]}>
+              {type.id === 'song' ? <SongPreview medium={item} songs={songCollection.value} loading={songCollection.loading} language={language} openLink={openLink} />
+                : <MediaPreview {...item} language={language} openLink={openLink} />}
               {progress && preparation ? mediaKey(item.sourceIndex) ? (
                 <>
                   <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:${item.sourceIndex}`}
@@ -434,12 +441,14 @@ export default function StepDetail({
             </View>
           );
           return (
-          <View key={type.id} style={styles.section}
+          <View key={type.id} style={[styles.section,
+            narrow && (type.id === 'song' || items.some((item) => linkDetails(item.url)?.spotify)) && styles.narrowSection]}
             onLayout={(event) => recordPosition(type.id, event.nativeEvent.layout.y)}>
             <View style={styles.mediaHeading}>
               <Image source={sectionIcons[type.id]} style={styles.sectionIcon} accessible={false} resizeMode="contain" />
               <Text style={styles.sectionTitle} accessibilityRole="header">{type[language]}</Text>
             </View>
+            {type.id === 'song' ? <StepSongsHeader language={language} media={items} collection={songCollection} openLink={openLink} /> : null}
             {progress?.can_write && keys.length ? (
               completion(keys, listened ? t.allListened : t.allViewed, true)
             ) : null}
@@ -483,6 +492,9 @@ const styles = StyleSheet.create({
     backgroundColor: theme.error, color: theme.surface, textAlign: 'center', fontSize: 11, fontWeight: '700', paddingHorizontal: 3 },
   page: { flex: 1, backgroundColor: theme.background },
   content: { padding: 18, paddingBottom: 36, width: '100%', maxWidth: 850, alignSelf: 'center', gap: 18 },
+  narrowContent: { paddingHorizontal: 8 },
+  narrowSection: { paddingHorizontal: 0 },
+  narrowMedia: { paddingHorizontal: 0 },
   illustration: { width: '100%', maxWidth: 450, aspectRatio: 620 / 877, alignSelf: 'center', justifyContent: 'center',
     backgroundColor: theme.charcoal, borderRadius: 10, overflow: 'hidden' },
   titleBox: { width: '100%', maxWidth: 450, alignSelf: 'center', padding: 10, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.8)' },

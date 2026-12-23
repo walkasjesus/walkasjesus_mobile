@@ -1,0 +1,10 @@
+from .base_settings import *
+
+# Local settings override the environment-backed defaults in base_settings.py.
+# Keep this file's copy private and out of Git.
+# MOBILE_REVIEW_SERVICE_KEY = 'use-the-same-private-key-as-the-website'
+# MOBILE_REVIEW_WEBSITE_URL = 'http://localhost:8000'
+# YOUTUBE_API_KEY = 'your-private-youtube-api-key'
+# Spotify credentials and synchronization belong to the website, not this backend.
+# KJV_BIBLE_PATH = '/absolute/path/to/kjv.json'
+# KJV_GEOIP_DATABASE = '/absolute/path/to/GeoLite2-Country.mmdb'

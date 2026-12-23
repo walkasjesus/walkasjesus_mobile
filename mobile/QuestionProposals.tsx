@@ -15,7 +15,7 @@ type Proposal = { id: number; text: string; status: Status; reason: string };
 const states: Status[] = ['unsent', 'failed', 'pending', 'approved', 'rejected'];
 const copy = {
   en: {
-    title: 'Propose a question', hint: 'Your group sees a shared question immediately. Publication for other groups requires review.',
+    title: 'Propose a new question', hint: 'Your group sees a shared question immediately. Publication for other groups requires review.',
     input: 'Your question', submit: 'Share with all groups', local: 'Share with my group', refresh: 'Retry or refresh status',
     localSaved: 'Shared with your group.', noGroup: 'Open an active group step to share with your group.',
     confirm: 'Your question will appear immediately in your active group, if available. Share your question, its language, the step number and your profile name with the website reviewer for wider publication? Your profile name will not be published automatically. Do not include personal information in the question. No group or chat details are shared. Confirm that you may share the question and permit its review, translation and publication.',
@@ -24,7 +24,7 @@ const copy = {
     states: { unsent: 'Not yet sent', failed: 'Sending failed', pending: 'Awaiting review', approved: 'Approved', rejected: 'Rejected' },
   },
   nl: {
-    title: 'Vraag voorstellen', hint: 'Je groep ziet een gedeelde vraag direct. Publicatie voor andere groepen vereist beoordeling.',
+    title: 'Nieuwe vraag voorstellen', hint: 'Je groep ziet een gedeelde vraag direct. Publicatie voor andere groepen vereist beoordeling.',
     input: 'Je vraag', submit: 'Deel met alle groepen', local: 'Deel met mijn groep', refresh: 'Opnieuw proberen of status verversen',
     localSaved: 'Gedeeld met je groep.', noGroup: 'Open een actieve groepsstap om met je groep te delen.',
     confirm: 'Je vraag verschijnt direct in je actieve groep, als die beschikbaar is. Je vraag, de taal, het stapnummer en je profielnaam delen met de websitebeoordelaar voor bredere publicatie? Je profielnaam wordt niet automatisch gepubliceerd. Zet geen persoonlijke gegevens in je vraag. Er worden geen groeps- of chatgegevens gedeeld. Bevestig dat je de vraag mag delen en toestemming geeft voor beoordeling, vertaling en publicatie.',

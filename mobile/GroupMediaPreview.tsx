@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { Language } from './catalog';
 import { groupRequest } from './groups';
 import { parseGroupMediaImage } from './mediaInteractions';
-import FeedbackDialog from './FeedbackDialog';
 import MediaPreview from './MediaPreview';
 import { Text } from './ReadableText';
 import { theme } from './theme';
-import { imageUploadData } from './imageUploads';
 
 type Props = {
   token: string;
@@ -18,34 +15,25 @@ type Props = {
   imageUpdatedAt: string | null;
   language: Language;
   openLink: (url: string) => void;
-  onChanged: () => void;
-  canWrite?: boolean;
+  reserveActionSpace?: boolean;
 };
 
 const copy = {
   en: {
-    add: 'Add preview image', replace: 'Replace preview image', remove: 'Remove preview image',
-    confirm: 'Replace the current preview image for everyone, including any image outside your visible history?',
-    confirmRemove: 'Remove the preview image for everyone in the group?',
-    error: 'The image could not be loaded or saved. Choose a JPEG, PNG or WebP up to 10 MB. Large photos are reduced automatically.',
-    retry: 'Try again', loading: 'Loading preview image…',
+    error: 'The preview image could not be loaded.',
+    retry: 'Try again',
   },
   nl: {
-    add: 'Voorbeeldafbeelding toevoegen', replace: 'Voorbeeldafbeelding vervangen', remove: 'Voorbeeldafbeelding verwijderen',
-    confirm: 'De huidige voorbeeldafbeelding voor iedereen vervangen, ook als die buiten je zichtbare geschiedenis valt?',
-    confirmRemove: 'De voorbeeldafbeelding voor iedereen in de groep verwijderen?',
-    error: 'De afbeelding kon niet worden geladen of opgeslagen. Kies een JPEG, PNG of WebP van maximaal 10 MB. Grote foto’s worden automatisch verkleind.',
-    retry: 'Opnieuw proberen', loading: 'Voorbeeldafbeelding laden…',
+    error: 'De voorbeeldafbeelding kon niet worden geladen.',
+    retry: 'Opnieuw proberen',
   },
 } as const;
 
-export default function GroupMediaPreview({ token, path, title, url, imageUpdatedAt, language, openLink, onChanged, canWrite = true }: Props) {
+export default function GroupMediaPreview({ token, path, title, url, imageUpdatedAt, language, openLink, reserveActionSpace = false }: Props) {
   const t = copy[language];
   const [image, setImage] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [confirmation, setConfirmation] = useState<'upload' | 'remove' | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -63,57 +51,23 @@ export default function GroupMediaPreview({ token, path, title, url, imageUpdate
     return () => { active = false; };
   }, [token, path, imageUpdatedAt, attempt]);
 
-  async function changeImage(action: 'upload' | 'remove') {
-    setBusy(true);
-    setError(false);
-    try {
-      if (action === 'upload') {
-        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.8 });
-        if (result.canceled) return;
-        const data = imageUploadData(result.assets[0]);
-        await groupRequest(token, `${path}image/`, 'PUT', { image: data, rights_confirmed: true });
-      } else {
-        await groupRequest(token, `${path}image/`, 'DELETE');
-        setImage(null);
-      }
-      onChanged();
-    } catch (failure) {
-      console.warn('Group image could not be changed:', failure);
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <View style={styles.container}>
-      <FeedbackDialog language={language} message={confirmation === 'upload' ? t.confirm : confirmation === 'remove' ? t.confirmRemove : ''}
-        onClose={() => setConfirmation(null)} onConfirm={() => {
-          if (confirmation) void changeImage(confirmation);
-          setConfirmation(null);
-        }} />
       <MediaPreview title={title} url={url} language={language} openLink={openLink} privateMedia privateImage={image}
+        reserveActionSpace={reserveActionSpace}
         groupPreview={!imageUpdatedAt ? { token, path: `${path}youtube/` } : undefined} />
-      {busy ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
       {error ? <View>
         <Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
         <Pressable accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)}>
           <Text style={styles.action}>{t.retry}</Text>
         </Pressable>
       </View> : null}
-      {canWrite ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => imageUpdatedAt ? setConfirmation('upload') : void changeImage('upload')} style={styles.button}>
-        <Text style={styles.action}>{imageUpdatedAt ? t.replace : t.add}</Text>
-      </Pressable> : null}
-      {canWrite && imageUpdatedAt ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => setConfirmation('remove')} style={styles.button}>
-        <Text style={styles.action}>{t.remove}</Text>
-      </Pressable> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { gap: 6 },
-  button: { minHeight: 44, justifyContent: 'center' },
   action: { color: theme.goldDark, letterSpacing: 0.5 },
   error: { color: theme.error, lineHeight: 20 },
 });

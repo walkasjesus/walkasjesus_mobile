@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
 import { useFonts } from 'expo-font';
-import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import AccountPanel from './AccountPanel';
+import { SongSettingsProvider, useAccountSongSettings } from './SongSettings';
+import { readSetting, writeSetting } from './deviceSettings';
 import BibleSelector, { bibleChoices, bibleNames } from './BibleSelector';
 import type { BiblePreference } from './BibleSelector';
 import StepDetail from './StepDetail';
@@ -63,6 +64,8 @@ const translations = {
     svCredit: 'Statenvertaling: public domain; source: The Unbound Bible.',
     kjvCredit: 'King James Version: UK Crown rights apply; verify rights for this edition before release.',
     mediaPrivacy: 'YouTube previews contact YouTube and may share your IP address.',
+    spotifyCredit: 'Spotify logo and optional player: Spotify. Loading the player contacts Spotify.',
+    spotifyGuidelines: 'Spotify branding guidelines', spotifyPrivacy: 'Spotify Privacy Policy',
     linkError: 'The link could not be opened.',
     expand: 'Open step',
     licenses: 'Licenses and credits',
@@ -128,6 +131,8 @@ const translations = {
     svCredit: 'Statenvertaling: publiek domein; bron: The Unbound Bible.',
     kjvCredit: 'King James Version: in het VK gelden Crown-rechten; controleer de rechten van deze editie vóór publicatie.',
     mediaPrivacy: 'YouTube-voorbeelden maken verbinding met YouTube en kunnen je IP-adres delen.',
+    spotifyCredit: 'Spotify-logo en optionele player: Spotify. De player laden maakt verbinding met Spotify.',
+    spotifyGuidelines: 'Spotify-merkrichtlijnen', spotifyPrivacy: 'Spotify-privacybeleid',
     linkError: 'De link kon niet worden geopend.',
     expand: 'Open stap',
     licenses: 'Licenties en bronvermeldingen',
@@ -171,15 +176,6 @@ const translations = {
   },
 };
 
-async function readSetting(key: string): Promise<string | null> {
-  return Platform.OS === 'web' ? localStorage.getItem(key) : SecureStore.getItemAsync(key);
-}
-
-async function writeSetting(key: string, value: string): Promise<void> {
-  if (Platform.OS === 'web') localStorage.setItem(key, value);
-  else await SecureStore.setItemAsync(key, value);
-}
-
 function historyStep(state: unknown): number | null {
   if (!state || typeof state !== 'object' || !('walkAsJesusStep' in state)) return null;
   const id = state.walkAsJesusStep;
@@ -210,6 +206,7 @@ export default function App() {
   const [accountAvatar, setAccountAvatar] = useState<{ name: string; appearance: AccountAppearance } | null>(null);
   const currentSessionToken = useRef<string | null>(null);
   const notificationSettings = useAccountNotifications(sessionToken);
+  const songSettings = useAccountSongSettings(sessionToken);
   const [sessionReady, setSessionReady] = useState(false);
   const [resolutionAttempt, setResolutionAttempt] = useState(0);
   const [resolution, setResolution] = useState<{
@@ -744,6 +741,7 @@ export default function App() {
 
   return (
     <NotificationProvider value={notificationSettings}>
+    <SongSettingsProvider value={songSettings}>
     <PrivateReplyNavigation.Provider value={sessionToken ? openPrivateReply : null}>
     <ReadableFontContext.Provider value={useDyslexic && dyslexicLoaded}>
     <SafeAreaView style={styles.safeArea}>
@@ -835,6 +833,9 @@ export default function App() {
                   <Text accessibilityRole="link" onPress={() => openLink('https://jenske.nl/')} style={styles.linkText}>jenske.nl</Text>
                 </Text>
                 <Text style={styles.bodyText}>{messages.mediaPrivacy}</Text>
+                <Text style={styles.bodyText}>{messages.spotifyCredit}</Text>
+                {link(messages.spotifyGuidelines, 'https://developer.spotify.com/documentation/design')}
+                {link(messages.spotifyPrivacy, 'https://www.spotify.com/legal/privacy-policy/')}
                 <Text style={styles.bodyText}>{messages.openBibleCredit}</Text>
                 {link(messages.openBibleLicense, 'https://openvertaling.nl/')}
                 <Text style={styles.bodyText}>{messages.svCredit}</Text>
@@ -1044,6 +1045,7 @@ export default function App() {
     </SafeAreaView>
     </ReadableFontContext.Provider>
     </PrivateReplyNavigation.Provider>
+    </SongSettingsProvider>
     </NotificationProvider>
   );
 }

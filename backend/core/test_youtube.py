@@ -30,7 +30,7 @@ class YouTubePreviewTests(TestCase):
         self.assertIsNone(youtube_video_id(f'https://youtube.com@evil.example/watch?v={VIDEO_ID}'))
         self.assertIsNone(youtube_video_id(f'https://youtube.com.evil.example/watch?v={VIDEO_ID}'))
 
-    @override_settings(YOUTUBE_DATA_API_KEY='test-key')
+    @override_settings(YOUTUBE_API_KEY='test-key')
     @patch('core.youtube.urlopen')
     def test_preview_uses_catalog_allowlist_and_caches(self, open_url):
         payload = {'items': [{'id': VIDEO_ID, 'snippet': {
@@ -47,11 +47,11 @@ class YouTubePreviewTests(TestCase):
         self.assertEqual(self.client.get('/api/v1/media/youtube/aaaaaaaaaaa/').status_code, 404)
         self.assertEqual(open_url.call_count, 1)
 
-    @override_settings(YOUTUBE_DATA_API_KEY='')
+    @override_settings(YOUTUBE_API_KEY='')
     def test_missing_key_is_explicit(self):
         self.assertEqual(self.client.get(self.url).status_code, 503)
 
-    @override_settings(YOUTUBE_DATA_API_KEY='test-key')
+    @override_settings(YOUTUBE_API_KEY='test-key')
     @patch('core.youtube.urlopen', side_effect=URLError('network unavailable'))
     def test_failed_request_is_explicit_and_does_not_log_key(self, _open_url):
         with self.assertLogs('core.youtube', level='WARNING') as logs:
@@ -59,7 +59,7 @@ class YouTubePreviewTests(TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertNotIn('test-key', ' '.join(logs.output))
 
-    @override_settings(YOUTUBE_DATA_API_KEY='test-key')
+    @override_settings(YOUTUBE_API_KEY='test-key')
     @patch('core.youtube.urlopen')
     def test_rejects_untrusted_thumbnail(self, open_url):
         payload = {'items': [{'id': VIDEO_ID, 'snippet': {

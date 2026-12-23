@@ -22,7 +22,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.images import GroupMediaImageSerializer
-from core.models import AccountAppearance, AccountEmail, AccountPrivacy, NotificationPreferences
+from core.models import AccountAppearance, AccountEmail, AccountMediaPreferences, AccountPrivacy, NotificationPreferences
 from core.models import TermsAcceptance
 from core.models import AccountContact
 from core.terms import AcceptedTerms, CURRENT_TERMS, TermsConsentSerializer, terms_language
@@ -235,6 +235,39 @@ class AccountProfileView(APIView):
         if 'phone' in serializer.validated_data:
             AccountContact.objects.update_or_create(user=user, defaults={'phone': serializer.validated_data['phone']})
         return self.profile_response(user)
+
+
+class MediaPreferencesSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AccountMediaPreferences
+        fields = ('song_provider',)
+
+    def to_internal_value(self, data):
+        if isinstance(data, Mapping) and set(data) - set(self.fields):
+            raise serializers.ValidationError({'non_field_errors': ['Unknown media preference.']})
+        return super().to_internal_value(data)
+
+
+class AccountMediaPreferencesView(APIView):
+    permission_classes = [AcceptedTerms]
+
+    def result(self, user):
+        preferences = AccountMediaPreferences.objects.filter(user=user).first()
+        response = Response({'song_provider': preferences.song_provider if preferences else 'youtube',
+                             'spotify_embed_allowed': True})
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    def get(self, request):
+        return self.result(request.user)
+
+    @transaction.atomic
+    def patch(self, request):
+        serializer = MediaPreferencesSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = get_object_or_404(get_user_model().objects.select_for_update(), pk=request.user.pk, is_active=True)
+        AccountMediaPreferences.objects.update_or_create(user=user, defaults=serializer.validated_data)
+        return self.result(user)
 
 
 def appearance_data(user_id, appearance):

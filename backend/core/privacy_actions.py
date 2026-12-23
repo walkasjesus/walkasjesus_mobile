@@ -96,7 +96,7 @@ def erase_account(identity, mode, at, close_groups, submissions):
     models.GroupMediaSubmission.objects.filter(submitted_by=user).delete()
     for name in (
         'PersonalPreparation', 'TreatmentProgress', 'AccountEmail', 'AccountContact', 'AccountAppearance',
-        'AccountPrivacy', 'NotificationPreferences', 'TermsAcceptance', 'GroupNavigation', 'JoinRequest',
+        'AccountPrivacy', 'AccountMediaPreferences', 'NotificationPreferences', 'TermsAcceptance', 'GroupNavigation', 'JoinRequest',
         'QuestionSubmission', 'CalendarVote', 'CalendarAttendance', 'ConversationMessageRead',
         'PrivateMessageRead', 'MediaMessageRead', 'GroupStepProposal',
     ):

@@ -14,6 +14,7 @@ from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from core.terms import AcceptedTerms
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,6 +24,8 @@ from core.media_interactions import (
 )
 from core.images import GroupMediaImageSerializer
 from core.models import GroupMediaImage, GroupMediaSubmission, GroupStepMedia, TreatmentProgress
+from core.privacy import privacy_transaction
+from core.privacy_actions import account_identity, privacy_event
 from core.shorts_urls import is_short_video_url
 from core.youtube import youtube_preview, youtube_video_id
 
@@ -78,6 +81,9 @@ def website_review(submission, method):
     )
     if (not isinstance(data, dict) or data.get('status') not in ('pending', 'approved', 'rejected') or
             not isinstance(data.get('rejection_reason'), str) or len(data['rejection_reason']) > 64 or
+            not isinstance(data.get('applicant_feedback'), str) or len(data['applicant_feedback']) > 1000 or
+            not (data.get('published_step_id') is None or
+                 (type(data['published_step_id']) is int and 1 <= data['published_step_id'] <= 77)) or
             not isinstance(data.get('removal_requested'), bool) or not isinstance(data.get('is_public'), bool)):
         raise ReviewUnavailable('Invalid review response.')
     return data
@@ -131,7 +137,8 @@ class GroupStepMediaView(APIView):
 
     @transaction.atomic
     def get(self, request, group_id, treatment_id):
-        group, treatment, periods, _ = context(request, group_id, treatment_id)
+        group, treatment, periods, active = context(request, group_id, treatment_id)
+        leader = any(period.ended_at is None and period.leader for period in periods)
         media = list(GroupStepMedia.objects.filter(
             visible_periods(periods), group=group, step_id=treatment.version.step_id,
         ).annotate(image_updated_at=Subquery(GroupMediaImage.objects.filter(
@@ -147,6 +154,7 @@ class GroupStepMediaView(APIView):
             data['summary'] = summaries[str(group_media_identity(item))]
             data['status'] = statuses.get(f'group:{item.pk}')
             data['image_updated_at'] = item.image_updated_at.isoformat() if item.image_updated_at else None
+            data['can_delete'] = active and (leader or item.user_id == request.user.pk)
         return no_store(Response(result))
 
     @transaction.atomic
@@ -213,6 +221,25 @@ class GroupMediaYouTubePreviewView(APIView):
         if not video_id:
             return no_store(Response({'detail': 'This link is not a YouTube video.'}, status=404))
         return no_store(youtube_preview(video_id))
+
+
+class GroupMediaDeleteView(APIView):
+    permission_classes = [AcceptedTerms]
+
+    def delete(self, request, group_id, treatment_id, media_id):
+        if request.data != {'confirmed': True}:
+            return no_store(Response({'detail': 'Explicit confirmation is required.'}, status=400))
+        with privacy_transaction() as journal:
+            _, _, periods, _, media = group_media_context(request, group_id, treatment_id, media_id)
+            leader = any(period.ended_at is None and period.leader for period in periods)
+            if not leader and media.user_id != request.user.pk:
+                raise PermissionDenied('Only the contributor or a group leader can delete this media.')
+            journal.append(privacy_event(
+                'content', source_kind='group_media', source_id=str(media.storage_id),
+                actor=str(account_identity(request.user).storage_id),
+            ))
+            journal.apply_pending()
+        return no_store(Response(status=204))
 
 
 class GroupMediaDiscussionView(GroupMediaContextMixin, MediaDiscussionView):
@@ -289,21 +316,33 @@ class MediaSubmissionView(APIView):
     def get_media(self, request, group_id, treatment_id, media_id):
         return group_media_context(request, group_id, treatment_id, media_id)[-1]
 
+    def response_data(self, request, submission, result):
+        can_read_feedback = submission.submitted_by_id == request.user.pk or submission.media.group.memberships.filter(
+            user=request.user, leader=True, ended_at__isnull=True,
+        ).exists()
+        return {
+            **result,
+            'can_request_removal': False,
+            'applicant_feedback': result.get('applicant_feedback') if can_read_feedback else None,
+            'published_step_id': result.get('published_step_id') if can_read_feedback else None,
+        }
+
     def get(self, request, group_id, treatment_id, media_id):
         with transaction.atomic():
             media = self.get_media(request, group_id, treatment_id, media_id)
             submission = GroupMediaSubmission.objects.filter(media=media).first()
         if submission is None:
             return no_store(Response({'status': 'not_submitted', 'rejection_reason': '',
-                                      'removal_requested': False, 'can_request_removal': False, 'is_public': False}))
+                                      'removal_requested': False, 'can_request_removal': False, 'is_public': False,
+                                      'applicant_feedback': None, 'published_step_id': None}))
         if submission.status in ('unsent', 'failed'):
             return no_store(Response({'status': submission.status, 'rejection_reason': '',
-                                      'removal_requested': False, 'can_request_removal': False, 'is_public': False}))
+                                      'removal_requested': False, 'can_request_removal': False, 'is_public': False,
+                                      'applicant_feedback': None, 'published_step_id': None}))
         result = submit_or_refresh(submission, 'GET')
         if result is None:
             return no_store(Response({'detail': 'Review status unavailable.'}, status=503))
-        result['can_request_removal'] = False
-        return no_store(Response(result))
+        return no_store(Response(self.response_data(request, submission, result)))
 
     def post(self, request, group_id, treatment_id, media_id):
         if request.data != {'rights_confirmed': True}:
@@ -317,10 +356,8 @@ class MediaSubmissionView(APIView):
             result = submit_or_refresh(submission, 'GET')
             if result is None:
                 return no_store(Response({'detail': 'Review status unavailable.'}, status=503))
-            result['can_request_removal'] = False
-            return no_store(Response(result))
+            return no_store(Response(self.response_data(request, submission, result)))
         result = submit_or_refresh(submission, 'POST')
         if result is None:
             return no_store(Response({'detail': 'Submission failed. It can be retried.'}, status=503))
-        result['can_request_removal'] = False
-        return no_store(Response(result))
+        return no_store(Response(self.response_data(request, submission, result)))

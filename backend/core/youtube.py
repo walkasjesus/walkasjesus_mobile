@@ -57,7 +57,7 @@ class YouTubePreviewView(APIView):
 
 
 def youtube_preview(video_id):
-    key = settings.YOUTUBE_DATA_API_KEY
+    key = settings.YOUTUBE_API_KEY
     if not key:
         return Response({'detail': 'YouTube preview is not configured.'}, status=503)
     cache_key = f'youtube-preview:{video_id}'

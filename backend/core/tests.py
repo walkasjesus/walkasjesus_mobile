@@ -102,6 +102,7 @@ class CatalogTests(TestCase):
             ('questions', [{'en': {'text': 'Question', 'fallback': False}}]),
             ('references', ['not structured']),
             ('media', [{'url': 'javascript:alert(1)', 'title': 'x', 'type': 'video', 'language': 'en'}]),
+            ('media', [{'url': 'https://example.org/song', 'title': 'x', 'type': 'song', 'language': 'en', 'author': None}]),
             ('drawing', {'url': 'https://example.org/image.jpg', 'author': ''}),
             ('drawing', {'url': 'javascript:alert(1)', 'author': 'Jenske Visser'}),
         ):

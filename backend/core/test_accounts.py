@@ -202,6 +202,7 @@ class AccountWorkflowTests(TestCase):
         from core.models import AccountAppearance
         from django.utils import timezone
         AccountAppearance.objects.create(user=user, photo_agreed_at=timezone.now())
+        previous = TermsAcceptance.objects.create(user=user, version='2026-12-22-draft-5', language='en')
         self.client.force_authenticate(user)
         url = '/api/v1/accounts/terms/'
         response = self.client.get(url, HTTP_ACCEPT_LANGUAGE='nl')
@@ -214,9 +215,10 @@ class AccountWorkflowTests(TestCase):
             self.assertEqual(self.client.post(url, data, format='json').status_code, 400)
         payload = {'terms_version': CURRENT_TERMS, 'terms_accepted': True}
         self.assertEqual(self.client.post(url, payload, format='json', HTTP_ACCEPT_LANGUAGE='nl').status_code, 204)
-        record = TermsAcceptance.objects.get(user=user)
+        record = TermsAcceptance.objects.get(user=user, version=CURRENT_TERMS)
         self.client.post(url, payload, format='json')
-        self.assertEqual(TermsAcceptance.objects.get(user=user).accepted_at, record.accepted_at)
+        self.assertEqual(TermsAcceptance.objects.get(user=user, version=CURRENT_TERMS).accepted_at, record.accepted_at)
+        self.assertEqual(TermsAcceptance.objects.get(pk=previous.pk).accepted_at, previous.accepted_at)
         self.assertEqual(record.language, 'nl')
         self.assertTrue(self.client.get(url).data['accepted'])
         self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 200)

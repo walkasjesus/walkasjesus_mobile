@@ -466,6 +466,57 @@ class MediaInteractionTests(TestCase):
         self.client.force_authenticate(self.member)
         self.assertEqual(self.client.post(review, {'rights_confirmed': True}, format='json').status_code, 403)
 
+    def test_group_media_deletion_requires_owner_or_leader_and_erases_discussion(self):
+        Membership.objects.create(group=self.group, user=self.outsider)
+        media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Example',
+                                              url='https://example.org/video', media_type='song', language='en')
+        GroupMediaSubmission.objects.create(media=media, submitted_by=self.member, status='approved')
+        identity = group_media_identity(media)
+        MediaMessage.objects.create(group=self.group, step_id=1, media_id=identity, group_media=True,
+                                    user=self.member, kind='comment', text='A comment')
+        MediaReaction.objects.create(group=self.group, step_id=1, media_id=identity, group_media=True,
+                                     user=self.member, emoji='👍')
+        path = self.path() + f'group-media/{media.pk}/'
+        self.client.force_authenticate(self.outsider)
+        self.assertFalse(self.client.get(self.path() + 'group-media/').data[0]['can_delete'])
+        self.assertEqual(self.client.delete(path, {'confirmed': True}, format='json').status_code, 403)
+        self.assertEqual(self.client.post('/api/v1/reports/', {
+            'kind': 'group_media', 'id': media.pk, 'reason': 'other', 'explanation': '', 'confirmed': True,
+        }, format='json').status_code, 400)
+        self.client.force_authenticate(self.leader)
+        self.assertTrue(self.client.get(self.path() + 'group-media/').data[0]['can_delete'])
+        self.assertEqual(self.client.delete(path, {}, format='json').status_code, 400)
+        with patch('core.group_step_media.website_review') as website:
+            self.assertEqual(self.client.delete(path, {'confirmed': True}, format='json').status_code, 204)
+            website.assert_not_called()
+        self.assertFalse(GroupStepMedia.objects.filter(pk=media.pk).exists())
+        self.assertFalse(MediaMessage.objects.filter(media_id=identity, group_media=True).exists())
+        self.assertFalse(MediaReaction.objects.filter(media_id=identity, group_media=True).exists())
+        self.assertFalse(GroupMediaSubmission.objects.filter(media_id=media.pk).exists())
+        own = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Own',
+                                            url='https://example.org/own', media_type='song', language='en')
+        self.client.force_authenticate(self.member)
+        self.assertTrue(self.client.get(self.path() + 'group-media/').data[0]['can_delete'])
+        self.assertEqual(self.client.delete(self.path() + f'group-media/{own.pk}/',
+                                            {'confirmed': True}, format='json').status_code, 204)
+
+    def test_review_feedback_is_private_to_submitter_and_leaders(self):
+        Membership.objects.create(group=self.group, user=self.outsider)
+        media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.leader, title='Example',
+                                              url='https://example.org/video', media_type='song', language='en')
+        GroupMediaSubmission.objects.create(media=media, submitted_by=self.member, status='pending')
+        path = self.path() + f'group-media/{media.pk}/review/'
+        result = {'status': 'approved', 'rejection_reason': '', 'removal_requested': False, 'is_public': True,
+                  'applicant_feedback': 'Moved because it fits better.', 'published_step_id': 2}
+        with patch('core.group_step_media.website_review', return_value=result):
+            for user, allowed in ((self.member, True), (self.leader, True), (self.outsider, False)):
+                self.client.force_authenticate(user)
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['applicant_feedback'], result['applicant_feedback'] if allowed else None)
+                self.assertEqual(response.data['published_step_id'], 2 if allowed else None)
+                self.assertEqual(response['Cache-Control'], 'private, no-store')
+
     @override_settings(MOBILE_REVIEW_WEBSITE_URL='https://example.org', MOBILE_REVIEW_SERVICE_KEY='test-key')
     def test_review_transfer_contains_only_approved_fields(self):
         media = GroupStepMedia.objects.create(group=self.group, step_id=1, user=self.member, title='Example',
@@ -474,7 +525,8 @@ class MediaInteractionTests(TestCase):
         submission = GroupMediaSubmission.objects.create(media=media, submitted_by=self.member)
         with patch('core.group_step_media.build_opener') as opener:
             response = opener.return_value.open.return_value.__enter__.return_value
-            response.read.return_value = b'{"status":"pending","rejection_reason":"","removal_requested":false,"is_public":false}'
+            response.read.return_value = (b'{"status":"pending","rejection_reason":"","removal_requested":false,'
+                                          b'"is_public":false,"applicant_feedback":"","published_step_id":null}')
             self.assertEqual(website_review(submission, 'POST')['status'], 'pending')
             sent = opener.return_value.open.call_args.args[0]
             self.assertEqual(json.loads(sent.data), {'step_id': 1, 'title': 'Example', 'url': 'https://example.org/video',

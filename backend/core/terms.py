@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from core.models import TermsAcceptance
 
 
-CURRENT_TERMS = '2026-12-22-draft-4'
+CURRENT_TERMS = '2026-12-22-draft-6'
 # Published versions must remain immutable; keep their text when adding a new version.
 TERMS = {
     '2026-12-21-draft-1': {
@@ -75,14 +75,34 @@ TERMS['2026-12-21-draft-3']['nl']['sections'].extend([
      'Je kunt je account verwijderen in de app of via de ontwikkelwebsite voor accountverwijdering, met wissen van appbijdragen of behouden zonder accountnaam. Behouden tekst en foto’s kunnen je nog herkenbaar maken. Je profiel, contactgegevens, privénotities en inlogtoegang worden in beide gevallen verwijderd. Een laatste leider moet een opvolger aanwijzen of de betreffende groepen expliciet sluiten; sluiten stopt nieuwe deelname en schrijven, terwijl toegestane historie alleen-lezen blijft. Het wissen van indienersnamen op de website wordt afzonderlijk opnieuw geprobeerd; al goedgekeurde websitepublicaties vereisen een aparte verwijderbeoordeling. Wissen en ingetrokken historietoekenningen gaan vóór archieven en databaseherstel. Fictieve ontwikkelgegevens verlopen niet automatisch; productiebewaartermijnen en verantwoordelijke contactpersonen moeten nog worden beoordeeld.'),
 ])
 
-TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-21-draft-3'])
-TERMS[CURRENT_TERMS]['en']['sections'].append((
+TERMS['2026-12-22-draft-4'] = deepcopy(TERMS['2026-12-21-draft-3'])
+TERMS['2026-12-22-draft-4']['en']['sections'].append((
     'Group discovery, maps and media credits',
     'Discoverable group information includes the current member count, optional maximum group size and a city-level map location explicitly selected by a leader. Hidden groups are not shown on the public map. Never enter a private meeting address for city search. Only an explicitly submitted city and optional country are sent by the server to OpenStreetMap/Nominatim; search results are temporarily cached. Opening the map contacts OpenStreetMap for map tiles and jsDelivr for the Leaflet library, disclosing your IP address and general map area, not group membership or account details. No offline map downloads are provided. YouTube previews for permitted group media use only the public video identifier; group names, member details and chats are not sent to Google. An uploaded group preview image takes priority. An optional source creator/author is visible with group media and is included when you explicitly submit that resource for website review; it is not the submitting account name. These development services have usage limits and no availability guarantee.',
 ))
-TERMS[CURRENT_TERMS]['nl']['sections'].append((
+TERMS['2026-12-22-draft-4']['nl']['sections'].append((
     'Groepen ontdekken, kaarten en media-auteurs',
     'Vindbare groepsinformatie omvat het huidige ledenaantal, een optionele maximale groepsgrootte en een door een leider expliciet gekozen kaartlocatie op plaatsniveau. Verborgen groepen staan niet op de openbare kaart. Vul bij plaatszoeken nooit een privé-ontmoetingsadres in. Alleen een bewust opgegeven plaats en optioneel land worden door de server naar OpenStreetMap/Nominatim gestuurd; zoekresultaten worden tijdelijk gecachet. De kaart openen maakt verbinding met OpenStreetMap voor kaarttegels en jsDelivr voor de Leaflet-bibliotheek, waarbij je IP-adres en het globale kaartgebied worden gedeeld, niet je groepslidmaatschap of accountgegevens. Er zijn geen offline kaartdownloads. YouTube-voorbeelden bij toegestane groepsmedia gebruiken alleen de openbare video-ID; groepsnamen, ledengegevens en chats gaan niet naar Google. Een geüploade groepsafbeelding heeft voorrang. Een optionele maker/auteur van de bron is zichtbaar bij groepsmedia en gaat mee als je die bron expliciet indient voor website-review; dit is niet de naam van het indienende account. Deze ontwikkeldiensten hebben gebruikslimieten en geen beschikbaarheidsgarantie.',
+))
+
+TERMS['2026-12-22-draft-5'] = deepcopy(TERMS['2026-12-22-draft-4'])
+TERMS['2026-12-22-draft-5']['en']['sections'].append((
+    'Optional Spotify players and website cards',
+    'Spotify links show a local branded card first. Only choosing to load a preview contacts Spotify through its official embedded player, sharing your IP address and the public media identifier. Spotify may process cookies or account state under its own terms and privacy policy. The app does not send its account details, group information or the entered group title to Spotify. Closing the preview removes the player. These players are not saved for offline use. Other website links show only the entered title and domain with a website icon; no page content, descriptions or images are fetched. Opening an external link contacts that website under its own policies.',
+))
+TERMS['2026-12-22-draft-5']['nl']['sections'].append((
+    'Optionele Spotify-players en websitekaarten',
+    'Spotify-links tonen eerst een lokale kaart met het Spotify-logo. Pas als je een voorbeeld laadt, maakt de officiële ingesloten player verbinding met Spotify en deelt hij je IP-adres en de openbare media-ID. Spotify kan cookies of accountstatus verwerken volgens zijn eigen voorwaarden en privacybeleid. De app stuurt geen eigen accountgegevens, groepsinformatie of ingevoerde groepstitel naar Spotify. Het voorbeeld sluiten verwijdert de player. Deze players worden niet offline opgeslagen. Andere websitelinks tonen alleen de ingevoerde titel en het domein met een website-icoon; pagina-inhoud, beschrijvingen en afbeeldingen worden niet opgehaald. Een externe link openen maakt verbinding met die website volgens haar eigen beleid.',
+))
+
+TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-22-draft-4'])
+TERMS[CURRENT_TERMS]['en']['sections'].append((
+    'Spotify players, song alternatives and shared playlists',
+    'After you explicitly accept these terms, supported Spotify links load the official player automatically when shown online; a song with both services loads it only in the selected Spotify tab. Loading is not automatic playback. This contacts Spotify and shares your IP address and the public media identifier. Spotify may process cookies or account state under its own terms and privacy policy. The app does not send its account details, group information or entered private titles to Spotify. YouTube and Spotify alternatives share the same app discussion. Your preferred music service is saved in your app account across devices; an unavailable service does not change that preference. The server searches Spotify using only public catalog song titles and artists, not private group media or chats. Only unambiguous matches are linked. The administrator separately authorizes one central Spotify account to create shared public step playlists with English names and descriptions; app users do not need to connect their Spotify accounts. Playlist membership and availability can differ by region and Spotify account. Existing playlist entries are not automatically removed. Player content and Spotify matching results are not saved in the app offline cache. Other website cards show only the entered title and domain; no page content, descriptions or images are fetched. Opening an external link contacts that website under its own policies.',
+))
+TERMS[CURRENT_TERMS]['nl']['sections'].append((
+    'Spotify-players, alternatieve uitvoeringen en gedeelde playlists',
+    'Nadat je deze voorwaarden expliciet accepteert, laden ondersteunde Spotify-links online automatisch de officiële player zodra ze worden getoond; bij een nummer met beide diensten alleen in het geselecteerde Spotify-tabje. Laden betekent niet automatisch afspelen. Dit maakt verbinding met Spotify en deelt je IP-adres en de openbare media-ID. Spotify kan cookies of accountstatus verwerken volgens zijn eigen voorwaarden en privacybeleid. De app stuurt geen eigen accountgegevens, groepsinformatie of ingevoerde privétitels naar Spotify. YouTube- en Spotify-uitvoeringen delen hetzelfde gesprek in de app. Je voorkeursdienst wordt bij je appaccount opgeslagen voor al je toestellen; een niet-beschikbare dienst verandert die voorkeur niet. De server zoekt op Spotify uitsluitend met openbare catalogustitels en artiesten, niet met privégroepsmedia of chats. Alleen eenduidige overeenkomsten worden gekoppeld. De beheerder autoriseert afzonderlijk één centraal Spotify-account om gedeelde openbare stapplaylists met Engelse namen en beschrijvingen aan te maken; appgebruikers hoeven hun Spotify-account niet te koppelen. Playlistinhoud en beschikbaarheid kunnen per regio en Spotify-account verschillen. Bestaande playlistnummers worden niet automatisch verwijderd. Players en Spotify-koppelresultaten worden niet in de offlinecache van de app opgeslagen. Andere websitekaarten tonen alleen de ingevoerde titel en het domein; pagina-inhoud, beschrijvingen en afbeeldingen worden niet opgehaald. Een externe link openen maakt verbinding met die website volgens haar eigen beleid.',
 ))
 
 
@@ -122,6 +142,8 @@ class TermsView(APIView):
             'links': [
                 {'title': 'YouTube-voorwaarden' if terms_language(request) == 'nl' else 'YouTube Terms of Service', 'url': 'https://www.youtube.com/t/terms'},
                 {'title': 'Google Privacybeleid' if terms_language(request) == 'nl' else 'Google Privacy Policy', 'url': 'https://policies.google.com/privacy'},
+                {'title': 'Spotify-gebruiksvoorwaarden' if terms_language(request) == 'nl' else 'Spotify Terms of Use', 'url': 'https://www.spotify.com/legal/end-user-agreement/'},
+                {'title': 'Spotify-privacybeleid' if terms_language(request) == 'nl' else 'Spotify Privacy Policy', 'url': 'https://www.spotify.com/legal/privacy-policy/'},
                 {'title': 'OpenStreetMap (ODbL)', 'url': 'https://www.openstreetmap.org/copyright'},
                 {'title': 'OpenStreetMap Privacy Policy', 'url': 'https://osmfoundation.org/wiki/Privacy_Policy'},
                 {'title': 'Nominatim Usage Policy', 'url': 'https://operations.osmfoundation.org/policies/nominatim/'},

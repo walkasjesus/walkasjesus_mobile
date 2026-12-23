@@ -5,6 +5,7 @@ import { Text } from './ReadableText';
 import { parseYoutubePreview, youtubePreviewUrl, youtubeVideoId } from './youtubePreview';
 import { theme } from './theme';
 import { groupRequest } from './groups';
+import LinkPreview from './LinkPreview';
 
 const copy = {
   en: {
@@ -22,9 +23,10 @@ const copy = {
 };
 
 type Props = { title: string; url: string; language: Language; openLink: (url: string) => void;
-  privateMedia?: boolean; privateImage?: string | null; groupPreview?: { token: string; path: string } };
+  privateMedia?: boolean; privateImage?: string | null; groupPreview?: { token: string; path: string };
+  reserveActionSpace?: boolean; showSpotifyPermission?: boolean };
 
-export default function MediaPreview({ title, url, language, openLink, privateMedia = false, privateImage, groupPreview }: Props) {
+export default function MediaPreview({ title, url, language, openLink, privateMedia = false, privateImage, groupPreview, reserveActionSpace = false, showSpotifyPermission = true }: Props) {
   const id = youtubeVideoId(url);
   const [preview, setPreview] = useState<{ title: string; thumbnail: string } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -65,13 +67,8 @@ export default function MediaPreview({ title, url, language, openLink, privateMe
   }, [id, externalPreview, groupPath, groupToken]);
 
   if (!id) {
-    return (
-      <Pressable onPress={() => openLink(url)} accessibilityRole="link" accessibilityLabel={title}
-        style={privateImage ? styles.card : styles.link}>
-        {privateImage ? <Image source={{ uri: privateImage }} style={styles.thumbnail} resizeMode="cover" /> : null}
-        <Text style={[styles.linkText, privateImage && styles.privateLink]}>{title} ↗</Text>
-      </Pressable>
-    );
+    return <LinkPreview key={url} title={title} url={url} language={language} openLink={openLink}
+      privateImage={privateImage} reserveActionSpace={reserveActionSpace} showSpotifyPermission={showSpotifyPermission} />;
   }
 
   return (
@@ -81,7 +78,7 @@ export default function MediaPreview({ title, url, language, openLink, privateMe
       onPress={() => openLink(url)}
       style={styles.card}
     >
-      <View style={styles.caption}>
+      <View style={[styles.caption, reserveActionSpace && styles.actionSpace]}>
         <Image source={require('./assets/youtube-small-red-20.png')} style={styles.providerIcon} resizeMode="contain" />
         <Text style={styles.title}>{displayTitle}</Text>
       </View>
@@ -108,9 +105,6 @@ export default function MediaPreview({ title, url, language, openLink, privateMe
 }
 
 const styles = StyleSheet.create({
-  link: { minHeight: 36, justifyContent: 'center' },
-  linkText: { color: theme.goldDark, fontSize: 15, fontWeight: '600', textDecorationLine: 'underline' },
-  privateLink: { padding: 12 },
   card: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, overflow: 'hidden', backgroundColor: theme.surface },
   thumbnail: { width: '100%', aspectRatio: 16 / 9, backgroundColor: theme.charcoal },
   placeholder: { minHeight: 100, padding: 14, gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.charcoal },
@@ -118,4 +112,5 @@ const styles = StyleSheet.create({
   caption: { padding: 12, gap: 10, flexDirection: 'row', alignItems: 'center' },
   title: { color: theme.heading, fontSize: 16, fontWeight: '600', lineHeight: 22, flex: 1 },
   providerIcon: { width: 29, height: 21 },
+  actionSpace: { paddingRight: 50 },
 });
