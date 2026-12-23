@@ -5,7 +5,97 @@
 Deze ontwikkelronde sluit af met een **ontwikkelprototype**, geen openbare
 release. Stap 02 is **nog niet klaar**.
 
-### Spotify-tabjes en centrale playlists
+### Gelokaliseerde playlistmetadata
+
+- Playlistnamen en beschrijvingen volgen nu de profieltaal. Nederlandse
+  staptitels komen uit dezelfde bestaande PO-catalogus als de website;
+  canonieke Engelse titels, revisies en reconciliatiemarkers blijven behouden.
+  Een ontbrekende staptitelvertaling gebruikt de bestaande Engelse terugval.
+- De Nederlandse playlist van stap 1 is live bijgewerkt naar
+  `Wandel als Jezus - Stap 1: Bekeer u en geloof het evangelie`, met Nederlandse
+  beschrijving. Teruglezen bij Spotify bevestigt dat de drie nummers en de
+  Engelse playlistmetadata niet zijn veranderd.
+- Voorwaardenversie `2026-12-23-draft-9` beschrijft gelokaliseerde metadata
+  in NL/EN. De gebruiker keurde hernieuwde acceptatie goed. Versie 8 en oudere
+  teksten blijven behouden. Beide lopende API-taalvarianten zijn gecontroleerd.
+- Controle: 21 Spotify-websitetests en 2 account-/voorwaardentests, inclusief
+  aanmaken/bijwerken in beide talen en het opnieuw-accepteren na versie 8.
+  De Nederlandse catalogus is met formaatcontrole gecompileerd.
+
+### Taalgebonden Spotify-playlists
+
+- De gekozen schermtaal bepaalt de playlist op website en app. Standaard krijgt
+  EN alleen media met taal `en`; NL krijgt `nl` plus `en`. `SPOTIFY_PROFILES`
+  configureert dit per variant, met eigen merknaam, developer-app-client-ID en
+  optioneel een eigen accountmarkt/callback. Een markt is geen taalfilter.
+  Onbekende en neutrale taallabels worden niet stilzwijgend toegevoegd.
+- Iedere variant heeft eigen versleutelde tokens, app-ID-controle, quota,
+  synchronisatielease en playlistmarkers. OAuth bindt de gekozen taal en
+  instellingen aan de sessie; de callback kan geen andere variant kiezen.
+  Fouten van de ene variant verhinderen niet dat de andere wordt verwerkt.
+- De goedgekeurde website-migratie `0049` is lokaal toegepast. Vooraf is op
+  een tijdelijke database met bestaande gegevens gecontroleerd dat tokens,
+  playlist-ID's, onzekere aanmaakstatus en revisies bewaard blijven.
+  Oude gemengde playlists blijven als `legacy` geregistreerd en worden niet
+  aangepast of als nieuwe EN/NL-playlist getoond. Terugdraaien naar één
+  playlist per stap is bewust niet automatisch mogelijk zonder gegevensverlies.
+- Nieuwe playlists worden op verzoek volledig automatisch beheerd: alleen
+  actuele toegestane catalogusmedia blijven staan, ook als dat verwijdering van
+  handmatige toevoegingen of leegmaken van de playlist betekent.
+  Dit vervangt het eerdere alleen-toevoegen-beleid voor nieuwe playlists.
+  Voorwaardenversie `2026-12-23-draft-8` legt dit in NL/EN uit; versie 7 blijft
+  ongewijzigd bewaard.
+- De app geeft zijn schermtaal expliciet door, laadt opnieuw bij taalwisseling
+  en toont nooit de vorige taalrespons tijdens die wissel. Proxy en client
+  weigeren ontbrekende of afwijkende taalidentificatie; nieuwe en oude
+  servers moeten daarom samen worden bijgewerkt. Ook taalgebonden URL's
+  blijven buiten de offlinecache. Een API-verzoek zonder taal kiest EN.
+- Gerichte controles: 19 websitetests, 4 backendtests, 21 clienttests en
+  TypeScript geslaagd. Nederlandse meldingen zijn vertaald en gecompileerd.
+  Beide echte lokale API's leveren voor stap 43 EN: 3 liederen, 0 podcasts;
+  NL: 4 liederen, 1 podcast. De oude gemengde playlistlink blijft verborgen.
+  Dit is ook in de browser gecontroleerd: app op 320/1280 pixels in beide
+  talen, plus stappen en Wet van de Messias op beide breedtes/talen.
+  De tijdelijke apppreview is gestopt en de taalinstellingen zijn hersteld.
+  Er zijn in deze ronde geen Spotify-mutaties uitgevoerd: vul de twee client-ID's
+  in en autoriseer beide apps opnieuw voordat de nieuwe playlists worden
+  gesynchroniseerd. Fysieke toestellen en live afspelen zijn niet getest.
+
+### Spotify-tabjes en centrale playlists voor liederen en podcasts (vorige ronde)
+
+- De podcastuitbreiding hergebruikt de liederencomponenten op stappen en Wet van
+  de Messias en in de app; lessen blijven zoals expliciet gekozen ongewijzigd.
+  Beide rubrieken delen dezelfde YouTube-/Spotify-voorkeur en toestemming,
+  zonder dubbele DOM-ID's op de website. Podcast-only stappen laden ook de
+  openbare metadata. De bestaande taalfilters blijven behouden: de Nederlandse
+  podcast van stap 43 is niet zichtbaar in de Engelse mediaweergave.
+- Spotify-afleveringen krijgen een eigen, van liederen gescheiden matchidentiteit.
+  Matching controleert volledige titels en podcast-/uitgeversvermeldingen.
+  Exact toegevoegde podcastnamen en afleveringsnummers zijn toegestaan;
+  losse titelvoorvoegsels niet. De eerste afspeelbare passende aflevering wordt
+  gebruikt. Bestaande read-only routes voegen achterwaarts compatibel
+  `podcasts` toe; de proxy en client controleren track- en aflevering-URL's apart.
+- Met expliciete bevestiging is de podcast van stap 43 gekoppeld aan
+  `7JFcvhqGsESDYrreoO8lZS`. De live playlist is teruggelezen: twee liederen en
+  precies eenmaal deze aflevering, met openbare zichtbaarheid en Engelse naam.
+  Beide echte lokale API's leveren dezelfde koppeling en playlistlink.
+  Andere stappen zijn in deze ronde niet live gesynchroniseerd.
+- Voorwaardenversie `2026-12-23-draft-7` beschrijft de uitbreiding in NL/EN;
+  de gebruiker heeft hernieuwd akkoord voor bestaande accounts goedgekeurd.
+  Versie 6 en oudere teksten blijven behouden. De websiteprivacytekst benoemt
+  ook podcasts; de nieuwe Nederlandse teksten zijn handmatig vertaald.
+- Voor podcasts slaagden 14 websitetests, 4 backendtests en 20 clienttests, TypeScript,
+  Python-syntax- en signatuurcontroles. De openbare proxy is met aflevering-
+  URL's, foutieve typen en oude responses gecontroleerd. De browser toont
+  gekoppelde rubrieken, gasttoegang, toestaan/intrekken en behoud na herladen.
+  De Nederlandse website is op beide detailtypen gecontroleerd op 320 en 1280
+  pixels; de app eveneens. De player is respectievelijk 292 en 300 pixels breed
+  op 320 pixels. Engelse bediening en behoud van het bestaande taalfilter
+  zijn apart gecontroleerd. Externe players zijn in interactietests nagebootst;
+  live afspelen en fysieke toestellen zijn daarmee niet bewezen.
+  De backendtests controleren ook hernieuwd akkoord na versie 6 en registratie
+  met de huidige versie. Nederlandse catalogi zijn opnieuw gevalideerd en
+  gecompileerd; de nieuwe voorwaardentekst heeft geen Python-syntaxfouten.
 
 - Liederen krijgen een gezamenlijke YouTube-/Spotify-keuze voor de hele sectie
   wanneer beide diensten beschikbaar zijn. Reacties, conceptreacties en voortgang blijven gedeeld.
@@ -14,7 +104,7 @@ release. Stap 02 is **nog niet klaar**.
   beschikbare getoond zonder de opgeslagen voorkeur te veranderen. Gasten
   bewaren hun keuze alleen op het apparaat en kunnen de openbare playlistlink
   zonder account openen.
-- Na expliciet akkoord op voorwaardenversie `2026-12-22-draft-6` en online
+- Na expliciet akkoord op voorwaardenversie `2026-12-23-draft-7` en online
   accountcontrole laden Spotify-players direct wanneer ze worden getoond,
   zonder autoplay of herhaalde privacytekst. Dit geldt ook voor groepslinks.
   Gasten kunnen na afzonderlijke eenmalige apparaattoestemming ook de player

@@ -3,7 +3,7 @@ import json
 import logging
 import re
 from urllib.error import URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 from django.conf import settings
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 STATUSES = {'matched', 'no_match', 'ambiguous', 'missing_artist', 'unavailable', 'pending'}
 
 
-def public_step_songs(step_id):
+def public_step_songs(step_id, language='en'):
     base = settings.MOBILE_REVIEW_WEBSITE_URL.rstrip('/')
     parsed = urlsplit(base)
     try:
@@ -29,13 +29,14 @@ def public_step_songs(step_id):
             or parsed.path not in ('', '/')
             or not (parsed.scheme == 'https' or (settings.DEBUG and parsed.scheme == 'http' and local))):
         raise ValueError('Configure MOBILE_REVIEW_WEBSITE_URL with the website origin.')
-    request = Request(f'{base}/api/mobile/v1/steps/{step_id}/songs/', headers={'Accept': 'application/json'})
+    request = Request(f'{base}/api/mobile/v1/steps/{step_id}/songs/?' + urlencode({'language': language}),
+                      headers={'Accept': 'application/json'})
     with build_opener(NoRedirect()).open(request, timeout=5) as response:
         raw = response.read(1_000_001)
     if len(raw) > 1_000_000:
         raise ValueError('Song response is too large.')
     value = json.loads(raw)
-    if (not isinstance(value, dict) or not isinstance(value.get('songs'), list)
+    if (not isinstance(value, dict) or value.get('language') != language or not isinstance(value.get('songs'), list)
             or type(value.get('pending')) is not bool or type(value.get('sync_error')) is not bool):
         raise ValueError('Invalid public song response.')
 
@@ -46,15 +47,21 @@ def public_step_songs(step_id):
 
     if not spotify_url(value.get('playlist_url'), 'playlist'):
         raise ValueError('Invalid public playlist URL.')
-    songs = []
-    for song in value['songs']:
-        if (not isinstance(song, dict) or not all(isinstance(song.get(field), str) for field in ('url', 'title', 'author'))
-                or not isinstance(song.get('status'), str) or song['status'] not in STATUSES
-                or 'spotify_url' not in song or not spotify_url(song.get('spotify_url'), 'track')
-                or (song['status'] == 'matched') != (song.get('spotify_url') is not None)):
-            raise ValueError('Invalid public song match.')
-        songs.append({field: song[field] for field in ('url', 'title', 'author', 'status', 'spotify_url')})
-    return {'songs': songs, 'playlist_url': value.get('playlist_url'),
+    def matches(name, kind):
+        items = value.get(name, [])
+        if not isinstance(items, list):
+            raise ValueError('Invalid public media collection.')
+        result = []
+        for item in items:
+            if (not isinstance(item, dict) or not all(isinstance(item.get(field), str) for field in ('url', 'title', 'author'))
+                    or not isinstance(item.get('status'), str) or item['status'] not in STATUSES
+                    or 'spotify_url' not in item or not spotify_url(item.get('spotify_url'), kind)
+                    or (item['status'] == 'matched') != (item.get('spotify_url') is not None)):
+                raise ValueError('Invalid public media match.')
+            result.append({field: item[field] for field in ('url', 'title', 'author', 'status', 'spotify_url')})
+        return result
+    return {'language': language, 'songs': matches('songs', 'track'), 'podcasts': matches('podcasts', 'episode'),
+            'playlist_url': value.get('playlist_url'),
             'pending': value['pending'], 'sync_error': value['sync_error']}
 
 
@@ -65,8 +72,11 @@ class StepSongsView(APIView):
     def get(self, request, step_id):
         if not 1 <= step_id <= 77:
             return Response({'detail': 'Step not found.'}, status=404)
+        language = request.query_params.get('language', 'en')
+        if language not in dict(settings.LANGUAGES):
+            return Response({'detail': 'Unsupported media language.'}, status=400)
         try:
-            result = public_step_songs(step_id)
+            result = public_step_songs(step_id, language)
         except (URLError, OSError, ValueError, UnicodeDecodeError):
             logger.warning('Prepared Spotify song links could not be loaded from the website.')
             response = Response({'detail': 'Website song service unavailable.'}, status=503)

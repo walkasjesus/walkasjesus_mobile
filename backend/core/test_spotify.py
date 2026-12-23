@@ -43,8 +43,10 @@ class MusicPreferencesTests(TestCase):
     @patch('core.spotify.build_opener')
     def test_mobile_reads_public_links_without_sending_app_credentials(self, opener):
         path = '/api/v1/steps/1/songs/'
-        document = {'songs': [{'url': 'https://youtu.be/M7lc1UVf-VE', 'title': 'Example', 'author': 'Artist',
+        document = {'language': 'en', 'songs': [{'url': 'https://youtu.be/M7lc1UVf-VE', 'title': 'Example', 'author': 'Artist',
                               'status': 'matched', 'spotify_url': 'https://open.spotify.com/track/' + '1' * 22}],
+                    'podcasts': [{'url': 'https://youtu.be/jNQXAC9IVRw', 'title': 'Episode', 'author': 'Show',
+                                  'status': 'matched', 'spotify_url': 'https://open.spotify.com/episode/' + '2' * 22}],
                     'playlist_url': None, 'pending': False, 'sync_error': False,
                     'private': 'must not be forwarded'}
         result = opener.return_value.open.return_value.__enter__.return_value
@@ -53,16 +55,29 @@ class MusicPreferencesTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('no-store', response['Cache-Control'])
         self.assertNotIn('private', response.data)
+        self.assertEqual(response.data['podcasts'], document['podcasts'])
         request = opener.return_value.open.call_args.args[0]
-        self.assertEqual(request.full_url, 'http://127.0.0.1:8000/api/mobile/v1/steps/1/songs/')
+        self.assertEqual(request.full_url, 'http://127.0.0.1:8000/api/mobile/v1/steps/1/songs/?language=en')
         self.assertIsNone(request.get_header('Authorization'))
         self.assertIsNone(request.get_header('Cookie'))
         for invalid in (
+            {**document, 'language': 'nl'},
+            {key: value for key, value in document.items() if key != 'language'},
             {**document, 'playlist_url': 'https://example.invalid/playlist'},
             {**document, 'songs': [{**document['songs'][0], 'status': []}]},
             {**document, 'songs': [{key: value for key, value in document['songs'][0].items() if key != 'spotify_url'}]},
+            {**document, 'podcasts': None},
+            {**document, 'podcasts': [{**document['podcasts'][0], 'spotify_url': document['songs'][0]['spotify_url']}]},
         ):
             result.read.return_value = json.dumps(invalid).encode()
             self.assertEqual(self.client.get(path).status_code, 503)
+        result.read.return_value = json.dumps({key: value for key, value in document.items() if key != 'podcasts'}).encode()
+        self.assertEqual(self.client.get(path).data['podcasts'], [])
+        result.read.return_value = json.dumps({**document, 'language': 'nl'}).encode()
+        self.assertEqual(self.client.get(path, {'language': 'nl'}).data['language'], 'nl')
+        self.assertTrue(opener.return_value.open.call_args.args[0].full_url.endswith('?language=nl'))
+        opener.reset_mock()
+        self.assertEqual(self.client.get(path, {'language': 'xx'}).status_code, 400)
+        opener.return_value.open.assert_not_called()
         opener.return_value.open.side_effect = URLError('fictional outage')
         self.assertEqual(self.client.get(path).status_code, 503)

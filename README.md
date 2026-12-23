@@ -108,38 +108,53 @@ The original link remains available when a player cannot display the resource.
 Browsers do not reliably report cross-origin iframe failures; the card always
 provides a direct Spotify link, while native player errors also show an alert.
 Apply the updated backend
-terms (`2026-12-22-draft-6`) before using the client; existing accounts must
+terms (`2026-12-23-draft-9`) before using the client; existing accounts must
 explicitly accept the new version. Spotify's terms/privacy and native-device
 behavior still require release review.
 
-### Song services and central Spotify playlists
+### Song/podcast services and central Spotify playlists
 
-Songs use one shared YouTube/Spotify switch for the whole section when both
+Songs and podcasts each have one YouTube/Spotify switch for the section when both
 services are available, not per-song tabs or side-by-side players, following
 Spotify's separate-service presentation guidelines. Discussion and completion
-still use the original catalog resource.
+still use the original catalog resource. Both sections share one preference and
+one Spotify permission: switching either changes both. A podcast-only step also
+loads the same public service; no additional request per section is needed.
 For signed-in users, selecting a tab saves `song_provider` through the authenticated
 `accounts/media-preferences/` endpoint; the same choice is editable under
 **Account > Preferred music service** and applies across devices.
 Guests can also choose a service and open public playlist links without an
 account. Their device-only Spotify permission is requested once below the
-playlist link; withdrawal immediately unmounts Spotify players. Loading and
+playlist link; the withdrawal button is at the bottom of the songs or podcasts
+section and immediately unmounts Spotify players. Loading and
 storage errors remain visible, with retry.
 A song without the preferred service falls back without changing that choice.
 Only the selected preview is mounted. At 320 px the Spotify player has 300 px
 of actual width. Public step songs and group Spotify links use the same player.
 
-Playlists belong to one explicitly authorized administrator Spotify account,
-not each app user. The setup currently targets the documented **Personal**
+Playlists belong to explicitly authorized administrator Spotify app connections,
+not each app user. English and Dutch use separate developer apps; the same
+administrator Spotify account can authorize both. The setup targets the documented **Personal**
 API, not an assurance of public-distribution eligibility. Verify the app's
 actual scopes, endpoint access, quota and current Spotify terms before release.
 No Client Secret is used: the website uses Authorization Code with PKCE.
 The website owns matching, encrypted tokens and playlists for both clients;
 the mobile backend owns only account preferences and proxies prepared public links.
 
+The app loads its public catalog on startup/reload, not on a timer. Website
+catalog changes require a validated backend catalog import followed by an app
+reload; existing group-treatment snapshots stay unchanged. Spotify results are
+fetched separately when a step opens, its language changes or connectivity is
+restored, not periodically while the step remains open. After `sync_spotify`,
+leave and reopen the step to fetch its updated Spotify results.
+
 1. Apply mobile migration `0039` (`.venv/bin/python manage.py migrate`) from
    `backend/`. This creates the account preference table. Apply website migration
-   `0048` for central Spotify storage. Both migrations are additive. Do not initialize a new privacy guard
+   `0048` for central Spotify storage and `0049` for language variants.
+   Migration `0049` preserves existing tokens and mixed playlist records,
+   but requires reauthorization and creates separate EN/NL playlists.
+   It is forward-only: reverting to one playlist per step would lose variants.
+   Do not initialize a new privacy guard
    over an existing installation.
 2. Set these values in the **website's** existing private
    `walkasjesus_website/walkasjesus_website/settings.py`, not the mobile backend:
@@ -149,7 +164,22 @@ the mobile backend owns only account preferences and proxies prepared public lin
    SPOTIFY_TOKEN_KEY = 'your-separate-persistent-Fernet-key'
    SPOTIFY_REDIRECT_URI = 'http://127.0.0.1:8000/admin_portal/spotify/callback/'
    SPOTIFY_MARKET = 'NL'  # Use the central account's actual market.
+   SPOTIFY_PROFILES = {
+       'en': {'client_id': SPOTIFY_CLIENT_ID,
+              'name': 'Walk as Jesus', 'languages': ('en',)},
+       'nl': {'client_id': 'your-dutch-spotify-app-client-id',
+              'name': 'Wandel als Jezus', 'languages': ('nl', 'en')},
+   }
    ```
+
+   The interface language chooses the playlist, not geolocation or group
+   language. Only the configured language labels are selected; `any` and
+   `unknown` are not implicitly included. Additional language variants can be
+   configured in the same mapping. Each profile may override `market` and
+   `redirect_uri`; otherwise the existing global values are used. The market
+   must reflect the authorized account and controls availability, not language.
+   For English only, the existing `SPOTIFY_CLIENT_ID` remains a compatibility
+   fallback; the Dutch app must have its own explicit client ID.
 
    `SPOTIFY_TOKEN_KEY` is **not** a Spotify Client Secret. Generate it once
    locally from the website directory with `venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
@@ -159,13 +189,16 @@ the mobile backend owns only account preferences and proxies prepared public lin
    website database using this key; no access/refresh tokens go to the app or logs.
    The mobile backend uses its existing `MOBILE_REVIEW_WEBSITE_URL` origin to
    read public song links; it does not send its service key or app-user credentials.
-3. Add that exact website redirect URI in the Spotify dashboard. The native
+3. Add that exact website redirect URI in **both** Spotify developer apps. The native
    `walkasjesus://spotify-callback` URI can remain registered, but is not used
    by this central-account flow. Restart the website and mobile backend.
    Permit `127.0.0.1` in the website's development `ALLOWED_HOSTS`. Sign into Django admin
    as a superuser at `http://127.0.0.1:8000/admin_portal/`, then open
-   `http://127.0.0.1:8000/admin_portal/spotify/connect/` and authorize the intended
-   playlist-owner account. Requested scopes are `playlist-modify-public` and
+   `http://127.0.0.1:8000/admin_portal/spotify/connect/?language=en` and then
+   `http://127.0.0.1:8000/admin_portal/spotify/connect/?language=nl`, authorizing
+   the intended playlist-owner account for each. Existing tokens remain in the
+   database, but are not used until authorization binds the expected app ID.
+   Requested scopes are `playlist-modify-public` and
    `playlist-read-private` (used to reconcile the owner's playlist list).
    The developer-app owner must have Spotify Premium for Personal API access.
    Adding a Premium account under User Management does not remove a free app
@@ -173,6 +206,22 @@ the mobile backend owns only account preferences and proxies prepared public lin
    the app owner is automatically allowed. See Spotify's
    [app requirements](https://developer.spotify.com/personal/documentation/web-api/concepts/apps)
    and [User Management](https://developer.spotify.com/personal/documentation/web-api/concepts/user-management).
+
+   If consent succeeds but the callback fails with Spotify HTTP 403, check
+   **User Management in the new developer app**, not only the English app.
+   Spotify checks the allowlist on API calls, not on the consent screen.
+   The signed-in Spotify account must own that app or be explicitly allowlisted
+   with its exact Spotify-account email. The developer-app owner's Premium
+   requirement still applies. The server log identifies the failing method,
+   endpoint path, profile language and a safe reason classification:
+   `/api/token` is token exchange and `/v1/me` is the account lookup.
+   Recognized Spotify 403 messages distinguish allowlist, Premium and scope
+   failures with specific translated advice; unrecognized responses remain
+   explicitly unclassified. Raw response bodies, query strings, tokens and
+   request bodies are not logged. Never share authorization codes or tokens.
+   A failed Spotify callback leaves the previously saved connection intact;
+   the existing-playlist owner-change guard is a separate, later check.
+
 4. Update the website's public catalog export and import the new catalog
    using the existing documented workflow: it now includes the existing public
    `author` field. Old catalogs remain valid, but songs without artists cannot
@@ -181,28 +230,62 @@ the mobile backend owns only account preferences and proxies prepared public lin
    A known artist must match exactly; when an old snapshot has no artist, exactly
    one public candidate must match its URL/title. Ambiguous candidates are
    refused. A catalog import cannot repair an already frozen group snapshot.
-5. From `walkasjesus_website/`, run `venv/bin/python manage.py sync_spotify --step 1` for the first check.
+5. From `walkasjesus_website/`, run `venv/bin/python manage.py sync_spotify --step 43 --language en`
+   and then the same command with `--language nl` for the first check.
    This explicitly searches public song titles/artists and creates or updates
-   a **public** playlist for that step. Omit `--step` to process all steps.
-   Names/descriptions are English; song languages are unchanged. Only exact
-   normalized title/artist matches are accepted, retaining version qualifiers.
-   If several tracks match, the first playable result in Spotify order is used.
+   a separate **public**, automatically managed playlist for that step/variant.
+   Omit `--step` to process all steps, and omit `--language` to process all
+   configured profiles. Names use each configured brand with step titles and
+   descriptions translated through the existing website catalogs for the
+   profile language. The English canonical title remains unchanged for
+   identities and revisions; media languages and reconciliation markers are
+   unchanged. Missing title translations use the website's English fallback.
+   Every named source artist must match; multiple artists can be separated by
+   commas, semicolons, `&` or `and`, and extra Spotify credits are allowed.
+   Exact normalized titles take priority, using the first playable result in
+   Spotify order. An unqualified source title can fall back to a trailing
+   `- Live`, `(Live)` or `[Live]` only after a complete search without a playable
+   exact match. Other version qualifiers are not removed.
    This does not guarantee the same recording as YouTube. If a truncated page
    contains no playable exact match, the result remains ambiguous; missing
    artists are not guessed.
    A temporary API error stops the sync instead of becoming “not available”.
 
+Podcasts are matched as Spotify episodes, not tracks. Full titles and show or
+publisher credits are checked. The exact catalog credit and an episode number
+may be appended to the episode title; unrelated extra title words are refused.
+The first playable qualifying result is used. Song and episode cache identities
+remain separate. `sync_spotify` adds both kinds to the same step playlist using
+typed `spotify:track:` and `spotify:episode:` URIs, including both types when
+checking existing items so repeated runs do not add duplicates.
+
 `sync_spotify` runs only on the website. Opening a step only reads prepared
 results through the public website `api/mobile/v1/steps/<id>/songs/` endpoint;
 the app's existing `api/v1/steps/<id>/songs/` proxy is now also public. Account
 music settings still require authentication and current terms.
-Neither read endpoint searches Spotify or changes playlists.
+Neither read endpoint searches Spotify or changes playlists. The app supplies
+`?language=en` or `?language=nl`, refetches when its interface language changes
+and immediately discards the previous language's response. The proxy forwards
+only the selected language, not app credentials or cookies.
+The existing response adds a `podcasts` array containing only episode URLs;
+`songs` continues to contain track URLs. Older servers without `podcasts`
+remain readable, but a present malformed array or wrong resource kind is
+rejected explicitly. The response also identifies `language`; a missing or
+mismatched language is rejected, so a pre-profile website/backend must be
+upgraded before this client can safely display playlists. The existing
+`/songs/` URLs are intentionally unchanged.
 Matching results expire after 24 hours
-and are excluded from the app's offline cache. Existing playlist entries,
-including manual additions, are not removed. IDs are stored per step;
+and are excluded from the app's offline cache, including language-query URLs.
+Old mixed playlists remain untouched. New language-specific playlists mirror
+the current catalog selection: stale or manual entries outside it are removed.
+An existing playlist is emptied if its last selected resource disappears.
+IDs are stored per step and interface language;
 before creating, the sync reconciles its public description marker to prevent
 duplicates, including after an uncertain creation response. Concurrent syncs
-use a renewable database lease. If `creation_pending` remains set and Spotify
+use a renewable database lease per app connection. Tokens, market-specific
+matches, quota errors and reconciliation markers are isolated per profile.
+A failed profile does not prevent other profiles from syncing, but the command
+still exits with an explicit combined failure. If `creation_pending` remains set and Spotify
 has no matching playlist, verify the owner account manually before repairing
 that row; never clear it merely to force a retry.
 
@@ -219,15 +302,18 @@ Offline reading, browser layout and tests do not prove live Personal API
 permissions, real playlist creation, physical-device playback or production
 privacy/legal approval. Complete those checks with the authorized account.
 
-Website step and Law of Messiah songs use the same prepared matches and a single
-pair of provider buttons beside the songs heading. The consent block follows
+Website step and Law of Messiah songs/podcasts use the same prepared matches and
+a pair of provider buttons beside each heading. Their controls have unique
+IDs but share one choice and permission. The consent block follows
 the playlist link and its allow button uses the inverted study-action style.
 Their provider preference and separate first-use Spotify permission are
 stored in browser local storage, not a website account. Permission can be
 withdrawn in the songs section; this immediately removes Spotify players.
 Only the selected service is mounted, lazily near the viewport. Storage failures
 are reported; the current choice still works for the open page.
-Lessons retain their existing song presentation. Spotify's unmodified official
+Lessons retain their existing presentation. Existing interface-language media
+filters also remain: this Dutch podcast appears in the Dutch UI, not the
+English-only media view. Spotify's unmodified official
 full logo is reused with the same branding/provenance noted above.
 
 Discovery includes spoken language, audience, city, current member count and

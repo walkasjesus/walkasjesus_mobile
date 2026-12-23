@@ -31,11 +31,13 @@ const path = 'groups/1/treatments/1/preparation/';
 
 test('public song metadata sends no account credentials and is never reused offline', async () => {
   const { client, server } = fixture();
-  await client.request(base, null, 'steps/1/songs/');
-  assert.equal(server.requests.length, 1);
-  assert.equal(server.requests[0].options.headers.Authorization, undefined);
+  const paths = ['steps/1/songs/', 'steps/1/songs/?language=en', 'steps/1/songs/?language=nl'];
+  for (const path of paths) {
+    await client.request(base, null, path);
+    assert.equal(server.requests.at(-1).options.headers.Authorization, undefined);
+  }
   server.offline = true;
-  await assert.rejects(client.request(base, null, 'steps/1/songs/'), NetworkUnavailableError);
+  for (const path of paths) await assert.rejects(client.request(base, null, path), NetworkUnavailableError);
 });
 
 test('the browser fetch receives its required global receiver', async () => {

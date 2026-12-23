@@ -202,12 +202,15 @@ class AccountWorkflowTests(TestCase):
         from core.models import AccountAppearance
         from django.utils import timezone
         AccountAppearance.objects.create(user=user, photo_agreed_at=timezone.now())
-        previous = TermsAcceptance.objects.create(user=user, version='2026-12-22-draft-5', language='en')
+        previous = TermsAcceptance.objects.create(user=user, version='2026-12-23-draft-8', language='en')
         self.client.force_authenticate(user)
         url = '/api/v1/accounts/terms/'
         response = self.client.get(url, HTTP_ACCEPT_LANGUAGE='nl')
         self.assertFalse(response.data['accepted'])
         self.assertEqual(response.data['title'], 'Conceptgebruiksvoorwaarden')
+        for language, phrase in (('en', 'corresponding interface language'), ('nl', 'bijbehorende schermtaal')):
+            document = self.client.get(url, HTTP_ACCEPT_LANGUAGE=language).data
+            self.assertIn(phrase, document['sections'][-1]['body'])
         self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 403)
         self.assertEqual(self.client.patch('/api/v1/accounts/appearance/', {'color': '#abcdef'}, format='json').status_code, 403)
         for data in ({}, {'terms_version': CURRENT_TERMS, 'terms_accepted': False},

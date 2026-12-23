@@ -12,32 +12,33 @@ import { theme } from './theme';
 import { useOffline } from './useOffline';
 
 const copy = {
-  en: { services: 'Music service', playlist: 'Listen to all songs in the Spotify playlist', loading: 'Loading music services…',
-    error: 'Spotify songs or the playlist could not be loaded.', retry: 'Try again', unavailable: 'This song is unavailable on Spotify in the configured region.',
+  en: { services: 'Media service', playlist: 'Listen via the Spotify playlist', loading: 'Loading playback services…',
+    error: 'Spotify media or the playlist could not be loaded.', retry: 'Try again', unavailable: 'This item is unavailable on Spotify in the configured region.',
     pending: 'Spotify matching or playlist synchronization is not finished yet. Available original links remain usable.',
-    artist: 'Some songs have no artist in this catalog and cannot be matched reliably.' },
-  nl: { services: 'Muziekdienst', playlist: 'Luister alle nummers via Spotify playlist', loading: 'Muziekdiensten laden…',
-    error: 'Spotify-nummers of de playlist konden niet worden geladen.', retry: 'Opnieuw proberen', unavailable: 'Dit nummer is op Spotify niet beschikbaar in de ingestelde regio.',
+    artist: 'Some songs or podcasts have no creator in this catalog and cannot be matched reliably.' },
+  nl: { services: 'Mediadienst', playlist: 'Luister via de Spotify-playlist', loading: 'Afspeeldiensten laden…',
+    error: 'Spotify-media of de playlist konden niet worden geladen.', retry: 'Opnieuw proberen', unavailable: 'Dit item is op Spotify niet beschikbaar in de ingestelde regio.',
     pending: 'Het koppelen van Spotify-nummers of bijwerken van de playlist is nog niet klaar. Beschikbare oorspronkelijke links blijven bruikbaar.',
-    artist: 'Bij sommige nummers ontbreekt de artiest in deze catalogus; die kunnen niet betrouwbaar worden gekoppeld.' },
+    artist: 'Bij sommige liederen of podcasts ontbreekt de maker in deze catalogus; die kunnen niet betrouwbaar worden gekoppeld.' },
 };
 
-export function useStepSongs(stepId: number, enabled: boolean) {
+export function useStepSongs(stepId: number, enabled: boolean, language: Language) {
   const offline = useOffline();
-  const [stored, setStored] = useState<{ stepId: number; value: StepSongs } | null>(null);
+  const [stored, setStored] = useState<{ stepId: number; language: Language; value: StepSongs } | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setStored(null); setError(false);
-    if (enabled && !offline.offline) groupRequest(null, `steps/${stepId}/songs/`).then(parseStepSongs).then((value) => {
-      if (active) setStored({ stepId, value });
+    if (enabled && !offline.offline) groupRequest(null, `steps/${stepId}/songs/?language=${encodeURIComponent(language)}`)
+      .then((value) => parseStepSongs(value, language)).then((value) => {
+      if (active) setStored({ stepId, language, value });
     }).catch((cause) => {
       if (active) { console.warn('Spotify song collection could not be loaded:', cause); setError(true); }
     });
     return () => { active = false; };
-  }, [stepId, enabled, attempt, offline.offline]);
-  const value = !offline.offline && stored?.stepId === stepId ? stored.value : null;
+  }, [stepId, language, enabled, attempt, offline.offline]);
+  const value = !offline.offline && stored?.stepId === stepId && stored.language === language ? stored.value : null;
   return { value, loading: enabled && !offline.offline && !value && !error,
     error, retry: () => setAttempt((value) => value + 1) };
 }
@@ -66,13 +67,13 @@ export function StepSongsHeader({ language, media, collection, openLink }: {
       <Text style={styles.link}>{t.playlist}</Text>
     </Pressable> : null}
     <SongSettingsFeedback language={language} />
-    <GuestSpotifyPermission language={language} active={sources.some((source) =>
+    <GuestSpotifyPermission language={language} action="allow" active={sources.some((source) =>
       selectedSongProvider(settings.values?.song_provider ?? 'youtube', source) === 'spotify')} />
     {collection.error || data?.sync_error ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
       <Pressable accessibilityRole="button" onPress={collection.retry} style={styles.retry}><Text style={styles.link}>{t.retry}</Text></Pressable>
     </View> : null}
     {data?.pending ? <Text style={styles.help}>{t.pending}</Text> : null}
-    {data?.songs.some((song) => song.status === 'missing_artist') ? <Text style={styles.help}>{t.artist}</Text> : null}
+    {data && [...data.songs, ...data.podcasts].some((item) => item.status === 'missing_artist') ? <Text style={styles.help}>{t.artist}</Text> : null}
   </View>;
 }
 

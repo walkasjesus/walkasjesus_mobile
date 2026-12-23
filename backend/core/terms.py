@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from core.models import TermsAcceptance
 
 
-CURRENT_TERMS = '2026-12-22-draft-6'
+CURRENT_TERMS = '2026-12-23-draft-9'
 # Published versions must remain immutable; keep their text when adding a new version.
 TERMS = {
     '2026-12-21-draft-1': {
@@ -95,15 +95,44 @@ TERMS['2026-12-22-draft-5']['nl']['sections'].append((
     'Spotify-links tonen eerst een lokale kaart met het Spotify-logo. Pas als je een voorbeeld laadt, maakt de officiële ingesloten player verbinding met Spotify en deelt hij je IP-adres en de openbare media-ID. Spotify kan cookies of accountstatus verwerken volgens zijn eigen voorwaarden en privacybeleid. De app stuurt geen eigen accountgegevens, groepsinformatie of ingevoerde groepstitel naar Spotify. Het voorbeeld sluiten verwijdert de player. Deze players worden niet offline opgeslagen. Andere websitelinks tonen alleen de ingevoerde titel en het domein met een website-icoon; pagina-inhoud, beschrijvingen en afbeeldingen worden niet opgehaald. Een externe link openen maakt verbinding met die website volgens haar eigen beleid.',
 ))
 
-TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-22-draft-4'])
-TERMS[CURRENT_TERMS]['en']['sections'].append((
+TERMS['2026-12-22-draft-6'] = deepcopy(TERMS['2026-12-22-draft-4'])
+TERMS['2026-12-22-draft-6']['en']['sections'].append((
     'Spotify players, song alternatives and shared playlists',
     'After you explicitly accept these terms, supported Spotify links load the official player automatically when shown online; a song with both services loads it only in the selected Spotify tab. Loading is not automatic playback. This contacts Spotify and shares your IP address and the public media identifier. Spotify may process cookies or account state under its own terms and privacy policy. The app does not send its account details, group information or entered private titles to Spotify. YouTube and Spotify alternatives share the same app discussion. Your preferred music service is saved in your app account across devices; an unavailable service does not change that preference. The server searches Spotify using only public catalog song titles and artists, not private group media or chats. Only unambiguous matches are linked. The administrator separately authorizes one central Spotify account to create shared public step playlists with English names and descriptions; app users do not need to connect their Spotify accounts. Playlist membership and availability can differ by region and Spotify account. Existing playlist entries are not automatically removed. Player content and Spotify matching results are not saved in the app offline cache. Other website cards show only the entered title and domain; no page content, descriptions or images are fetched. Opening an external link contacts that website under its own policies.',
 ))
-TERMS[CURRENT_TERMS]['nl']['sections'].append((
+TERMS['2026-12-22-draft-6']['nl']['sections'].append((
     'Spotify-players, alternatieve uitvoeringen en gedeelde playlists',
     'Nadat je deze voorwaarden expliciet accepteert, laden ondersteunde Spotify-links online automatisch de officiële player zodra ze worden getoond; bij een nummer met beide diensten alleen in het geselecteerde Spotify-tabje. Laden betekent niet automatisch afspelen. Dit maakt verbinding met Spotify en deelt je IP-adres en de openbare media-ID. Spotify kan cookies of accountstatus verwerken volgens zijn eigen voorwaarden en privacybeleid. De app stuurt geen eigen accountgegevens, groepsinformatie of ingevoerde privétitels naar Spotify. YouTube- en Spotify-uitvoeringen delen hetzelfde gesprek in de app. Je voorkeursdienst wordt bij je appaccount opgeslagen voor al je toestellen; een niet-beschikbare dienst verandert die voorkeur niet. De server zoekt op Spotify uitsluitend met openbare catalogustitels en artiesten, niet met privégroepsmedia of chats. Alleen eenduidige overeenkomsten worden gekoppeld. De beheerder autoriseert afzonderlijk één centraal Spotify-account om gedeelde openbare stapplaylists met Engelse namen en beschrijvingen aan te maken; appgebruikers hoeven hun Spotify-account niet te koppelen. Playlistinhoud en beschikbaarheid kunnen per regio en Spotify-account verschillen. Bestaande playlistnummers worden niet automatisch verwijderd. Players en Spotify-koppelresultaten worden niet in de offlinecache van de app opgeslagen. Andere websitekaarten tonen alleen de ingevoerde titel en het domein; pagina-inhoud, beschrijvingen en afbeeldingen worden niet opgehaald. Een externe link openen maakt verbinding met die website volgens haar eigen beleid.',
 ))
+
+TERMS['2026-12-23-draft-7'] = deepcopy(TERMS['2026-12-22-draft-6'])
+TERMS['2026-12-23-draft-7']['en']['sections'][-1] = (
+    'Spotify players, song and podcast alternatives and shared playlists',
+    'After you explicitly accept these terms, supported Spotify links load the official player automatically when shown online; songs and podcasts with both services load it only when Spotify is selected. Loading is not automatic playback. This contacts Spotify and shares your IP address and the public media identifier. Spotify may process cookies or account state under its own terms and privacy policy. The app does not send its account details, group information or entered private titles to Spotify. YouTube and Spotify alternatives share the same app discussion and progress. One preferred playback service applies to songs and podcasts and is saved in your app account across devices; an unavailable service does not change that preference. Guests instead grant separate, revocable device permission and save their preference on that device. The server searches Spotify using only public catalog titles and artist or podcast credits, not private group media or chats. Matching checks titles and credits and selects the first playable qualifying result, not a guaranteed identical recording. An episode title may include the exact credited podcast name and an episode number after the catalog title. The administrator separately authorizes one central Spotify account to create shared public step playlists containing songs and podcast episodes with English names and descriptions; app users do not need to connect their Spotify accounts. Playlist membership and availability can differ by region and Spotify account. Existing playlist entries are not automatically removed. Player content and Spotify matching results are not saved in the app offline cache. Other website cards show only the entered title and domain; no page content, descriptions or images are fetched. Opening an external link contacts that website under its own policies.',
+)
+TERMS['2026-12-23-draft-7']['nl']['sections'][-1] = (
+    'Spotify-players, alternatieven voor liederen en podcasts en gedeelde playlists',
+    'Nadat je deze voorwaarden expliciet accepteert, laden ondersteunde Spotify-links online automatisch de officiële player zodra ze worden getoond; bij liederen en podcasts met beide diensten alleen als Spotify is geselecteerd. Laden betekent niet automatisch afspelen. Dit maakt verbinding met Spotify en deelt je IP-adres en de openbare media-ID. Spotify kan cookies of accountstatus verwerken volgens zijn eigen voorwaarden en privacybeleid. De app stuurt geen eigen accountgegevens, groepsinformatie of ingevoerde privétitels naar Spotify. YouTube- en Spotify-uitvoeringen delen hetzelfde gesprek en dezelfde voortgang in de app. Eén voorkeursdienst geldt voor liederen en podcasts en wordt bij je appaccount opgeslagen voor al je toestellen; een niet-beschikbare dienst verandert die voorkeur niet. Gasten geven afzonderlijke, intrekbare apparaattoestemming en bewaren hun voorkeur op dat apparaat. De server zoekt op Spotify uitsluitend met openbare catalogustitels en artiest- of podcastvermeldingen, niet met privégroepsmedia of chats. Het koppelen controleert titels en makers en kiest het eerste afspeelbare passende resultaat, zonder garantie op dezelfde opname. Een afleveringstitel mag na de catalogustitel de exact vermelde podcastnaam en een afleveringsnummer bevatten. De beheerder autoriseert afzonderlijk één centraal Spotify-account om gedeelde openbare stapplaylists met liederen en podcastafleveringen en Engelse namen en beschrijvingen aan te maken; appgebruikers hoeven hun Spotify-account niet te koppelen. Playlistinhoud en beschikbaarheid kunnen per regio en Spotify-account verschillen. Bestaande playlistitems worden niet automatisch verwijderd. Players en Spotify-koppelresultaten worden niet in de offlinecache van de app opgeslagen. Andere websitekaarten tonen alleen de ingevoerde titel en het domein; pagina-inhoud, beschrijvingen en afbeeldingen worden niet opgehaald. Een externe link openen maakt verbinding met die website volgens haar eigen beleid.',
+)
+
+
+TERMS['2026-12-23-draft-8'] = deepcopy(TERMS['2026-12-23-draft-7'])
+for language, previous, replacement in (
+    ('en', 'Existing playlist entries are not automatically removed.',
+     'Older mixed-language playlists are left untouched. New playlists are separate per interface language: English includes English catalog media, Dutch includes Dutch and English catalog media. Each variant has its own authorized Spotify app connection. These new playlists are managed automatically: entries, including manual additions, are removed when they are outside the current catalog selection.'),
+    ('nl', 'Bestaande playlistitems worden niet automatisch verwijderd.',
+     'Oudere gemengde playlists blijven ongewijzigd. Nieuwe playlists zijn gescheiden per schermtaal: Engels bevat Engelse catalogusmedia, Nederlands bevat Nederlandse en Engelse catalogusmedia. Iedere variant heeft een eigen geautoriseerde Spotify-appkoppeling. Deze nieuwe playlists worden automatisch beheerd: items, ook handmatige toevoegingen, worden verwijderd als ze buiten de actuele catalogusselectie vallen.'),
+):
+    title, body = TERMS['2026-12-23-draft-8'][language]['sections'][-1]
+    TERMS['2026-12-23-draft-8'][language]['sections'][-1] = (title, body.replace(previous, replacement))
+
+TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-23-draft-8'])
+for language, previous, replacement in (
+    ('en', 'with English names and descriptions', 'with names and descriptions in the corresponding interface language'),
+    ('nl', 'Engelse namen en beschrijvingen', 'namen en beschrijvingen in de bijbehorende schermtaal'),
+):
+    title, body = TERMS[CURRENT_TERMS][language]['sections'][-1]
+    TERMS[CURRENT_TERMS][language]['sections'][-1] = (title, body.replace(previous, replacement))
 
 
 def terms_language(request):

@@ -28,6 +28,7 @@ import { useNotificationSettings } from './notifications';
 import QuestionProposals from './QuestionProposals';
 import GroupQuestions from './GroupQuestions';
 import SongPreview, { StepSongsHeader, useStepSongs } from './SongPreview';
+import { GuestSpotifyPermission } from './SongSettings';
 import { linkDetails } from './linkPreviewData';
 
 const copy = {
@@ -125,7 +126,7 @@ export default function StepDetail({
   const { values: notificationPreferences } = useNotificationSettings();
   const groups = groupMedia(step.media);
   const narrow = useWindowDimensions().width <= 400;
-  const songCollection = useStepSongs(step.id, step.media.some((item) => item.type === 'song'));
+  const songCollection = useStepSongs(step.id, step.media.some((item) => item.type === 'song' || item.type === 'podcast'), language);
   const [expandedReferences, setExpandedReferences] = useState<Record<string, boolean>>({});
   const [showBibleSelector, setShowBibleSelector] = useState(false);
   const [showPreparation, setShowPreparation] = useState(false);
@@ -419,8 +420,8 @@ export default function StepDetail({
           const renderCard = ({ item, index }: { item: typeof items[number]; index: number }) => (
             <View key={`${item.url}-${index}`} style={[styles.mediaItem, index % 2 === 1 && styles.alternateMedia,
               type.id === 'shorts' && styles.shortCard,
-              narrow && (type.id === 'song' || linkDetails(item.url)?.spotify) && styles.narrowMedia]}>
-              {type.id === 'song' ? <SongPreview medium={item} songs={songCollection.value} loading={songCollection.loading} language={language} openLink={openLink} />
+              narrow && (listened || linkDetails(item.url)?.spotify) && styles.narrowMedia]}>
+              {listened ? <SongPreview medium={item} songs={songCollection.value} loading={songCollection.loading} language={language} openLink={openLink} />
                 : <MediaPreview {...item} language={language} openLink={openLink} />}
               {progress && preparation ? mediaKey(item.sourceIndex) ? (
                 <>
@@ -442,13 +443,13 @@ export default function StepDetail({
           );
           return (
           <View key={type.id} style={[styles.section,
-            narrow && (type.id === 'song' || items.some((item) => linkDetails(item.url)?.spotify)) && styles.narrowSection]}
+            narrow && (listened || items.some((item) => linkDetails(item.url)?.spotify)) && styles.narrowSection]}
             onLayout={(event) => recordPosition(type.id, event.nativeEvent.layout.y)}>
             <View style={styles.mediaHeading}>
               <Image source={sectionIcons[type.id]} style={styles.sectionIcon} accessible={false} resizeMode="contain" />
               <Text style={styles.sectionTitle} accessibilityRole="header">{type[language]}</Text>
             </View>
-            {type.id === 'song' ? <StepSongsHeader language={language} media={items} collection={songCollection} openLink={openLink} /> : null}
+            {listened ? <StepSongsHeader language={language} media={items} collection={songCollection} openLink={openLink} /> : null}
             {progress?.can_write && keys.length ? (
               completion(keys, listened ? t.allListened : t.allViewed, true)
             ) : null}
@@ -458,6 +459,7 @@ export default function StepDetail({
                 initialNumToRender={2} maxToRenderPerBatch={2} windowSize={3}
                 showsHorizontalScrollIndicator accessibilityLabel={type[language]} contentContainerStyle={styles.shortsStrip} />
             ) : items.map((item, index) => renderCard({ item, index }))}
+            {listened ? <GuestSpotifyPermission language={language} action="withdraw" /> : null}
           </View>
           );
         })}

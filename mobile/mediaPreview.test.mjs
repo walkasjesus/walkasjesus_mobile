@@ -42,6 +42,32 @@ test('guest music settings require explicit device permission and reject corrupt
     assert.throws(() => parseGuestMusicSettings(value));
   }
 });
+
+test('a playlist response must belong to the requested interface language', () => {
+  const document = { songs: [], podcasts: [], playlist_url: `https://open.spotify.com/playlist/${spotifyId}`,
+    pending: false, sync_error: false };
+  for (const language of ['en', 'nl']) {
+    assert.equal(parseStepSongs({ ...document, language }, language).playlist_url, document.playlist_url);
+    assert.throws(() => parseStepSongs(document, language));
+    assert.throws(() => parseStepSongs({ ...document, language: language === 'en' ? 'nl' : 'en' }, language));
+  }
+});
+
+test('podcast alternatives use episodes, stay separate from songs and support historical identities', () => {
+  const podcast = { title: 'Episode', author: 'Show', url: `https://youtu.be/${id}`, type: 'podcast', language: 'en', sourceIndex: 6 };
+  const spotify_url = `https://open.spotify.com/episode/${spotifyId}`;
+  const row = { url: podcast.url, title: podcast.title, author: podcast.author, status: 'matched', spotify_url };
+  const data = parseStepSongs({ songs: [], podcasts: [row], playlist_url: null, pending: false, sync_error: false });
+  assert.equal(songSources(podcast, data).spotify, spotify_url);
+  assert.equal(songSources({ ...podcast, author: undefined }, data).spotify, spotify_url);
+  assert.equal(songSources({ ...podcast, author: 'Other show' }, data).spotify, null);
+  assert.equal(songSources({ ...podcast, type: 'song' }, data).spotify, null);
+  assert.equal(songSources({ ...podcast, url: spotify_url }, null).spotify, spotify_url);
+  assert.equal(songSources(podcast, { ...data, podcasts: [{ ...row, status: 'unavailable', spotify_url: null }] }).spotify, null);
+  assert.deepEqual(parseStepSongs({ songs: [], playlist_url: null, pending: false, sync_error: false }).podcasts, []);
+  assert.throws(() => parseStepSongs({ ...data, podcasts: null }));
+  assert.throws(() => parseStepSongs({ ...data, podcasts: [{ ...row, spotify_url: spotify_url.replace('/episode/', '/track/') }] }));
+});
 test('an unavailable provider falls back without changing the saved preference', () => {
   const preference = 'spotify';
   assert.equal(selectedSongProvider(preference, { youtube: 'youtube-url', spotify: null }), 'youtube');

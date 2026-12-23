@@ -126,20 +126,23 @@ export function useAccountSongSettings(token: string | null): Settings {
 }
 
 const copy = {
-  en: { title: 'Preferred music service', help: 'Used for songs available on both services. Saved in your account for all devices.',
-    loading: 'Loading music settings…', error: 'Music settings could not be loaded or saved.', retry: 'Try again',
+  en: { title: 'Preferred playback service', help: 'Used for songs and podcasts available on both services. Saved in your account for all devices.',
+    loading: 'Loading playback settings…', error: 'Playback settings could not be loaded or saved.', retry: 'Try again',
     consent: 'Loading Spotify connects this device to Spotify and may share your IP address and use Spotify cookies. No app account or group information is sent. Your permission and preferred service are remembered on this device.',
     allow: 'Allow Spotify on this device', revoke: 'Withdraw Spotify permission on this device' },
-  nl: { title: 'Voorkeursdienst voor muziek', help: 'Voor nummers die op beide diensten beschikbaar zijn. Opgeslagen bij je account voor al je toestellen.',
-    loading: 'Muziekinstellingen laden…', error: 'Muziekinstellingen konden niet worden geladen of opgeslagen.', retry: 'Opnieuw proberen',
+  nl: { title: 'Voorkeursdienst voor afspelen', help: 'Voor liederen en podcasts die op beide diensten beschikbaar zijn. Opgeslagen bij je account voor al je toestellen.',
+    loading: 'Afspeelinstellingen laden…', error: 'Afspeelinstellingen konden niet worden geladen of opgeslagen.', retry: 'Opnieuw proberen',
     consent: 'Door Spotify te laden maakt dit apparaat verbinding met Spotify. Daarbij kan je IP-adres worden gedeeld en kan Spotify cookies gebruiken. Er worden geen appaccount- of groepsgegevens verstuurd. Je toestemming en voorkeursdienst worden op dit apparaat onthouden.',
     allow: 'Spotify toestaan op dit apparaat', revoke: 'Spotify-toestemming op dit apparaat intrekken' },
 };
 
-export function GuestSpotifyPermission({ language, active = true }: { language: Language; active?: boolean }) {
+export function GuestSpotifyPermission({ language, active = true, action }: {
+  language: Language; active?: boolean; action?: 'allow' | 'withdraw';
+}) {
   const settings = useSongSettings();
   const t = copy[language];
   if (settings.authenticated || !settings.setSpotifyAllowed || (!active && !settings.allowed)) return null;
+  if ((action === 'allow' && settings.allowed) || (action === 'withdraw' && !settings.allowed)) return null;
   return <View style={styles.permission}>
     {!settings.allowed ? <Text style={styles.help}>{t.consent}</Text> : null}
     <Pressable accessibilityRole="button" disabled={settings.saving}
