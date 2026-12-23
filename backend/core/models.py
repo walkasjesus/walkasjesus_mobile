@@ -14,6 +14,13 @@ class AccountEmail(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='account_email')
     normalized_email = models.EmailField(max_length=254, unique=True)
     onboarding_pending = models.BooleanField(default=False)
+    confirmation_deadline = models.DateTimeField(null=True, blank=True, db_index=True)
+
+
+class RegistrationChallenge(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    answer = models.PositiveSmallIntegerField()
+    expires_at = models.DateTimeField(db_index=True)
 
 
 class AccountContact(models.Model):

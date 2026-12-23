@@ -1,27 +1,3 @@
-import { parseGroupMediaImage } from './mediaInteractions.ts';
-
-export type ReportKind = 'channel' | 'private' | 'media' | 'group_media';
-export type ReportTarget = { kind: ReportKind; id: number; text: string; imagePath?: string };
-export const reportLabels = {
-  en: {
-    kinds: { channel: 'Group message', private: 'Private message', media: 'Comment or question', group_media: 'Group media' },
-    reasons: { harassment: 'Harassment', privacy: 'Privacy', rights: 'Copyright or other rights', spam: 'Spam', other: 'Other', erased: 'Erased' },
-  },
-  nl: {
-    kinds: { channel: 'Groepsbericht', private: 'Privébericht', media: 'Reactie of vraag', group_media: 'Groepsmedia' },
-    reasons: { harassment: 'Ongewenst gedrag', privacy: 'Privacy', rights: 'Auteursrecht of andere rechten', spam: 'Spam', other: 'Anders', erased: 'Gewist' },
-  },
-} as const;
-function kind(value: unknown): ReportKind {
-  if (value !== 'channel' && value !== 'private' && value !== 'media' && value !== 'group_media') throw new Error('Invalid report kind');
-  return value;
-}
-function reason(value: unknown): keyof typeof reportLabels.en.reasons {
-  if (value !== 'harassment' && value !== 'privacy' && value !== 'rights' && value !== 'spam' && value !== 'other' && value !== 'erased') {
-    throw new Error('Invalid report reason');
-  }
-  return value;
-}
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -54,17 +30,6 @@ export function blockPage(value: unknown) {
   const data = record(value);
   return { blocks: rows(data, 'blocks').map((item) => integer(item.user_id, 1)),
     next: data.next_before === null ? null : integer(data.next_before, 1) };
-}
-export function reportPage(value: unknown) {
-  const data = record(value);
-  return { reports: rows(data, 'reports').map((item) => ({
-    id: integer(item.id, 1), kind: kind(item.kind), reason: reason(item.reason), createdAt: timestamp(item.created_at),
-  })), next: data.next_after === null ? null : integer(data.next_after, 1) };
-}
-export function reportDetail(value: unknown) {
-  const data = record(value);
-  return { id: integer(data.id, 1), text: text(data.text), reason: reason(data.reason),
-    explanation: text(data.explanation), image: data.image === null ? null : parseGroupMediaImage({ image: data.image }) };
 }
 export function grantPage(value: unknown) {
   const data = record(value);

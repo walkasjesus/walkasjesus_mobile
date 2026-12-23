@@ -56,7 +56,8 @@ type Mode = 'login' | 'register' | 'forgot' | 'resend' | 'link';
 type Link = { action: 'verify' | 'reset'; uid: string; token: string };
 type Session = { token: string; userId: number | null };
 type Profile = { name: string; email: string; phone: string };
-type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'registered' | 'connectionError' | 'nameRequired' | 'profileSaveError' | 'termsRequired' | 'localLogout' | 'deleted' | 'deletedPending';
+type Message = '' | 'storageError' | 'error' | 'confirmed' | 'reset' | 'sent' | 'registered' | 'connectionError' | 'nameRequired' | 'profileSaveError' | 'termsRequired' | 'humanRequired' | 'localLogout' | 'deleted' | 'deletedPending';
+type RegistrationChallenge = { id: string; left: number; right: number };
 
 const storageKey = 'walkasjesus-session';
 const messages = {
@@ -64,7 +65,7 @@ const messages = {
     account: 'Your account', name: 'Name', email: 'Email', password: 'Password', newPassword: 'New password',
     login: 'Sign in', register: 'New account', forgot: 'Forgot password', resend: 'Resend confirmation',
     loginDescription: 'Sign in to prepare and walk together.',
-    registerDescription: 'Create an account with your name, email address and a password of at least 8 characters.',
+    registerDescription: 'Create an account with your name, email address and a password of at least 8 characters. Confirm your email within one hour.',
     forgotDescription: 'Enter your email address to receive a password reset link.',
     resendDescription: 'Enter your email address to receive another confirmation link.',
     linkDescription: 'Paste the link from your confirmation or password reset email.',
@@ -86,6 +87,9 @@ const messages = {
     navigationError: 'Group notifications could not be refreshed. Please try again.',
     nameRequired: 'Enter your name.',
     termsRequired: 'Read and accept the draft terms of use before creating your account.',
+    humanRequired: 'Answer the verification question before creating your account.',
+    humanQuestion: 'Human verification: what is {left} plus {right}?',
+    humanError: 'The verification question could not be loaded. Try again.',
     noName: 'No name added yet.',
     editName: 'Edit name', addName: 'Add name', saveName: 'Save name', cancel: 'Cancel',
     profileLoading: 'Loading account details…',
@@ -100,7 +104,7 @@ const messages = {
     account: 'Je account', name: 'Naam', email: 'E-mailadres', password: 'Wachtwoord', newPassword: 'Nieuw wachtwoord',
     login: 'Inloggen', register: 'Nieuw account', forgot: 'Wachtwoord vergeten', resend: 'Bevestiging opnieuw sturen',
     loginDescription: 'Log in om je samen voor te bereiden en samen op weg te gaan.',
-    registerDescription: 'Maak een account met je naam, e-mailadres en een wachtwoord van minimaal 8 tekens.',
+    registerDescription: 'Maak een account met je naam, e-mailadres en een wachtwoord van minimaal 8 tekens. Bevestig je e-mailadres binnen één uur.',
     forgotDescription: 'Vul je e-mailadres in om een link voor wachtwoordherstel te ontvangen.',
     resendDescription: 'Vul je e-mailadres in om opnieuw een bevestigingslink te ontvangen.',
     linkDescription: 'Plak de link uit je bevestigingsmail of wachtwoordherstelmail.',
@@ -122,6 +126,9 @@ const messages = {
     navigationError: 'Groepsmeldingen konden niet worden bijgewerkt. Probeer opnieuw.',
     nameRequired: 'Vul je naam in.',
     termsRequired: 'Lees de conceptgebruiksvoorwaarden en ga akkoord voordat je een account aanmaakt.',
+    humanRequired: 'Beantwoord de controlevraag voordat je een account aanmaakt.',
+    humanQuestion: 'Menscontrole: hoeveel is {left} plus {right}?',
+    humanError: 'De controlevraag kon niet worden geladen. Probeer opnieuw.',
     noName: 'Nog geen naam ingevuld.',
     editName: 'Naam wijzigen', addName: 'Naam toevoegen', saveName: 'Naam opslaan', cancel: 'Annuleren',
     profileLoading: 'Accountgegevens laden…',
@@ -225,6 +232,10 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
   pendingToken.current = pendingSession?.token ?? null;
   const [acceptedToken, setAcceptedToken] = useState<string | null>(null);
   const [registrationTerms, setRegistrationTerms] = useState<TermsConsent | null>(null);
+  const [challenge, setChallenge] = useState<RegistrationChallenge | null>(null);
+  const [challengeAnswer, setChallengeAnswer] = useState('');
+  const [challengeError, setChallengeError] = useState(false);
+  const [challengeAttempt, setChallengeAttempt] = useState(0);
   const session = pendingSession?.token === acceptedToken ? pendingSession : null;
   const [sessionReady, setSessionReady] = useState(Platform.OS === 'web');
   const [incomingInvitation, setIncomingInvitation] = useState<string | null>(null);
@@ -254,6 +265,26 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
   sessionToken.current = session?.token ?? null;
   const previousSection = useRef(section);
   const previousJump = useRef(requestJump);
+
+  useEffect(() => {
+    let active = true;
+    setChallenge(null); setChallengeAnswer(''); setChallengeError(false);
+    if (mode === 'register') {
+      request('registration-challenge', null, language, undefined, 'GET').then((value) => {
+        if (!value || typeof value !== 'object' || !('id' in value) || typeof value.id !== 'string'
+            || !('left' in value) || !('right' in value)
+            || !Number.isInteger(value.left) || !Number.isInteger(value.right)
+            || typeof value.left !== 'number' || value.left < 1 || value.left > 9
+            || typeof value.right !== 'number' || value.right < 1 || value.right > 9) {
+          throw new Error('Invalid registration challenge');
+        }
+        if (active) setChallenge({ id: value.id, left: value.left, right: value.right });
+      }).catch((cause) => {
+        if (active) { console.warn('Registration verification could not be loaded:', cause); setChallengeError(true); }
+      });
+    }
+    return () => { active = false; };
+  }, [mode, language, challengeAttempt]);
 
   useEffect(() => {
     let active = true;
@@ -491,6 +522,10 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       setMessage('nameRequired');
       return;
     }
+    if (mode === 'register' && (!challenge || !/^\d{1,2}$/.test(challengeAnswer.trim()))) {
+      setMessage('humanRequired');
+      return;
+    }
     setBusy(true);
     setMessage('');
     try {
@@ -523,7 +558,9 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
         onNavigate('groups');
       } else {
         const path = mode === 'register' ? 'register' : mode === 'forgot' ? 'forgot-password' : 'resend-confirmation';
-        await request(path, { email, ...(mode === 'register' ? { password, name, ...registrationTerms } : {}) }, language);
+        await request(path, { email, ...(mode === 'register' && challenge ? {
+          password, name, ...registrationTerms, challenge_id: challenge.id, challenge_answer: Number(challengeAnswer),
+        } : {}) }, language);
         setPassword('');
         if (mode === 'register') {
           setRegistrationEmail(email.trim());
@@ -531,6 +568,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
         } else setMessage('sent');
       }
     } catch (error) {
+      if (mode === 'register') setChallengeAttempt((value) => value + 1);
       setMessage(error instanceof ConnectionError ? 'connectionError' : 'error');
     } finally {
       setBusy(false);
@@ -705,6 +743,13 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
           {mode === 'link' ? input(t.linkLabel, linkText, setLinkText) : input(t.email, email, setEmail)}
           {(mode === 'login' || mode === 'register' || (mode === 'link' && parseLink(linkText)?.action === 'reset'))
             ? input(mode === 'link' ? t.newPassword : t.password, password, setPassword, true) : null}
+          {mode === 'register' && challenge
+            ? input(t.humanQuestion.replace('{left}', String(challenge.left)).replace('{right}', String(challenge.right)),
+              challengeAnswer, setChallengeAnswer) : null}
+          {mode === 'register' && challengeError ? <View>
+            <Text accessibilityRole="alert">{t.humanError}</Text>
+            {button(t.retry, () => setChallengeAttempt((value) => value + 1))}
+          </View> : null}
           {mode === 'register' ? <TermsAgreement language={language} onConsentChange={setRegistrationTerms} /> : null}
           {button(mode === 'link' ? t.confirm : mode === 'login' ? t.login : mode === 'register' ? t.register : t.send, submit, true)}
           {(mode === 'login' ? ['register', 'forgot'] as const : mode === 'forgot' ? ['login', 'link'] as const :

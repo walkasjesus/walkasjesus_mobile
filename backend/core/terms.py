@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from core.models import TermsAcceptance
 
 
-CURRENT_TERMS = '2026-12-23-draft-9'
+CURRENT_TERMS = '2026-12-23-draft-10'
 # Published versions must remain immutable; keep their text when adding a new version.
 TERMS = {
     '2026-12-21-draft-1': {
@@ -126,13 +126,35 @@ for language, previous, replacement in (
     title, body = TERMS['2026-12-23-draft-8'][language]['sections'][-1]
     TERMS['2026-12-23-draft-8'][language]['sections'][-1] = (title, body.replace(previous, replacement))
 
-TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-23-draft-8'])
+TERMS['2026-12-23-draft-9'] = deepcopy(TERMS['2026-12-23-draft-8'])
 for language, previous, replacement in (
     ('en', 'with English names and descriptions', 'with names and descriptions in the corresponding interface language'),
     ('nl', 'Engelse namen en beschrijvingen', 'namen en beschrijvingen in de bijbehorende schermtaal'),
 ):
-    title, body = TERMS[CURRENT_TERMS][language]['sections'][-1]
-    TERMS[CURRENT_TERMS][language]['sections'][-1] = (title, body.replace(previous, replacement))
+    title, body = TERMS['2026-12-23-draft-9'][language]['sections'][-1]
+    TERMS['2026-12-23-draft-9'][language]['sections'][-1] = (title, body.replace(previous, replacement))
+
+TERMS[CURRENT_TERMS] = deepcopy(TERMS['2026-12-23-draft-9'])
+for language, body in (
+    ('en', 'This service is intended for adults aged 18 or over. New registrations must be confirmed within one hour. A cleanup task must be scheduled to remove expired registrations; removal can be delayed by a task failure. Older registrations without a deadline are not automatically removed. A simple verification question helps deter automated registrations but is not a guarantee against abuse.'),
+    ('nl', 'Deze dienst is bedoeld voor volwassenen vanaf 18 jaar. Nieuwe registraties moeten binnen één uur worden bevestigd. Een opruimtaak moet worden ingepland om verlopen registraties te verwijderen; bij een storing kan verwijdering later plaatsvinden. Oudere registraties zonder deadline worden niet automatisch verwijderd. Een eenvoudige controlevraag helpt automatische registraties te beperken, maar voorkomt misbruik niet volledig.'),
+):
+    title, previous = TERMS[CURRENT_TERMS][language]['sections'][0]
+    TERMS[CURRENT_TERMS][language]['sections'][0] = (title, f'{previous} {body}')
+TERMS[CURRENT_TERMS]['en']['sections'][11] = (
+    'Blocking',
+    'Blocking stops new private messages and their notifications in both directions. Existing private history and shared group contributions remain visible. Reporting contributions through the app is not available. Earlier reports are retained and remain subject to account-erasure rules.',
+)
+TERMS[CURRENT_TERMS]['nl']['sections'][11] = (
+    'Blokkeren',
+    'Blokkeren stopt nieuwe privéberichten en bijbehorende meldingen in beide richtingen. Bestaande privégeschiedenis en gedeelde groepsbijdragen blijven zichtbaar. Bijdragen melden via de app is niet beschikbaar. Eerdere meldingen blijven bewaard en vallen onder de regels voor accountverwijdering.',
+)
+for language, previous, replacement in (
+    ('en', 'Fictional development data have no automatic expiry;', 'Other fictional development data have no automatic expiry;'),
+    ('nl', 'Fictieve ontwikkelgegevens verlopen niet automatisch;', 'Andere fictieve ontwikkelgegevens verlopen niet automatisch;'),
+):
+    title, body = TERMS[CURRENT_TERMS][language]['sections'][12]
+    TERMS[CURRENT_TERMS][language]['sections'][12] = (title, body.replace(previous, replacement))
 
 
 def terms_language(request):

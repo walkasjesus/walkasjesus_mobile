@@ -60,14 +60,6 @@ class PrivacyWorkflowTests(TestCase):
         self.private_path = f'/api/v1/private-conversations/{self.private.pk}/messages/'
         self.channel_path = f'/api/v1/groups/{self.group.pk}/conversations/{self.channel.pk}/messages/'
 
-    def report(self, kind, source):
-        response = self.client.post('/api/v1/reports/', {
-            'kind': kind, 'id': source.pk, 'reason': 'privacy', 'confirmed': True,
-            'explanation': 'Please review this selected contribution.',
-        }, format='json')
-        self.assertIn(response.status_code, (200, 201), response.data)
-        return response.data['id']
-
     def test_erasure_requires_password_confirmation_and_explicit_last_group_closure(self):
         for changes in ({'password': 'incorrect'}, {'confirmed': False}):
             self.assertEqual(self.client.post(self.deletion, {**self.payload, **changes}, format='json').status_code, 400)
@@ -85,8 +77,11 @@ class PrivacyWorkflowTests(TestCase):
 
     def test_account_wipe_removes_versions_images_replies_contacts_and_tokens_but_not_others(self):
         token = Token.objects.create(user=self.author)
-        self.client.force_authenticate(self.reader)
-        report_id = self.report('private', self.private_message)
+        report_id = models.ContentReport.objects.create(
+            source_kind='private', source_id=self.private_message.storage_id, reporter=self.reader,
+            author=self.author, reason='privacy', text='Historical report', image=b'fictional-image',
+            explanation='Historical explanation',
+        ).pk
         self.client.force_authenticate(self.author)
         response = self.client.post(self.deletion, self.payload, format='json')
         self.assertEqual(response.status_code, 200, response.data)
@@ -159,32 +154,19 @@ class PrivacyWorkflowTests(TestCase):
         self.assertTrue(self.client.get(self.private_path).data['can_write'])
         self.assertEqual(self.client.post(self.private_path, {'text': 'Available again'}, format='json').status_code, 201)
 
-    def test_reporting_shares_only_selected_version_and_grants_no_general_admin_access(self):
+    def test_reporting_routes_are_removed_without_deleting_historical_reports(self):
+        report = models.ContentReport.objects.create(
+            source_kind='private', source_id=self.private_message.storage_id, reporter=self.reader,
+            author=self.author, reason='privacy', text='Historical report',
+        )
         self.client.force_authenticate(self.reader)
-        report_id = self.report('private', self.private_message)
-        self.assertEqual(self.report('private', self.private_message), report_id)
-        self.client.force_authenticate(self.outsider)
-        denied = self.client.post('/api/v1/reports/', {
-            'kind': 'private', 'id': self.private_message.pk, 'reason': 'privacy', 'confirmed': True,
-        }, format='json')
-        self.assertEqual(denied.status_code, 404)
-        self.assertEqual(self.client.get('/api/v1/admin/reports/').status_code, 403)
+        self.assertEqual(self.client.post('/api/v1/reports/', {}, format='json').status_code, 404)
         self.client.force_authenticate(self.admin)
-        self.assertEqual(self.client.get(self.private_path).status_code, 404)
-        report = self.client.get(f'/api/v1/admin/reports/{report_id}/').data
-        self.assertEqual(report['text'], 'Edited private text')
-        self.assertNotIn('Not selected', str(report))
-        self.assertNotIn('reporter', report)
-        self.assertNotIn('author', report)
-        self.assertEqual(self.client.post(f'/api/v1/admin/reports/{report_id}/', {
-            'action': 'erase', 'confirmed': True,
-        }, format='json').status_code, 204)
-        self.assertFalse(models.PrivateMessage.objects.filter(pk=self.private_message.pk).exists())
-        self.assertFalse(models.PrivateMessageEdit.objects.exists())
-        self.assertFalse(models.PrivateMessageImage.objects.exists())
-        self.assertTrue(models.PrivateMessage.objects.filter(pk=self.other_message.pk).exists())
-        report = self.client.get(f'/api/v1/admin/reports/{report_id}/').data
-        self.assertEqual((report['status'], report['text'], report['image']), ('removed', '', None))
+        self.assertEqual(self.client.get('/api/v1/admin/reports/').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/v1/admin/reports/{report.pk}/').status_code, 404)
+        self.assertEqual(self.client.post(f'/api/v1/admin/reports/{report.pk}/', {}, format='json').status_code, 404)
+        report.refresh_from_db()
+        self.assertEqual(report.text, 'Historical report')
 
     def test_group_closure_is_leader_only_and_preserves_read_only_archive(self):
         self.client.force_authenticate(self.outsider)

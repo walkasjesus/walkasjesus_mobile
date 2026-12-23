@@ -1,8 +1,10 @@
 import base64
 import io
 import re
+import secrets
 import uuid
 from collections.abc import Mapping
+from datetime import timedelta
 
 from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.hashers import make_password
@@ -23,7 +25,7 @@ from rest_framework.views import APIView
 
 from core.images import GroupMediaImageSerializer
 from core.models import AccountAppearance, AccountEmail, AccountMediaPreferences, AccountPrivacy, NotificationPreferences
-from core.models import TermsAcceptance
+from core.models import RegistrationChallenge, TermsAcceptance
 from core.models import AccountContact
 from core.terms import AcceptedTerms, CURRENT_TERMS, TermsConsentSerializer, terms_language
 
@@ -45,6 +47,8 @@ class CredentialsSerializer(EmailSerializer):
 
 class RegistrationSerializer(CredentialsSerializer, TermsConsentSerializer):
     name = serializers.CharField(max_length=150)
+    challenge_id = serializers.UUIDField()
+    challenge_answer = serializers.IntegerField(min_value=0, max_value=18)
 
 
 class AccountNameSerializer(serializers.Serializer):
@@ -121,6 +125,20 @@ def request_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'
 
 
+class RegistrationChallengeView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        left, right = secrets.randbelow(9) + 1, secrets.randbelow(9) + 1
+        challenge = RegistrationChallenge.objects.create(
+            answer=left + right, expires_at=timezone.now() + timedelta(minutes=10),
+        )
+        response = Response({'id': str(challenge.pk), 'left': left, 'right': right})
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+
 class RegisterView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -128,6 +146,16 @@ class RegisterView(APIView):
     def post(self, request):
         serializer = RegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            challenge = RegistrationChallenge.objects.select_for_update().filter(
+                pk=serializer.validated_data['challenge_id'],
+            ).first()
+            valid = (challenge is not None and challenge.expires_at > timezone.now()
+                     and challenge.answer == serializer.validated_data['challenge_answer'])
+            if challenge is not None:
+                challenge.delete()
+        if not valid:
+            return Response({'detail': 'Invalid or expired human verification.'}, status=400)
         email = serializer.validated_data['email']
         password = serializer.validated_data['password']
         user = get_user_model()(
@@ -138,7 +166,10 @@ class RegisterView(APIView):
         try:
             with transaction.atomic():
                 user.save()
-                AccountEmail.objects.create(user=user, normalized_email=email, onboarding_pending=True)
+                AccountEmail.objects.create(
+                    user=user, normalized_email=email, onboarding_pending=True,
+                    confirmation_deadline=timezone.now() + timedelta(hours=1),
+                )
                 TermsAcceptance.objects.create(user=user, version=CURRENT_TERMS, language=terms_language(request))
                 send_account_email(user, 'verify', request_language(request))
         except IntegrityError:
@@ -159,8 +190,13 @@ class ConfirmEmailView(APIView):
         user = find_token_user(serializer.validated_data, activation_token_generator)
         if user is None or user.is_active:
             return Response({'detail': 'Invalid or expired link.'}, status=400)
+        account = AccountEmail.objects.select_for_update().filter(user=user).first()
+        if account is None or (account.confirmation_deadline and account.confirmation_deadline <= timezone.now()):
+            return Response({'detail': 'Invalid or expired link.'}, status=400)
         user.is_active = True
         user.save(update_fields=['is_active'])
+        account.confirmation_deadline = None
+        account.save(update_fields=['confirmation_deadline'])
         return Response(status=204)
 
 
@@ -401,7 +437,9 @@ class SendAccountLinkView(APIView):
         account = AccountEmail.objects.select_related('user').filter(
             normalized_email=serializer.validated_data['email'],
         ).first()
-        if account and account.user.is_active == (self.action == 'reset'):
+        if (account and account.user.is_active == (self.action == 'reset')
+                and (self.action != 'verify' or account.confirmation_deadline is None
+                     or account.confirmation_deadline > timezone.now())):
             send_account_email(account.user, self.action, request_language(request))
         return Response({'detail': 'If the account is eligible, an email has been sent.'}, status=202)
 

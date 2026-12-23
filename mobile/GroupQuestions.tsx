@@ -10,9 +10,7 @@ import { MessageActions } from './MessagePresentation';
 import FeedbackDialog from './FeedbackDialog';
 import { interactionStyles } from './interactionStyles';
 import { offlineClient } from './offline';
-import ReportContribution from './ReportContribution';
 import { useOffline } from './useOffline';
-import type { ReportTarget } from './privacyData';
 
 const copy = {
   en: { actions: 'Question actions', edit: 'Edit', remove: 'Delete', removeQuestion: 'Delete question', save: 'Save', cancel: 'Cancel',
@@ -26,7 +24,6 @@ export default function GroupQuestions({ context, language, revision, unread, on
 }) {
   const [items, setItems] = useState<Discussion['messages']>([]);
   const offline = useOffline();
-  const [report, setReport] = useState<ReportTarget | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -65,7 +62,6 @@ export default function GroupQuestions({ context, language, revision, unread, on
     } finally { setBusy(false); }
   }
   return <View style={styles.list}>
-    {report ? <ReportContribution token={token} language={language} target={report} onClose={() => setReport(null)} /> : null}
     <Text accessibilityRole="header" style={styles.title}>{language === 'nl' ? 'Vragen van de groep' : 'Group questions'}</Text>
     {loading ? <Text>{language === 'nl' ? 'Groepsvragen laden…' : 'Loading group questions…'}</Text> :
       !error && !items.length ? <Text>{language === 'nl' ? 'Nog geen vragen gedeeld.' : 'No questions shared yet.'}</Text> : null}
@@ -91,9 +87,6 @@ export default function GroupQuestions({ context, language, revision, unread, on
     {actions ? <MessageActions language={language} onClose={() => setActions(null)} actions={[
       ...(actions.own && !offline.offline ? [{ label: t.edit, onPress: () => { setEditing(actions); setText(actions.text); setActions(null); } }] : []),
       ...(actions.can_delete && !offline.offline ? [{ label: t.remove, onPress: () => { setDeleteId(actions.id); setActions(null); } }] : []),
-      { label: language === 'nl' ? 'Melden' : 'Report', onPress: () => {
-        setReport({ kind: 'media', id: actions.id, text: actions.text }); setActions(null);
-      } },
     ]} /> : null}
     <Modal visible={editing !== null} transparent onRequestClose={() => { if (!busy) setEditing(null); }}>
       <View style={styles.backdrop}><View style={styles.editor}>

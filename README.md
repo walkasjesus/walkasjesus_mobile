@@ -108,9 +108,21 @@ The original link remains available when a player cannot display the resource.
 Browsers do not reliably report cross-origin iframe failures; the card always
 provides a direct Spotify link, while native player errors also show an alert.
 Apply the updated backend
-terms (`2026-12-23-draft-9`) before using the client; existing accounts must
+terms (`2026-12-23-draft-10`) before using the client; existing accounts must
 explicitly accept the new version. Spotify's terms/privacy and native-device
 behavior still require release review.
+
+New registrations use a simple arithmetic question; it is deliberately not a
+robust CAPTCHA and needs independent server-side abuse controls before exposure.
+Confirmation expires after one hour. Apply backend migrations `0040` and `0041`
+before using this client. Schedule `manage.py purge_unconfirmed_accounts`
+every minute and monitor failures: it deletes expired unconfirmed registrations
+and challenges, without touching older accounts without a deadline. An outage
+can delay deletion; existing confirmed accounts remain unchanged. The command
+has not been scheduled or run against the development database automatically.
+In-app content reporting has been removed; historical report records remain
+stored and inaccessible through the removed reporting API. Account erasure
+still redacts applicable historical records.
 
 ### Song/podcast services and central Spotify playlists
 

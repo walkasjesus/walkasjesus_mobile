@@ -1,16 +1,20 @@
 import base64
 import io
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.management import call_command
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 from PIL import Image
 
-from core.models import ActiveCatalog
+from core.models import AccountEmail, ActiveCatalog, RegistrationChallenge
 from core.tests import accept_terms, catalog
-from core.terms import CURRENT_TERMS
+from core.terms import CURRENT_TERMS, TERMS
 from core.models import TermsAcceptance
 
 
@@ -22,9 +26,11 @@ class AccountWorkflowTests(TestCase):
         self.password = 'Correct-horse-battery-41!'
 
     def register(self):
+        challenge = self.client.get('/api/v1/accounts/registration-challenge/').data
         return self.client.post('/api/v1/accounts/register/', {
             'name': 'Example Person', 'email': self.email.upper(), 'password': self.password,
             'terms_version': CURRENT_TERMS, 'terms_accepted': True,
+            'challenge_id': challenge['id'], 'challenge_answer': challenge['left'] + challenge['right'],
         }, format='json')
 
     def link_data(self):
@@ -55,6 +61,76 @@ class AccountWorkflowTests(TestCase):
         self.assertEqual(self.client.get('/api/v1/groups/').status_code, 200)
         self.assertEqual(self.client.post('/api/v1/accounts/logout/').status_code, 204)
         self.assertEqual(self.client.get('/api/v1/groups/').status_code, 401)
+
+    def test_confirmation_expiry_and_cleanup_preserve_other_accounts(self):
+        self.assertEqual(self.register().status_code, 202)
+        pending = AccountEmail.objects.get(normalized_email=self.email)
+        self.assertIsNotNone(pending.confirmation_deadline)
+        link = self.link_data()
+        users = get_user_model()
+        legacy = users.objects.create_user(username='legacy', is_active=False)
+        AccountEmail.objects.create(user=legacy, normalized_email='legacy@example.com')
+        active = users.objects.create_user(username='active', is_active=True)
+        AccountEmail.objects.create(user=active, normalized_email='active@example.com',
+                                    confirmation_deadline=timezone.now() - timedelta(seconds=1))
+        staff = users.objects.create_user(username='staff', is_active=False, is_staff=True)
+        AccountEmail.objects.create(user=staff, normalized_email='staff@example.com',
+                                    confirmation_deadline=timezone.now() - timedelta(seconds=1))
+        call_command('purge_unconfirmed_accounts', stdout=io.StringIO())
+        self.assertTrue(users.objects.filter(pk=pending.user_id).exists())
+        pending.confirmation_deadline = timezone.now() - timedelta(seconds=1)
+        pending.save(update_fields=['confirmation_deadline'])
+        with patch('core.accounts.timezone.now', return_value=pending.confirmation_deadline):
+            self.assertEqual(self.client.post('/api/v1/accounts/confirm/', link, format='json').status_code, 400)
+        self.assertEqual(self.client.post('/api/v1/accounts/resend-confirmation/', {
+            'email': self.email,
+        }, format='json').status_code, 202)
+        self.assertEqual(len(mail.outbox), 1)
+        call_command('purge_unconfirmed_accounts', stdout=io.StringIO())
+        self.assertFalse(users.objects.filter(pk=pending.user_id).exists())
+        self.assertTrue(users.objects.filter(pk=legacy.pk).exists())
+        self.assertTrue(users.objects.filter(pk=active.pk).exists())
+        self.assertTrue(users.objects.filter(pk=staff.pk).exists())
+        self.assertEqual(self.register().status_code, 202)
+
+    def test_confirmation_clears_the_deadline(self):
+        self.register()
+        self.assertEqual(self.confirm().status_code, 204)
+        self.assertIsNone(AccountEmail.objects.get(normalized_email=self.email).confirmation_deadline)
+
+    def test_registration_challenge_is_required_expires_and_is_single_use(self):
+        response = self.client.get('/api/v1/accounts/registration-challenge/')
+        self.assertIn('no-store', response['Cache-Control'])
+        challenge = response.data
+        data = {
+            'name': 'Example Person', 'email': self.email, 'password': self.password,
+            'terms_version': CURRENT_TERMS, 'terms_accepted': True,
+            'challenge_id': challenge['id'], 'challenge_answer': challenge['left'] + challenge['right'],
+        }
+        self.assertEqual(self.client.post('/api/v1/accounts/register/', {
+            **data, 'challenge_answer': 0,
+        }, format='json').status_code, 400)
+        self.assertEqual(self.client.post('/api/v1/accounts/register/', data, format='json').status_code, 400)
+        self.assertFalse(get_user_model().objects.exists())
+        response = self.client.get('/api/v1/accounts/registration-challenge/').data
+        challenge = RegistrationChallenge.objects.get(pk=response['id'])
+        challenge.expires_at = timezone.now() - timedelta(seconds=1)
+        challenge.save(update_fields=['expires_at'])
+        self.assertEqual(self.client.post('/api/v1/accounts/register/', {
+            **data, 'challenge_id': str(challenge.pk), 'challenge_answer': response['left'] + response['right'],
+        }, format='json').status_code, 400)
+        self.assertFalse(get_user_model().objects.exists())
+        response = self.client.get('/api/v1/accounts/registration-challenge/').data
+        data.update(challenge_id=response['id'], challenge_answer=response['left'] + response['right'])
+        self.assertEqual(self.client.post('/api/v1/accounts/register/', data, format='json').status_code, 202)
+        self.assertEqual(self.client.post('/api/v1/accounts/register/', data, format='json').status_code, 400)
+
+    def test_cleanup_removes_only_expired_challenges(self):
+        expired = RegistrationChallenge.objects.create(answer=2, expires_at=timezone.now() - timedelta(seconds=1))
+        current = RegistrationChallenge.objects.create(answer=4, expires_at=timezone.now() + timedelta(minutes=5))
+        call_command('purge_unconfirmed_accounts', stdout=io.StringIO())
+        self.assertFalse(RegistrationChallenge.objects.filter(pk=expired.pk).exists())
+        self.assertTrue(RegistrationChallenge.objects.filter(pk=current.pk).exists())
 
     def test_reset_revokes_existing_sessions_and_link_cannot_be_reused(self):
         self.register()
@@ -107,7 +183,12 @@ class AccountWorkflowTests(TestCase):
 
     def test_registration_requires_nonempty_name(self):
         for name in (None, '', '   ', 'x' * 151):
-            data = {'email': self.email, 'password': self.password}
+            challenge = self.client.get('/api/v1/accounts/registration-challenge/').data
+            data = {
+                'email': self.email, 'password': self.password, 'terms_version': CURRENT_TERMS,
+                'terms_accepted': True, 'challenge_id': challenge['id'],
+                'challenge_answer': challenge['left'] + challenge['right'],
+            }
             if name is not None:
                 data['name'] = name
             with self.subTest(name=name):
@@ -211,6 +292,16 @@ class AccountWorkflowTests(TestCase):
         for language, phrase in (('en', 'corresponding interface language'), ('nl', 'bijbehorende schermtaal')):
             document = self.client.get(url, HTTP_ACCEPT_LANGUAGE=language).data
             self.assertIn(phrase, document['sections'][-1]['body'])
+        for language, age, blocking, offline in (
+            ('en', '18 or over', 'Reporting contributions through the app is not available.', 'Offline copies and synchronization'),
+            ('nl', 'vanaf 18 jaar', 'Bijdragen melden via de app is niet beschikbaar.', 'Offline kopieën en synchronisatie'),
+        ):
+            document = self.client.get(url, HTTP_ACCEPT_LANGUAGE=language).data
+            self.assertIn(age, document['sections'][0]['body'])
+            self.assertIn(blocking, document['sections'][11]['body'])
+            self.assertEqual(document['sections'][10]['title'], offline)
+        self.assertEqual(TERMS['2026-12-23-draft-9']['en']['sections'][11][0], 'Reporting and blocking')
+        self.assertNotIn('18 or over', TERMS['2026-12-23-draft-9']['en']['sections'][0][1])
         self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 403)
         self.assertEqual(self.client.patch('/api/v1/accounts/appearance/', {'color': '#abcdef'}, format='json').status_code, 403)
         for data in ({}, {'terms_version': CURRENT_TERMS, 'terms_accepted': False},
@@ -227,7 +318,11 @@ class AccountWorkflowTests(TestCase):
         self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 200)
 
     def test_registration_requires_current_terms_before_creating_an_account(self):
-        data = {'name': 'Test', 'email': self.email, 'password': self.password}
+        challenge = self.client.get('/api/v1/accounts/registration-challenge/').data
+        data = {
+            'name': 'Test', 'email': self.email, 'password': self.password,
+            'challenge_id': challenge['id'], 'challenge_answer': challenge['left'] + challenge['right'],
+        }
         self.assertEqual(self.client.post('/api/v1/accounts/register/', data, format='json').status_code, 400)
         self.assertEqual(get_user_model().objects.count(), 0)
         self.assertEqual(self.register().status_code, 202)

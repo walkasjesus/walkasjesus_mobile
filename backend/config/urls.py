@@ -22,7 +22,6 @@ from core.terms import TermsView
 from core.history import HistoryGrantView
 from core.sync import SyncStateView
 from core.privacy import AccountBlockView, AccountErasureView, GroupClosureView, PrivacyJobAdministrationView
-from core.moderation import ContentReportView, ReportAdministrationView
 from core.web_deletion import account_deletion_page
 from core.calendar import CalendarAnswerView, CalendarEntryView, CalendarView, GroupCalendarView
 from core.youtube import YouTubePreviewView
@@ -37,7 +36,7 @@ from core.group_step_media import (
     GroupMediaYouTubePreviewView, GroupStepMediaView, MediaSubmissionView,
 )
 from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, StepConversationView
-from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountOnboardingView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, ResetPasswordView, SendAccountLinkView
+from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountOnboardingView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, RegistrationChallengeView, ResetPasswordView, SendAccountLinkView
 from core.private_conversations import PrivateConversationListView, PrivateMessageImageView, PrivateMessagesView, PrivateReadView, PrivateRecipientsView, PrivateSearchView
 from core.question_review import QuestionSubmissionListView, QuestionSubmissionRefreshView
 from core.groups import (
@@ -53,10 +52,7 @@ urlpatterns = [
     path('api/v1/accounts/blocks/', AccountBlockView.as_view(http_method_names=['get', 'post', 'head', 'options']), name='account-blocks'),
     path('api/v1/accounts/blocks/<int:user_id>/', AccountBlockView.as_view(http_method_names=['delete', 'options']), name='account-block'),
     path('api/v1/groups/<int:group_id>/close/', GroupClosureView.as_view(), name='group-close'),
-    path('api/v1/reports/', ContentReportView.as_view(), name='content-reports'),
-    path('api/v1/admin/reports/', ReportAdministrationView.as_view(http_method_names=['get', 'head', 'options']), name='report-list'),
     path('api/v1/admin/privacy-jobs/', PrivacyJobAdministrationView.as_view(), name='privacy-jobs'),
-    path('api/v1/admin/reports/<int:report_id>/', ReportAdministrationView.as_view(), name='report-detail'),
     path('api/v1/admin/history-grants/', HistoryGrantView.as_view(http_method_names=['get', 'post', 'head', 'options']), name='history-grants'),
     path('api/v1/admin/history-grants/<int:grant_id>/', HistoryGrantView.as_view(http_method_names=['delete', 'options']), name='history-grant'),
     path('api/v1/accounts/terms/', TermsView.as_view(), name='account-terms'),
@@ -73,6 +69,7 @@ urlpatterns = [
     path('api/v1/steps/<int:step_id>/question-proposals/', QuestionSubmissionListView.as_view(), name='question-proposals'),
     path('api/v1/steps/<int:step_id>/question-proposals/<int:submission_id>/refresh/', QuestionSubmissionRefreshView.as_view(), name='question-proposal-refresh'),
     path('api/v1/accounts/register/', RegisterView.as_view(), name='register'),
+    path('api/v1/accounts/registration-challenge/', RegistrationChallengeView.as_view(), name='registration-challenge'),
     path('api/v1/accounts/confirm/', ConfirmEmailView.as_view(), name='confirm-email'),
     path('api/v1/accounts/login/', LoginView.as_view(), name='login'),
     path('api/v1/accounts/logout/', LogoutView.as_view(), name='logout'),

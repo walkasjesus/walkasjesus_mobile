@@ -5,7 +5,7 @@ import { groupDiscussionMessages, parseDiscussion, parseGroupMediaImage, parseMe
 import { initialMessagePage, messageLinks, messagePagePath, parseConversation, parseConversationList, parseMessagePage, replyExcerpt } from './conversations.ts';
 import { parsePrivateConversation, parsePrivateRecipients } from './privateChatData.ts';
 import { messageIsVisible } from './messageVisibility.ts';
-import { grantPage, reportDetail, reportPage } from './privacyData.ts';
+import { grantPage } from './privacyData.ts';
 import { groupMapUrl, parseMapMessage, parsePlaces } from './groupMapData.ts';
 
 const group = {
@@ -53,16 +53,6 @@ test('only marks sufficiently visible messages as read', () => {
   assert.equal(messageIsVisible(0, 1000, 100, 500), true);
   assert.equal(messageIsVisible(450, 1000, 100, 500), false);
   assert.equal(messageIsVisible(0, 10, 100, 100), false);
-});
-
-test('selected report data rejects unsafe images, unknown reasons and malformed pagination', () => {
-  const detail = { id: 1, text: 'Fictional selected contribution', reason: 'privacy', explanation: '', image: null };
-  assert.deepEqual(reportDetail(detail), detail);
-  assert.throws(() => reportDetail({ ...detail, image: 'data:image/svg+xml;base64,PHN2Zy8+' }));
-  assert.throws(() => reportDetail({ ...detail, reason: 'unknown' }));
-  const page = { reports: [{ id: 1, kind: 'private', reason: 'privacy', created_at: '2026-12-01T10:00:00Z' }], next_after: null };
-  assert.equal(reportPage(page).reports[0].kind, 'private');
-  assert.throws(() => reportPage({ ...page, next_after: 0 }));
 });
 
 test('history responses distinguish a revoked interval from missing or invalid revocation data', () => {

@@ -17,8 +17,6 @@ import { ConversationHeader, DraftPhoto, MessageActions, MessageDay, MessageStam
 import type { ThreadHeading } from './MessagePresentation';
 import { PrivateReplyNavigation } from './PrivateReplyNavigation';
 import { useOffline } from './useOffline';
-import ReportContribution from './ReportContribution';
-import type { ReportTarget } from './privacyData';
 import { blockPage } from './privacyData';
 import { messageDay } from './messageDates';
 import ReplyQuote from './ReplyQuote';
@@ -84,7 +82,6 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [remoteCanWrite, setCanWrite] = useState(false);
   const canWrite = remoteCanWrite && !offline.offline;
-  const [report, setReport] = useState<ReportTarget | null>(null);
   const [older, setOlder] = useState(false);
   const [later, setLater] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -132,7 +129,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const readEnabled = useRef(false);
   readEnabled.current = canMarkRead && (!privateChat || blocked === false) && !confirmBlock &&
     !offline.offline && active && foreground && !keyboardVisible && removeId === null && !loading &&
-    !shared && !menu && !viewingPhoto && actionsId === null && forwardId === null && report === null && !pickingPhoto &&
+    !shared && !menu && !viewingPhoto && actionsId === null && forwardId === null && !pickingPhoto &&
     (typeof document === 'undefined' || document.visibilityState === 'visible');
   const viewport = useRef<ComponentRef<typeof ScrollView>>(null);
   const nodes = useRef(new Map<number, ComponentRef<typeof View>>());
@@ -347,7 +344,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
     const timer = setInterval(checkVisible, 750);
     return () => { current = false; clearInterval(timer); };
   }, [active, foreground, keyboardVisible, loading, messages, path, token, windowHeight, removeId, shared, viewingPhoto,
-    actionsId, forwardId, pickingPhoto, onMeasureScreen, blocked, menu, confirmBlock, canMarkRead, report]);
+    actionsId, forwardId, pickingPhoto, onMeasureScreen, blocked, menu, confirmBlock, canMarkRead]);
 
   async function loadEarlier() {
     if (earlierPending.current || loading || busy || !older || !messages.length || contentHeight.current <= 0) return;
@@ -556,10 +553,6 @@ export default function MessageThread({ token, path, language, active, firstUnre
               console.warn('Message could not be copied:', cause); setError(true);
             });
           } }] : []),
-          { label: language === 'nl' ? 'Melden' : 'Report', onPress: () => {
-            setActionsId(null); setReport({ kind: privateChat ? 'private' : 'channel', id: message.id, text: message.text,
-              ...(message.has_image ? { imagePath: `${path}${message.id}/image/` } : {}) });
-          } },
           ...(canWrite && message.own ? [
             { label: t.edit, onPress: () => { setActionsId(null); setReply(null); setEdit(message.id); setText(message.text); } },
           ] : []),
@@ -595,7 +588,6 @@ export default function MessageThread({ token, path, language, active, firstUnre
       setMessages((items) => [...items, ...page.messages]);
       setLater(page.more);
     }, false)) : null}
-    {report ? <ReportContribution token={token} language={language} target={report} onClose={() => setReport(null)} /> : null}
     {canWrite ? <>
       {reply ? <ReplyQuote language={language} name={reply.name || t.member.replace('{id}', String(reply.user_id))}
         text={reply.text} hasImage={reply.has_image} /> : null}

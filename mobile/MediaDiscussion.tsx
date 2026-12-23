@@ -17,8 +17,6 @@ import { PrivateReplyNavigation } from './PrivateReplyNavigation';
 import { messageDay } from './messageDates';
 import { imageUploadData } from './imageUploads';
 import { offlineClient } from './offline';
-import ReportContribution from './ReportContribution';
-import type { ReportTarget } from './privacyData';
 import { useOffline } from './useOffline';
 import ReplyQuote from './ReplyQuote';
 import ForwardPicker from './ForwardPicker';
@@ -81,7 +79,6 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
   const offline = useOffline();
   const replyPrivately = useContext(PrivateReplyNavigation);
   const canWrite = remoteCanWrite && !offline.offline;
-  const [report, setReport] = useState<ReportTarget | null>(null);
   const { values: notificationPreferences } = useNotificationSettings();
   const [section, setSection] = useState<Section | null>(null);
   const [discussion, setDiscussion] = useState<Discussion | null>(null);
@@ -228,7 +225,6 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
 
   return (
     <View style={styles.container}>
-      {report ? <ReportContribution token={token} language={language} target={report} onClose={() => setReport(null)} /> : null}
       <FeedbackDialog language={language} message={feedback ? photoError ? t.photoError : t.error : ''}
         onClose={() => { setFeedback(false); setPhotoError(false); }} />
       <FeedbackDialog language={language} message={deleteId === null ? '' : t.confirmRemove}
@@ -364,10 +360,6 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                             ...(canWrite && message.can_delete ? [{ label: t.remove, disabled: busy, onPress: () => {
                               setActionsId(null); setDeleteId(message.id);
                             } }] : []),
-                            { label: language === 'nl' ? 'Melden' : 'Report', onPress: () => {
-                              setActionsId(null); setReport({ kind: 'media', id: message.id, text: message.text,
-                                ...(message.has_image ? { imagePath: `${discussionPath}${message.id}/image/` } : {}) });
-                            } },
                           ]}>
                             {canWrite ? <ReactionPicker language={language} reactions={{}} ownReaction={message.own_reaction}
                               canWrite disabled={busy} expanded={expandedMessageEmoji === message.id}

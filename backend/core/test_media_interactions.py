@@ -482,7 +482,7 @@ class MediaInteractionTests(TestCase):
         self.assertEqual(self.client.delete(path, {'confirmed': True}, format='json').status_code, 403)
         self.assertEqual(self.client.post('/api/v1/reports/', {
             'kind': 'group_media', 'id': media.pk, 'reason': 'other', 'explanation': '', 'confirmed': True,
-        }, format='json').status_code, 400)
+        }, format='json').status_code, 404)
         self.client.force_authenticate(self.leader)
         self.assertTrue(self.client.get(self.path() + 'group-media/').data[0]['can_delete'])
         self.assertEqual(self.client.delete(path, {}, format='json').status_code, 400)

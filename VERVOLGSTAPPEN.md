@@ -5,6 +5,28 @@
 Deze ontwikkelronde sluit af met een **ontwikkelprototype**, geen openbare
 release. Stap 02 is **nog niet klaar**.
 
+### Voorbereiding acceptatie (23 december 2026)
+
+- Nieuwe registraties krijgen een eenvoudige, eenmalige rekensom en een
+  bevestigingsdeadline van één uur. De vraag biedt beperkte bescherming en
+  vervangt geen rate-limiting of misbruikbewaking. Migraties `0040` en `0041`
+  zijn nog niet automatisch op bestaande databases toegepast. Plan en bewaak
+  `purge_unconfirmed_accounts` elke minuut; bij uitval kan wissen later zijn.
+  Bestaande accounts zonder deadline worden niet automatisch verwijderd.
+- Melden van media, berichten en reacties en de bijbehorende beheer-API zijn
+  verwijderd. Historische meldingen blijven bewaard en zijn niet via deze API
+  toegankelijk. Bestaande verwijder- en anonimiseerregels blijven van toepassing.
+- Conceptvoorwaarden `2026-12-23-draft-10` beschrijven deze wijzigingen in
+  NL/EN; eerdere teksten en acceptaties blijven ongewijzigd. De gebruiker wil
+  definitieve voorwaarden, maar de privacygegevens, verantwoordelijke grondslag
+  en technische uitvoerbaarheid moeten nog worden uitgewerkt en beoordeeld.
+  Deze versie is niet als definitief of juridisch goedgekeurd gepubliceerd.
+- De appserver blokkeert `DEBUG=False` bewust en is nog niet geschikt voor
+  echte gebruikersgegevens op internet. Het gewenste beleid van maximaal één
+  jaar voor back-ups en logs is nog niet technisch ingericht of geverifieerd.
+  Zie het acceptatieplan in de frameworkdocumentatie voordat iemand met echte
+  gegevens gaat testen.
+
 ### Gelokaliseerde playlistmetadata
 
 - Playlistnamen en beschrijvingen volgen nu de profieltaal. Nederlandse
