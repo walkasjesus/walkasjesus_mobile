@@ -58,7 +58,7 @@ class MediaInteractionTests(TestCase):
         self.group = StudyGroup.objects.create(name='Example', language='en')
         Membership.objects.create(group=self.group, user=self.leader, leader=True)
         self.member_period = Membership.objects.create(group=self.group, user=self.member)
-        self.id1, self.id2 = str(uuid4()), str(uuid4())
+        self.id1, self.id2 = 'media00001', 'media00002'
         self.document = catalog()
         self.document['steps'][0]['references'] = [{
             'kind': 'primary',
@@ -796,7 +796,7 @@ class MediaInteractionTests(TestCase):
         treatment = self.make_treatment(old)
         path = self.path(treatment) + 'progress/'
         self.assertEqual(self.client.get(path).data['media'][0]['id'], self.id1)
-        self.document['steps'][0]['media'][0]['id'] = str(uuid4())
+        self.document['steps'][0]['media'][0]['id'] = 'media00003'
         self.catalog.document = self.document
         self.catalog.save(update_fields=['document'])
         self.assertEqual(self.client.get(path).data['media'][0]['id'], self.id1)

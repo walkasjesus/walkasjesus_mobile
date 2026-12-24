@@ -5,6 +5,13 @@
 Deze ontwikkelronde sluit af met een **ontwikkelprototype**, geen openbare
 release. Stap 02 is **nog niet klaar**.
 
+**Migratiegeschiedenis:** de mobiele migraties zijn samengevoegd tot één
+initiële migratie voor een **nieuwe, lege database**. De onderstaande oudere
+statusmeldingen en migratienummers zijn historisch; volg ze niet als upgradepad
+voor bestaande databases. Behoud bestaande appdata en de bijbehorende
+privacyguard tot een afzonderlijke datamigratie of expliciet toegestane reset
+is geregeld. Zie ook de actuele media-ID-instructie verderop.
+
 ### Voorbereiding acceptatie (23 december 2026)
 
 - Nieuwe registraties krijgen een eenvoudige, eenmalige rekensom en een
@@ -818,23 +825,10 @@ internet en gebruik geen echte wachtwoorden of persoonlijke gegevens.
    Beperk de bestandsrechten tot de servergebruiker, bijvoorbeeld met
    `chmod 600 config/settings.py`.
 
-2. Controleer eerst of `db.sqlite3` uitsluitend ontwikkeldata bevat. De volgende
-   migraties wijzigen die database. Bekijk het plan en voer ze alleen uit als
-   dit de bedoelde ontwikkelomgeving is. De nieuwe groepsvelden vereisen de
-   aanvullende migraties; bestaande vrije ontmoetingsmomenten blijven behouden.
-   migraties 0005 (Privé notities), 0006 (laatst geopende groep) en 0007
-   (media-interacties) zijn op de lokale ontwikkeldata toegepast. Migraties
-   0008 en 0009 zijn daar eveneens toegepast en voegen status, leesregistratie
-   en bewerkgeschiedenis toe. Migraties 0010–0013 zijn op de lokale appdatabase
-   toegepast en voegen berichtverwijdering, groepsmedia, reviewaanvragen en
-   stapvoordrachten toe. Migraties 0014–0016 voor historietoegang en gesprekken
-   zijn na een geïsoleerde test ook op de lokale appdatabase toegepast.
-   Migratie 0017 voor afzonderlijke groepsmedia-interacties en 0018 voor
-   privé-voorbeeldafbeeldingen zijn ook op die ontwikkel-appdatabase toegepast.
-   Migraties 0019–0036 en websitemigraties 0045–0046 zijn
-   op de lokale databases toegepast.
-   Controleer ook het migratieplan van de website afzonderlijk.
-   Controleer voor andere installaties welke migraties ontbreken:
+2. Gebruik voor de volgende commando's een nieuwe, lege mobiele database en
+   een nieuwe, bij die database behorende privacyguard. Voer ze niet uit op
+   bestaande mobiele gegevens. Controleer het migratieplan van de website
+   afzonderlijk:
 
    ```sh
    .venv/bin/python manage.py migrate --plan
@@ -946,35 +940,26 @@ als op iOS of Android en browsersessies worden niet permanent opgeslagen.
 
 ## Echte stappen verversen
 
-**Eerst de media-ID's veilig uitrollen.** De lokale website- en appmigraties
-zijn uitgevoerd. De lokale websitedatabase bevat 1523 media met unieke ID's;
-de ververste appcatalogus bevat 476 media, allemaal met ID. De twee bestaande
-groepsmomentopnamen zijn ongewijzigd; hun 16 oudere media zijn uniek te
-koppelen. De beheerde media-CSV is niet gewijzigd: bij vergelijking met de
-database-export kwamen 99 bronrijen en 106 exportrijen niet overeen. Onderzoek
-de verschillen voordat deze bron wordt aangepast. De overige stappen hieronder wijzigen
-bestaande gegevens. Maak vooraf back-ups, kies één gezaghebbende websitedatabase
-en stem publicatie van de media-CSV in de afzonderlijke datasubmodule af. Voer
-ze pas uit met toestemming en controleer de uitkomst op een kopie:
+**Eerst de media-ID's veilig uitrollen.** Websitemigratie `0050` vervangt
+oude UUID's door willekeurige, unieke ID's van tien kleine letters/cijfers.
+Daardoor herkennen bestaande appmomentopnamen en interacties hun media niet
+meer automatisch. Deze migratie kan niet worden teruggedraaid. Maak een
+back-up en bepaal vooraf hoe bestaande appdata worden gemigreerd of met
+toestemming worden opgeschoond.
 
-1. Bekijk het migratieplan van de website en pas zo nodig migratie
-   `0041_media_public_id` op de gezaghebbende database toe. Deze kent bestaande media willekeurige,
-   blijvende UUID's toe. Onafhankelijke migraties van andere databases kennen
-   andere UUID's toe; behandel ze daarom niet als dezelfde bron.
-2. Exporteer met `export_media` eerst naar een **nieuw tijdelijk CSV-bestand**,
-   vergelijk alle records en ID's met de bron en los eventuele dubbele records
-   bewust op. Neem pas na controle de nieuwe `media_id`-kolom over in de
-   beheerde media-CSV. Import en export weigeren conflicten of dubbele records
-   in plaats van ID's stilzwijgend te vervangen.
-3. Richt andere omgevingen in met de gezaghebbende database of importeer de
-   gecontroleerde CSV in een lege database. Een al onafhankelijk gemigreerde
-   database vereist vooraf afzonderlijke reconciliatie; verander geen bestaande
-   ID's als er al appvoortgang of reacties aan gekoppeld kunnen zijn. Zonder
-   die afstemming kan import terecht op een ID-conflict stoppen.
-4. Pas na controle zo nodig de appmigratie 0007 toe en importeer de websitecatalogus
-   opnieuw zoals hieronder. Oude snapshots blijven onveranderd; alleen
-   eenduidig overeenkomende oude media worden aan de nieuwe ID gekoppeld.
-   Een oudere catalogus zonder ID's levert voor die media geen interacties op.
+1. Kies één gezaghebbende websitedatabase en pas daarop de websitemigratie toe.
+   Onafhankelijke migraties genereren andere ID's.
+2. Controleer de uitvoer van `EXPORT.sh` en publiceer daarna de media-CSV en
+   YAML in hun afzonderlijke submodule. De eerste ID-wijziging veroorzaakt een
+   eenmalige grote diff. Afgekeurde en wachtende niet-openbare mobiele
+   inzendingen en reviewhistorie zijn geen onderdeel van deze export.
+3. Gebruik de gezaghebbende database of importeer de gecontroleerde CSV in een
+   lege andere omgeving. Een onafhankelijk gemigreerde database vereist
+   afzonderlijke reconciliatie; import weigert conflicterende ID's.
+4. Gebruik een nieuwe mobiele database of een apart uitgewerkt migratiepad
+   voor bestaande appdata. Importeer daarna de websitecatalogus zoals hieronder.
+   Export en import wissen geen mobiele gegevens en verversen de appcatalogus
+   niet automatisch.
 
 De website moet lokaal draaien op `http://localhost:8000`. De export leest
 alleen openbare stapgegevens en wijzigt de websitedatabase niet. Illustraties
@@ -983,16 +968,17 @@ thumbnail uit het origineel aanmaken in haar bestaande cache. Vanuit de
 map `backend/`:
 
 ```sh
-curl --fail http://localhost:8000/api/mobile/v1/catalog/ -o /tmp/walkasjesus-mobile-catalog.json
-.venv/bin/python manage.py import_catalog /tmp/walkasjesus-mobile-catalog.json
+./IMPORT.sh
+# Of gebruik een andere website:
+./IMPORT.sh https://example.org
 ```
 
-Kies zo nodig een ander uitvoerbestand: `curl -o` overschrijft een bestaand
-bestand met dezelfde naam. De import vervangt de actieve appcatalogus pas na
+Het script verwijdert zijn tijdelijke download ook bij fouten. De import vervangt de actieve appcatalogus pas na
 volledige validatie; bestaande vastgelegde groepsbehandelingen blijven
 ongewijzigd. De websitegegevens worden niet automatisch opnieuw geïmporteerd.
-De websiteadressen in de export verwijzen naar de gebruikte websitehost. Voor
-een telefoon moet die host ook vanaf de telefoon bereikbaar zijn.
+Herlaad de app na de import. De websiteadressen in de export verwijzen naar de
+gebruikte websitehost. Voor een telefoon moet die host ook vanaf de telefoon
+bereikbaar zijn.
 
 Het kleine YouTube-icoon komt ongewijzigd uit de officiële
 [small-use-download](https://developers.google.com/youtube/terms/branding-guidelines)

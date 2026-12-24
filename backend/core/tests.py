@@ -1,10 +1,16 @@
 import io
 import json
+import os
+import select
+import shutil
+import subprocess
 import tempfile
+import time
 from pathlib import Path
+from unittest import skipUnless
 
 from django.core.management import CommandError, call_command
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from core.models import ActiveCatalog
 from core.models import TermsAcceptance
@@ -46,6 +52,111 @@ def catalog():
             for number in range(1, 78)
         ],
     }
+
+
+class CatalogImportScriptTests(SimpleTestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.backend = self.root / 'backend'
+        python = self.backend / '.venv/bin/python'
+        python.parent.mkdir(parents=True)
+        python.write_text(
+            '#!/bin/bash\n'
+            'printf "%s" "$3" > "$IMPORT_LOG"\n'
+            'printf "%s\\n" "$@" > "$IMPORT_ARGS"\n'
+            'exit "${IMPORT_EXIT:-0}"\n',
+            encoding='utf-8',
+        )
+        python.chmod(0o755)
+        fake_bin = self.root / 'bin'
+        fake_bin.mkdir()
+        curl = fake_bin / 'curl'
+        curl.write_text(
+            '#!/bin/bash\n'
+            'if [[ "${CURL_FAIL:-0}" == 1 ]]; then exit 22; fi\n'
+            'while [[ $# -gt 0 ]]; do\n'
+            '  if [[ "$1" == "--output" ]]; then output="$2"; shift 2; continue; fi\n'
+            '  url="$1"; shift\n'
+            'done\n'
+            'printf "%s" "$url" > "$URL_LOG"\n'
+            'printf "{}" > "$output"\n',
+            encoding='utf-8',
+        )
+        curl.chmod(0o755)
+        self.script = self.backend / 'IMPORT.sh'
+        shutil.copyfile(Path(__file__).resolve().parents[1] / 'IMPORT.sh', self.script)
+        self.env = {
+            **os.environ,
+            'PATH': f'{fake_bin}{os.pathsep}{os.environ["PATH"]}',
+            'TMPDIR': str(self.root),
+            'IMPORT_LOG': str(self.root / 'import.log'),
+            'IMPORT_ARGS': str(self.root / 'args.log'),
+            'URL_LOG': str(self.root / 'url.log'),
+        }
+
+    def run_script(self, *args, **env):
+        return subprocess.run(
+            ['bash', str(self.script), *args], cwd=self.root, env={**self.env, **env},
+            capture_output=True, text=True, timeout=10,
+        )
+
+    def test_imports_from_requested_website_and_removes_temporary_file(self):
+        result = self.run_script('https://example.org/')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / 'url.log').read_text(), 'https://example.org/api/mobile/v1/catalog/')
+        temporary_file = Path((self.root / 'import.log').read_text())
+        self.assertFalse(temporary_file.exists())
+
+    def test_download_or_import_failure_is_reported_and_cleans_up(self):
+        for env in ({'CURL_FAIL': '1'}, {'IMPORT_EXIT': '1'}):
+            with self.subTest(env=env):
+                result = self.run_script(**env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(list(self.root.glob('walkasjesus-catalog.*')))
+                if 'CURL_FAIL' in env:
+                    self.assertFalse((self.root / 'import.log').exists())
+
+    @skipUnless(os.name == 'posix', 'Pseudo-terminals are only available on POSIX.')
+    def test_terminal_colors_can_be_disabled(self):
+        import pty
+
+        for no_color in (False, True):
+            with self.subTest(no_color=no_color):
+                env = {**self.env, 'TERM': 'xterm'}
+                if no_color:
+                    env['NO_COLOR'] = '1'
+                else:
+                    env.pop('NO_COLOR', None)
+                master, slave = pty.openpty()
+                process = None
+                try:
+                    process = subprocess.Popen(
+                        ['bash', str(self.script)], cwd=self.root, env=env,
+                        stdout=slave, stderr=slave,
+                    )
+                    output = bytearray()
+                    deadline = time.monotonic() + 10
+                    while True:
+                        readable, _, _ = select.select([master], [], [], 0.1)
+                        if readable:
+                            output.extend(os.read(master, 65536))
+                        elif process.poll() is not None:
+                            break
+                        if time.monotonic() > deadline:
+                            raise subprocess.TimeoutExpired(str(self.script), 10)
+                    self.assertEqual(process.returncode, 0, bytes(output))
+                    self.assertEqual(b'\x1b[' in output, not no_color)
+                    self.assertEqual(
+                        '--no-color' in (self.root / 'args.log').read_text().splitlines(), no_color,
+                    )
+                finally:
+                    if process is not None and process.poll() is None:
+                        process.kill()
+                        process.wait()
+                    os.close(slave)
+                    os.close(master)
 
 
 class CatalogTests(TestCase):
@@ -140,13 +251,15 @@ class CatalogTests(TestCase):
         from core.catalog import validate_catalog
 
         document = catalog()
-        medium = {'id': '12345678-1234-5678-9234-567812345678', 'title': 'Example',
+        medium = {'id': '1234567890', 'title': 'Example',
                   'type': 'song', 'language': 'en', 'url': 'https://example.org/song'}
         document['steps'][0]['media'] = [medium]
         validate_catalog(document)
         document['steps'][0]['media'].append(dict(medium))
         with self.assertRaises(ValueError):
             validate_catalog(document)
-        document['steps'][0]['media'] = [dict(medium, id='invalid')]
-        with self.assertRaises(ValueError):
-            validate_catalog(document)
+        for invalid in ('invalid', 'ABCDEFGHIJ', '123456789-', '12345678901',
+                        '12345678-1234-5678-9234-567812345678'):
+            document['steps'][0]['media'] = [dict(medium, id=invalid)]
+            with self.assertRaises(ValueError):
+                validate_catalog(document)

@@ -1,5 +1,4 @@
 from datetime import timedelta
-from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -30,7 +29,7 @@ class HistoryGrantTests(TestCase):
         self.current = Membership.objects.create(group=self.group, user=self.member)
         Membership.objects.filter(pk=self.current.pk).update(started_at=self.at(20))
         document = catalog()['steps'][0]
-        self.media_id = uuid4()
+        self.media_id = 'media00001'
         document['media'] = [{'id': str(self.media_id), 'title': 'Fictional', 'type': 'blog',
                               'language': 'en', 'url': 'https://example.org/fictional'}]
         version = StepVersion.objects.create(step_id=1, catalog_revision='test', content=document)

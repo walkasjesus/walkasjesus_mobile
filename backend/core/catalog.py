@@ -1,5 +1,5 @@
+import re
 from urllib.parse import urlsplit
-from uuid import UUID
 
 EDITIONS = {'openvertaling', 'openvertaling-parafrase', 'statenvertaling', 'asv'}
 
@@ -85,12 +85,10 @@ def validate_catalog(document):
             if 'author' in medium and not isinstance(medium['author'], str):
                 raise ValueError(f'Step {step["id"]} has an invalid media author.')
             if 'id' in medium:
-                try:
-                    identity = medium['id']
-                    if not isinstance(identity, str) or str(UUID(identity)) != identity or identity in media_ids:
-                        raise ValueError
-                except (ValueError, AttributeError) as exc:
-                    raise ValueError(f'Step {step["id"]} has invalid or duplicate media IDs.') from exc
+                identity = medium['id']
+                if (not isinstance(identity, str) or not re.fullmatch(r'[a-z0-9]{10}', identity)
+                        or identity in media_ids):
+                    raise ValueError(f'Step {step["id"]} has invalid or duplicate media IDs.')
                 media_ids.add(identity)
         drawing = step.get('drawing')
         if drawing is not None and (

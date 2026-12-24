@@ -12,6 +12,13 @@ uses a separate SQLite database and development-only Django settings; do not
 expose it to the internet or use real account or group data. See
 [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for setup, testing and remaining work.
 
+The mobile migration history has been replaced by a single initial migration
+for **new, empty databases only**. Do not apply it to an existing installation:
+preserve its database and matching privacy guard until a separate data
+migration or explicitly authorized reset has been planned. References to
+numbered mobile migrations below describe historical releases, not upgrade
+instructions for this initial migration.
+
 From `backend/`, with Python 3.12 or newer:
 
 ```sh
@@ -39,6 +46,13 @@ See [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for review and KJV configuration.
 fictional steps. The website now provides a public catalog export; see
 [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for importing it into the separate app
 database. An invalid document does not replace the active catalog.
+
+To update the mobile catalog from the running local website, run
+`./IMPORT.sh` from `backend/`. Pass a website base URL as an optional
+argument for another environment. The script validates the download before
+activation; existing group snapshots remain unchanged. Reload the app afterward.
+The website URL must also be reachable by the phone for catalog links to work.
+Set `NO_COLOR=1` to disable the script's terminal colors.
 
 The privacy guard contains a recovery key and durable erasure journal.
 Preserve both separately from database backups; never reset them to bypass
@@ -114,8 +128,7 @@ behavior still require release review.
 
 New registrations use a simple arithmetic question; it is deliberately not a
 robust CAPTCHA and needs independent server-side abuse controls before exposure.
-Confirmation expires after one hour. Apply backend migrations `0040` and `0041`
-before using this client. Schedule `manage.py purge_unconfirmed_accounts`
+Confirmation expires after one hour. Schedule `manage.py purge_unconfirmed_accounts`
 every minute and monitor failures: it deletes expired unconfirmed registrations
 and challenges, without touching older accounts without a deadline. An outage
 can delay deletion; existing confirmed accounts remain unchanged. The command
@@ -160,9 +173,8 @@ fetched separately when a step opens, its language changes or connectivity is
 restored, not periodically while the step remains open. After `sync_spotify`,
 leave and reopen the step to fetch its updated Spotify results.
 
-1. Apply mobile migration `0039` (`.venv/bin/python manage.py migrate`) from
-   `backend/`. This creates the account preference table. Apply website migration
-   `0048` for central Spotify storage and `0049` for language variants.
+1. Use a fresh mobile database with the initial migration as described above.
+   Apply website migration `0048` for central Spotify storage and `0049` for language variants.
    Migration `0049` preserves existing tokens and mixed playlist records,
    but requires reauthorization and creates separate EN/NL playlists.
    It is forward-only: reverting to one playlist per step would lose variants.

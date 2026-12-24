@@ -326,7 +326,7 @@ class PersonalPreparation(models.Model):
 class StepMediaLink(models.Model):
     version = models.ForeignKey(StepVersion, on_delete=models.CASCADE, related_name='media_links')
     index = models.PositiveIntegerField()
-    media_id = models.UUIDField()
+    media_id = models.CharField(max_length=10)
 
     class Meta:
         constraints = [
@@ -405,7 +405,7 @@ class MediaMessage(models.Model):
     storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     group = models.ForeignKey(StudyGroup, on_delete=models.CASCADE, related_name='media_messages')
     step_id = models.PositiveSmallIntegerField()
-    media_id = models.UUIDField(null=True, blank=True)
+    media_id = models.CharField(max_length=36, null=True, blank=True)
     group_media = models.BooleanField(default=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='media_messages')
     kind = models.CharField(max_length=8, choices=[('comment', 'Comment'), ('question', 'Question')])
@@ -449,7 +449,7 @@ class MediaMessageReaction(models.Model):
 class MediaReaction(models.Model):
     group = models.ForeignKey(StudyGroup, on_delete=models.CASCADE, related_name='media_reactions')
     step_id = models.PositiveSmallIntegerField()
-    media_id = models.UUIDField()
+    media_id = models.CharField(max_length=36)
     group_media = models.BooleanField(default=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='media_reactions')
     emoji = models.CharField(max_length=16, blank=True)
