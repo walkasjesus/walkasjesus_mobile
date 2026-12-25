@@ -1065,7 +1065,7 @@ je publiceert; een geforceerde upgrade of downgrade is niet uitgevoerd.
 
 ## Groepen, taal en mediakoppelingen
 
-- Instellingen en broninformatie delen op home één oranje schuifknop;
+- Instellingen en broninformatie delen op home één goudkleurige schuifknop;
   broninformatie staat onderaan met een eigen kopje.
 - Groepskaarten gebruiken de favoriete illustratie als achtergrond, met
   doorschijnende informatievakken. De favoriete-stapkeuze toont illustratie,
