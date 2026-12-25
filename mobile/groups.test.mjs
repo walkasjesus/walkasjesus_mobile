@@ -8,6 +8,13 @@ import { messageIsVisible } from './messageVisibility.ts';
 import { grantPage } from './privacyData.ts';
 import { groupMapUrl, parseMapMessage, parsePlaces } from './groupMapData.ts';
 
+test('identically labeled city results remain a single selectable location', () => {
+  const place = { token: 'signed-place', label: 'Barneveld, Gelderland, Netherlands', latitude: 52.14, longitude: 5.58 };
+  const results = parsePlaces({ places: [place, { ...place, token: 'other', latitude: 52.15 }] });
+  assert.equal(results.length, 1);
+  assert.equal(results[0].label, place.label);
+});
+
 const group = {
   id: 1, name: 'Group', city: '', language: 'nl', description: '', meeting_time: '',
   audience: '', participant_count: '', goal: '', favorite_step: null,

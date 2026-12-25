@@ -552,6 +552,16 @@ class GroupPlaceTests(TestCase):
         opener.return_value.open.return_value.__enter__.return_value = io.BytesIO(json.dumps(self.result).encode())
 
     @patch('core.group_places.build_opener')
+    def test_duplicate_city_labels_have_one_selectable_result_including_cached_results(self, opener):
+        self.result.append({**self.result[0], 'lat': '52.124', 'lon': '5.236'})
+        self.mock_places(opener)
+        for _ in range(2):
+            response = self.client.post('/api/v1/groups/places/', self.query, format='json')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.data['places']), 1)
+        self.assertEqual(opener.return_value.open.call_count, 1)
+
+    @patch('core.group_places.build_opener')
     def test_explicit_city_search_is_cached_bounded_and_app_identified(self, opener):
         self.mock_places(opener)
         response = self.client.post('/api/v1/groups/places/', self.query, format='json')

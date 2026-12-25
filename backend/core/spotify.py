@@ -2,7 +2,7 @@ import ipaddress
 import json
 import logging
 import re
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
@@ -77,8 +77,13 @@ class StepSongsView(APIView):
             return Response({'detail': 'Unsupported media language.'}, status=400)
         try:
             result = public_step_songs(step_id, language)
-        except (URLError, OSError, ValueError, UnicodeDecodeError):
-            logger.warning('Prepared Spotify song links could not be loaded from the website.')
+        except HTTPError as error:
+            logger.warning('Prepared Spotify song links could not be loaded from the website (HTTP %s). Check MOBILE_REVIEW_WEBSITE_URL and the public website songs endpoint.',
+                           error.code)
+            response = Response({'detail': 'Website song service unavailable.'}, status=503)
+        except (URLError, OSError, ValueError, UnicodeDecodeError) as error:
+            logger.warning('Prepared Spotify song links could not be loaded from the website (%s). Check MOBILE_REVIEW_WEBSITE_URL, TLS and the website response contract.',
+                           type(error).__name__)
             response = Response({'detail': 'Website song service unavailable.'}, status=503)
         else:
             response = Response(result)

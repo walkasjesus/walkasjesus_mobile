@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
+import type { ReactNode } from 'react';
 import { Image, Pressable, Share, StyleSheet, View } from 'react-native';
 import type { Language, Step } from './catalog';
 import {
@@ -58,9 +59,9 @@ const copy = {
     mapPrivacy: 'The map uses OpenStreetMap and Leaflet (jsDelivr CDN); these services receive your IP address. Pins show confirmed city locations, never meeting addresses. Groups without a map location remain in the list.',
     shareError: 'The share dialog could not be opened. You can select and copy the link below.',
     lastLeader: 'The group must keep at least one leader. Assign another leader first.',
-    mine: 'My groups', discover: 'Discover groups', empty: 'No groups yet.',
+    mine: 'My groups', discover: 'Discover existing groups', empty: 'You are not a member of any group yet.',
     archive: 'Former groups', archiveHelp: 'Read-only history from your membership periods.',
-    create: 'Create a group', save: 'Save group', cancel: 'Cancel', back: 'Back to groups',
+    create: 'Start a new group', save: 'Save group', cancel: 'Cancel', back: 'Back to groups',
     name: 'Group name', city: 'City', groupLanguage: 'Group language', description: 'Characteristics',
     descriptionExample: 'E.g. in-depth, intimate, challenging', audience: 'Target audience',
     audienceExample: 'E.g. ages 21–99', goal: 'Purpose',
@@ -124,9 +125,9 @@ const copy = {
     mapPrivacy: 'De kaart gebruikt OpenStreetMap en Leaflet (jsDelivr-CDN); deze diensten ontvangen je IP-adres. Pins tonen bevestigde plaatslocaties, nooit ontmoetingsadressen. Groepen zonder kaartlocatie blijven in de lijst.',
     shareError: 'Het deelvenster kon niet worden geopend. Je kunt de link hieronder selecteren en kopiëren.',
     lastLeader: 'De groep moet minstens één leider houden. Wijs eerst een andere leider aan.',
-    mine: 'Mijn groepen', discover: 'Groepen ontdekken', empty: 'Nog geen groepen.',
+    mine: 'Mijn groepen', discover: 'Bestaande groepen ontdekken', empty: 'Je bent nog geen lid van een groep.',
     archive: 'Voormalige groepen', archiveHelp: 'Alleen-lezen geschiedenis uit je lidmaatschapsperioden.',
-    create: 'Groep aanmaken', save: 'Groep opslaan', cancel: 'Annuleren', back: 'Terug naar groepsoverzicht',
+    create: 'Nieuwe groep beginnen', save: 'Groep opslaan', cancel: 'Annuleren', back: 'Terug naar groepsoverzicht',
     name: 'Groepsnaam', city: 'Plaats', groupLanguage: 'Groepstaal', description: 'Kenmerken',
     descriptionExample: 'Bijv. Diepgaand, intiem, confronterend', audience: 'Doelgroep',
     audienceExample: 'Bijv. 21-99 jaar', goal: 'Doel',
@@ -183,25 +184,31 @@ const emptyFilters: GroupFilters = { meeting_frequency: null, meeting_day: null,
 const emptyFilterInputs = { city: '', audience: '', max_participants: '', max_members: '' };
 const validSize = (value: string) => value === '' || (/^[1-9]\d*$/.test(value) && Number(value) <= 100000);
 
-function Choice<T extends string | number>({ label, value, options, onChange, disabled }: {
+function Choice<T extends string | number>({ label, value, options, onChange, disabled, illustration, searchLabel }: {
   label: string; value: T; options: { value: T; label: string }[];
   onChange: (value: T) => void; disabled: boolean;
+  illustration?: (value: T) => ReactNode; searchLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const selected = options.find((option) => option.value === value);
   return (
     <View>
       <Text style={styles.label}>{label}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${selected?.label ?? value}`}
         accessibilityState={{ expanded: open, disabled }} disabled={disabled}
-        onPress={() => setOpen(!open)} style={styles.input}>
-        <Text style={styles.buttonText}>{selected?.label ?? value} ▾</Text>
+        onPress={() => { setOpen(!open); setQuery(''); }} style={[styles.input, illustration && styles.proposalChoice]}>
+        {illustration?.(value)}
+        <Text style={[styles.buttonText, illustration && styles.stepText]}>{selected?.label ?? value} ▾</Text>
       </Pressable>
-      {open ? options.map((option) => (
+      {open && searchLabel ? <TextInput accessibilityLabel={searchLabel} placeholder={searchLabel}
+        value={query} onChangeText={setQuery} style={styles.input} /> : null}
+      {open ? options.filter((option) => option.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((option) => (
         <Pressable key={String(option.value)} accessibilityRole="radio"
           accessibilityState={{ checked: option.value === value, disabled }} disabled={disabled}
           onPress={() => { onChange(option.value); setOpen(false); }} style={interactionStyles.bar}>
           <CheckIndicator checked={option.value === value} round />
+          {illustration?.(option.value)}
           <Text style={interactionStyles.barLabel}>{option.label}</Text>
         </Pressable>
       )) : null}
@@ -260,11 +267,22 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   const previousJump = useRef(requestJump);
   const openedWelcome = useRef<number | null>(null);
   const tabContent = useRef<ComponentRef<typeof View>>(null);
+  const selectedMapCard = useRef<ComponentRef<typeof View>>(null);
   const groupDrawing = detail?.group.favorite_step
     ? steps.find((step) => step.id === detail.group.favorite_step)?.drawing?.url ?? null
     : null;
   const drawingGroupId = detail?.group.id;
   const searchableSteps = searchNewGroupSteps(steps, treatments, query);
+
+  useEffect(() => {
+    if (mapSelection === null) return;
+    const frame = requestAnimationFrame(() => {
+      selectedMapCard.current?.measureInWindow((_x, y, _width, height) => {
+        if (height > 0) onRevealMessageThread(y);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mapSelection, onRevealMessageThread]);
 
   useEffect(() => {
     onGroupDrawingChange(drawingGroupId ? { groupId: drawingGroupId, url: groupDrawing } : null);
@@ -513,33 +531,24 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
   }
 
   function groupInformation(group: Group) {
-    const favorite = steps.find((step) => step.id === group.favorite_step);
-    const drawing = favorite?.drawing;
     return (
       <>
-        {group.favorite_step !== null ? (
-          <View>
-            <Text style={styles.label}>{t.favorite}: {favorite ? favorite.title : group.favorite_step}</Text>
-            {favorite && drawing && !failedDrawings.includes(drawing.url) ? (
-              <Image source={{ uri: drawing.url }} resizeMode="contain"
-                accessibilityLabel={favorite.title} style={styles.logo}
-                onError={() => {
-                  console.warn('Group illustration could not be loaded');
-                  setFailedDrawings((urls) => urls.includes(drawing.url) ? urls : [...urls, drawing.url]);
-                }} />
-            ) : <Text style={styles.description}>{t.noDrawing}</Text>}
-          </View>
-        ) : null}
-        {group.description ? <Text style={styles.description}>✨ {t.description}: {group.description}</Text> : null}
-        {group.audience ? <Text style={styles.description}>🎯 {t.audience}: {group.audience}</Text> : null}
+        {group.description ? <View style={styles.infoBox}>
+          <Text style={styles.playfulHeading}>{t.description}</Text><Text style={styles.description}>{group.description}</Text>
+        </View> : null}
+        {group.goal ? <View style={styles.infoBox}>
+          <Text style={styles.playfulHeading}>{t.goal}</Text><Text style={styles.description}>{group.goal}</Text>
+        </View> : null}
+        <View style={styles.infoBox}>
+        {group.audience ? <Text style={styles.description}>{t.audience}: {group.audience}</Text> : null}
         {group.active_member_count !== null ? <Text style={styles.description}>{t.currentMembers}: {group.active_member_count}</Text> : null}
         {group.max_participants !== null ? <Text style={styles.description}>{t.capacity}: {group.max_participants}</Text> : null}
-        {group.goal ? <Text style={styles.description}>🌱 {t.goal}: {group.goal}</Text> : null}
         {group.meeting_time ? <Text style={styles.description}>🗓 {t.meeting}: {group.meeting_time}</Text> : null}
         {group.meeting_frequency !== null && group.meeting_day !== null && group.meeting_period ? (
           <Text style={styles.description}>🗓 {t.meeting}: {t.weeks[group.meeting_frequency - 1]} · {t.days[group.meeting_day]} · {t.periods[periods.indexOf(group.meeting_period)]}</Text>
         ) : null}
         <Text style={styles.description}>{t.spokenLanguage}: {languageName(group.language)}</Text>
+        </View>
       </>
     );
   }
@@ -559,10 +568,12 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
     return Object.entries(t.languages).find(([value]) => value === code)?.[1] ?? code;
   }
 
-  function discoveryCard(item: Group) {
+  function discoveryCard(item: Group, count = 0) {
     return <View key={item.id} style={styles.discoveryCard}>
-      <Text style={styles.discoveryTitle}>👥 {item.name}</Text>
-      <Text style={styles.chip}>📍 {item.city || '—'}  ·  {languageName(item.language)}</Text>
+      {groupBackground(item)}
+      <Text style={[styles.discoveryTitle, styles.infoBox]}>{item.name}</Text>
+      <CornerBadge count={count} label={count === 1 ? t.stepNoticeOne : t.stepNoticeMany.replace('{count}', String(count))} />
+      <Text style={styles.chip}>📍 {item.city || '—'}</Text>
       {groupInformation(item)}
       {mine.has(item.id) ? button(t.openGroup, () => void perform(() => openDetail(item.id)), true) : <>
       <Text style={styles.description}>{t.open}: {item.open_for_members ? t.yes : t.no}</Text>
@@ -579,6 +590,17 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
       }), true) : null}
       </>}
     </View>;
+  }
+
+  function groupBackground(group: Group) {
+    const drawing = steps.find((step) => step.id === group.favorite_step)?.drawing;
+    return drawing && !failedDrawings.includes(drawing.url)
+      ? <Image source={{ uri: drawing.url }} resizeMode="cover" accessible={false} style={styles.cardBackground}
+        onError={() => {
+          console.warn('Group illustration could not be displayed');
+          setFailedDrawings((current) => current.includes(drawing.url) ? current : [...current, drawing.url]);
+        }} />
+      : null;
   }
 
   return (
@@ -621,6 +643,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {input(t.goal, draft.goal, (value) => setDraft({ ...draft, goal: value }), t.goalExample)}
               <Choice label={t.favorite} value={draft.favorite_step ?? 0} disabled={busy}
                 options={[{ value: 0, label: t.noFavorite }, ...steps.map((step) => ({ value: step.id, label: `${step.id}. ${step.title}` }))]}
+                searchLabel={t.search} illustration={(id) => id ? stepIllustration(steps.find((step) => step.id === id)) : null}
                 onChange={(value) => setDraft({ ...draft, favorite_step: value || null })} />
               <Text style={styles.label}>{t.meeting}</Text>
               {button(otherMeeting ? t.structured : t.other, () => {
@@ -701,7 +724,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 ) : null}
                 <View style={styles.applicantName}>
                   <Text accessibilityRole="header" style={styles.heading}>{detail.group.name}</Text>
-                  <Text style={styles.description}>{detail.group.city} {detail.group.language}</Text>
+                  <Text style={styles.description}>{detail.group.city}</Text>
                   {detailFavorite?.drawing && failedDrawings.includes(detailFavorite.drawing.url)
                     ? <Text style={styles.description}>{t.noDrawing}</Text> : null}
                 </View>
@@ -714,6 +737,7 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               </Pressable>
               {showProfile ? (
                 <View style={styles.profileCard}>
+                  {groupBackground(detail.group)}
                   {groupInformation(detail.group)}
                   <Text style={styles.description}>{t.discoverable}: {detail.group.discoverable ? t.yes : t.no} · {t.open}: {detail.group.open_for_members ? t.yes : t.no}</Text>
                 </View>
@@ -1004,32 +1028,14 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
             </View>
           ) : (
             <View style={styles.body}>
-              {token ? input(t.inviteLabel, invitation, setInvitation) : null}
-              {token ? button(t.redeem, () => {
-                const value = invitationToken(invitation);
-                if (!value) { setError('invalidInvite'); return; }
-                void perform(async () => {
-                  await groupRequest(token, 'invitations/redeem/', 'POST', { token: value });
-                  setInvitation('');
-                  setNotice(true);
-                  await loadGroups();
-                });
-              }) : null}
               {token ? button(t.create, () => { setDraft(emptyDraft(language)); setCapacityInput(''); setOtherMeeting(false); setEditing('create'); }) : null}
               {token ? <Text accessibilityRole="header" style={styles.subheading}>{t.mine}</Text> : null}
               {token && groups && !groups.mine.length ? <Text style={styles.description}>{t.empty}</Text> : null}
               {groups?.mine.map((item) => {
                 const count = notificationPreferences?.group_steps
                  ? stepNotices?.groups.find((group) => group.id === item.id)?.unread ?? 0 : 0;
-                return (
-                <View key={item.id} style={styles.card}>
-                  <Text style={styles.label}>{item.name}</Text>
-                  <CornerBadge count={count} label={count === 1 ? t.stepNoticeOne : t.stepNoticeMany.replace('{count}', String(count))} />
-                  <Text style={styles.description}>{item.city} {item.language}</Text>
-                  {groupInformation(item)}
-                  {button(t.openGroup, () => void perform(() => openDetail(item.id)), true)}
-                </View>
-              );})}
+                return discoveryCard(item, count);
+              })}
               {archivedGroups.length ? <Text accessibilityRole="header" style={styles.subheading}>{t.archive}</Text> : null}
               {archivedGroups.map((item) => (
                 <View key={item.id} style={styles.card}>
@@ -1042,6 +1048,13 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
                 </View>
               ))}
               <Text accessibilityRole="header" style={styles.subheading}>{t.discover}</Text>
+              {button(showMap ? t.mapHide : t.mapShow, () => { setShowMap(!showMap); setMapSelection(null); })}
+              {showMap ? <>
+                <GroupMap filters={filters} language={language} onSelect={setMapSelection} />
+                <View ref={selectedMapCard} collapsable={false}>
+                  {groups?.discoverable.filter((item) => item.id === mapSelection).map((item) => discoveryCard(item))}
+                </View>
+              </> : null}
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFilters }}
                 onPress={() => setShowFilters(!showFilters)} style={interactionStyles.bar}>
                 <Text accessible={false} style={interactionStyles.barIcon}>⚙</Text>
@@ -1080,14 +1093,18 @@ export default function GroupPanel({ language, token, userId, steps, incomingInv
               {button(t.clearFilters, () => { setFilterInputs(emptyFilterInputs); changeFilters(emptyFilters); })}
               </>
               ) : null}
-              <Text style={styles.description}>{t.mapPrivacy}</Text>
-              {button(showMap ? t.mapHide : t.mapShow, () => { setShowMap(!showMap); setMapSelection(null); })}
-              {showMap ? <>
-                <GroupMap filters={filters} language={language} onSelect={setMapSelection} />
-                {groups?.discoverable.filter((item) => item.id === mapSelection).map(discoveryCard)}
-              </> : null}
-              {groups && !groups.discoverable.filter((item) => !mine.has(item.id)).length ? <Text style={styles.description}>{t.empty}</Text> : null}
-              {groups?.discoverable.filter((item) => !mine.has(item.id) && (!showMap || item.id !== mapSelection)).map(discoveryCard)}
+              {groups?.discoverable.filter((item) => !mine.has(item.id) && (!showMap || item.id !== mapSelection)).map((item) => discoveryCard(item))}
+              {token ? input(t.inviteLabel, invitation, setInvitation) : null}
+              {token ? button(t.redeem, () => {
+                const value = invitationToken(invitation);
+                if (!value) { setError('invalidInvite'); return; }
+                void perform(async () => {
+                  await groupRequest(token, 'invitations/redeem/', 'POST', { token: value });
+                  setInvitation('');
+                  setNotice(true);
+                  await loadGroups();
+                });
+              }) : null}
             </View>
           )}
         </View>
@@ -1102,6 +1119,9 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 12, gap: 7 },
   discoveryCard: { borderWidth: 1, borderColor: theme.line, borderRadius: 16, padding: 16, gap: 10,
     backgroundColor: theme.surface, shadowColor: '#493b20', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
+  cardBackground: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, opacity: 0.32, borderRadius: 16 },
+  infoBox: { backgroundColor: 'rgba(255,255,255,0.88)', borderRadius: 10, padding: 10, gap: 4 },
+  playfulHeading: { color: theme.heading, fontSize: 19, fontFamily: 'Kalam', fontWeight: '700' },
   discoveryTitle: { color: theme.heading, fontSize: 20, fontWeight: '700' },
   chip: { color: theme.heading, backgroundColor: theme.softGold, alignSelf: 'flex-start', borderRadius: 16,
     paddingHorizontal: 10, paddingVertical: 5, overflow: 'hidden' },
@@ -1119,7 +1139,7 @@ const styles = StyleSheet.create({
   sectionTab: { flex: 1, width: 'auto', minWidth: 130, paddingHorizontal: 8, gap: 4 },
   sectionTabLabel: { minWidth: 0 },
   detailTab: { flexGrow: 1, flexBasis: '45%', width: 'auto', paddingHorizontal: 8, gap: 4 },
-  detailTabIcon: { width: 20 },
+  detailTabIcon: { width: 32, flexShrink: 0, lineHeight: 28 },
   detailTabLabel: { minWidth: 0, fontSize: 11, letterSpacing: 0.5 },
   activeTab: { backgroundColor: theme.softGold, borderColor: theme.goldDark },
   requestPending: { backgroundColor: '#f6c783', borderColor: '#9b5b13' },

@@ -35,7 +35,8 @@ class AccountWorkflowTests(TestCase):
 
     def link_data(self):
         link = mail.outbox[-1].body.strip().splitlines()[-1]
-        query = parse_qs(urlsplit(link).query)
+        parsed = urlsplit(link)
+        query = parse_qs(parsed.fragment or parsed.query)
         return {'uid': query['uid'][0], 'token': query['token'][0]}
 
     def confirm(self):
@@ -97,6 +98,30 @@ class AccountWorkflowTests(TestCase):
         self.register()
         self.assertEqual(self.confirm().status_code, 204)
         self.assertIsNone(AccountEmail.objects.get(normalized_email=self.email).confirmation_deadline)
+
+    def test_confirmation_email_is_clickable_and_does_not_expose_token_in_request_url(self):
+        self.register()
+        email = mail.outbox[-1]
+        link = email.body.strip().splitlines()[-1]
+        parsed = urlsplit(link)
+        self.assertEqual(parsed.path, '/account/confirm/')
+        self.assertEqual(parsed.query, '')
+        self.assertIn('77 steps', email.body)
+        self.assertIn('<a href=', email.alternatives[0].content)
+        response = self.client.get(parsed.path)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertEqual(response['Referrer-Policy'], 'no-referrer')
+        self.assertFalse(AccountEmail.objects.get(normalized_email=self.email).user.is_active)
+
+    @patch('core.accounts.country_for_request')
+    def test_ip_language_default_is_public_and_not_cached(self, country):
+        for code, expected in (('NL', 'nl'), ('GB', None), (None, None)):
+            country.return_value = code
+            response = self.client.get('/api/v1/accounts/language/')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data, {'language': expected})
+            self.assertIn('no-store', response['Cache-Control'])
 
     def test_registration_challenge_is_required_expires_and_is_single_use(self):
         response = self.client.get('/api/v1/accounts/registration-challenge/')

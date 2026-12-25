@@ -418,6 +418,8 @@ class MediaInteractionTests(TestCase):
         valid = (
             'https://www.youtube.com/shorts/11kJeSU_jJg?feature=share',
             'https://www.instagram.com/reel/C12Ab_cdEfg/',
+            'https://www.instagram.com/reels/DhQNtYFN9iV',
+            'https://www.tiktok.com/@praise.break163/video/7662173655295659277',
             'https://www.tiktok.com/@example/video/6718335390845095173',
             'https://vm.tiktok.com/ZMexample/',
             'https://www.facebook.com/reel/1234567890/',

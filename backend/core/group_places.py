@@ -97,7 +97,10 @@ class PlaceSearchView(APIView):
                 PlaceSearchGate.objects.filter(pk=gate.pk, next_request_at=reservation).update(
                     next_request_at=timezone.now() + timedelta(seconds=1),
                 )
+        unique = {}
+        for place in places:
+            unique.setdefault(place['label'].strip().casefold(), place)
         return no_store(Response({'places': [
             {**place, 'token': signing.dumps({**place, 'city': city}, salt=PLACE_SALT, compress=True)}
-            for place in places
+            for place in unique.values()
         ]}))

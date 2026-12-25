@@ -1,6 +1,6 @@
 import json
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -15,6 +15,17 @@ class MusicPreferencesTests(TestCase):
         self.user = get_user_model().objects.create_user(username='music-example')
         accept_terms(self.user)
         self.client = APIClient()
+
+    @override_settings(MOBILE_REVIEW_WEBSITE_URL='http://127.0.0.1:8000', DEBUG=True)
+    @patch('core.spotify.build_opener')
+    def test_website_redirect_is_explicit_without_logging_redirect_target(self, opener):
+        opener.return_value.open.side_effect = HTTPError(
+            'https://provider.invalid/?private=hidden', 301, 'Moved', {}, None)
+        with self.assertLogs('core.spotify', level='WARNING') as logs:
+            response = self.client.get('/api/v1/steps/1/songs/')
+        self.assertEqual(response.status_code, 503)
+        self.assertIn('HTTP 301', ' '.join(logs.output))
+        self.assertNotIn('hidden', ' '.join(logs.output))
 
     def test_preference_persists_privately_without_spotify_configuration(self):
         path = '/api/v1/accounts/media-preferences/'

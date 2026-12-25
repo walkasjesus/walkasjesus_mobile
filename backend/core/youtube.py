@@ -59,6 +59,7 @@ class YouTubePreviewView(APIView):
 def youtube_preview(video_id):
     key = settings.YOUTUBE_API_KEY
     if not key:
+        logger.warning('YouTube preview is not configured: set YOUTUBE_API_KEY in the mobile backend.')
         return Response({'detail': 'YouTube preview is not configured.'}, status=503)
     cache_key = f'youtube-preview:{video_id}'
     preview = cache.get(cache_key)
@@ -87,9 +88,13 @@ def youtube_preview(video_id):
                     or parsed.port or not parsed.path.startswith(f'/vi/{video_id}/')):
                 raise ValueError('Invalid YouTube metadata')
             preview = {'title': title.strip(), 'thumbnail': thumbnail}
-        except (HTTPError, URLError, TimeoutError, OSError, ValueError, KeyError, TypeError):
+        except HTTPError as error:
+            logger.warning('YouTube preview request failed with HTTP %s for video %s. Check API enablement, quota and server-IP key restrictions.',
+                           error.code, video_id)
+            return Response({'detail': 'YouTube preview is unavailable.'}, status=503)
+        except (URLError, TimeoutError, OSError, ValueError, KeyError, TypeError) as error:
             # Never log the request URL: it contains the API key.
-            logger.warning('YouTube preview request failed for video %s.', video_id)
+            logger.warning('YouTube preview request failed for video %s (%s).', video_id, type(error).__name__)
             return Response({'detail': 'YouTube preview is unavailable.'}, status=503)
         cache.set(cache_key, preview, timeout=3600)
     result = Response(preview)

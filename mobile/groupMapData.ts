@@ -25,7 +25,7 @@ export function parseMapMessage(value: string): MapMessage {
 
 export function parsePlaces(value: unknown): Place[] {
   if (!value || typeof value !== 'object' || !('places' in value) || !Array.isArray(value.places)) throw new Error('Invalid places');
-  return value.places.map((place: unknown) => {
+  const places = value.places.map((place: unknown) => {
     if (!place || typeof place !== 'object' || !('token' in place) || typeof place.token !== 'string' || !place.token ||
         !('label' in place) || typeof place.label !== 'string' || !place.label.trim() ||
         !('latitude' in place) || typeof place.latitude !== 'number' || !Number.isFinite(place.latitude) || Math.abs(place.latitude) > 90 ||
@@ -34,4 +34,5 @@ export function parsePlaces(value: unknown): Place[] {
     }
     return { token: place.token, label: place.label, latitude: place.latitude, longitude: place.longitude };
   });
+  return [...new Map(places.map((place) => [place.label.trim().toLocaleLowerCase(), place])).values()];
 }

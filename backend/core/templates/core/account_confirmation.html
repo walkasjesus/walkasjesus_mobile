@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Walk as Jesus</title>
+  <style nonce="{{ nonce }}">
+    body { background: #fffdf7; color: #332d21; font: 18px/1.6 system-ui, sans-serif; margin: 0; padding: 24px; }
+    main { max-width: 640px; margin: 60px auto; }
+    a { color: #806525; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="title">Walk as Jesus / Wandel als Jezus</h1>
+    <p id="status" role="status">Confirming your email / Je e-mailadres bevestigen...</p>
+    <p><a id="open" href="walkasjesus://">Open the app / Open de app</a></p>
+    <noscript>Enable JavaScript, or paste the confirmation link into the app. / Schakel JavaScript in, of plak de bevestigingslink in de app.</noscript>
+  </main>
+  <script nonce="{{ nonce }}">
+    const params = new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null, '', location.pathname);
+    const nl = params.get('language') === 'nl';
+    document.documentElement.lang = nl ? 'nl' : 'en';
+    document.getElementById('title').textContent = nl ? 'Welkom bij Wandel als Jezus' : 'Welcome to Walk as Jesus';
+    document.getElementById('open').textContent = nl ? 'Open de app en log in' : 'Open the app and sign in';
+    const status = document.getElementById('status');
+    status.textContent = nl ? 'Je e-mailadres bevestigen...' : 'Confirming your email...';
+    async function confirm() {
+      try {
+        if (!params.get('uid') || !params.get('token')) throw new Error('Missing link');
+        const response = await fetch('{{ confirm_url|escapejs }}', {
+          method: 'POST', credentials: 'omit', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uid: params.get('uid'), token: params.get('token') }),
+        });
+        if (!response.ok) throw new Error('Confirmation failed');
+        status.textContent = nl
+          ? 'Je e-mailadres is bevestigd! Ontdek de 77 stappen en leer, deel en wandel samen met je groep. Je kunt nu inloggen in de app.'
+          : 'Your email is confirmed! Discover the 77 steps and learn, share and walk with your group. You can now sign in to the app.';
+      } catch {
+        status.textContent = nl
+          ? 'Bevestigen is niet gelukt. De link kan verlopen of al gebruikt zijn. Probeer in te loggen, of vraag in de app een nieuwe bevestigingsmail aan.'
+          : 'Confirmation failed. The link may have expired or already been used. Try signing in, or request a new confirmation email in the app.';
+      }
+    }
+    confirm();
+  </script>
+</body>
+</html>

@@ -50,26 +50,37 @@ def _client_ip(request):
         return None
 
 
-def _available(request):
-    if not settings.KJV_BIBLE_PATH or not settings.KJV_GEOIP_DATABASE:
-        return False
+def country_for_request(request):
+    if not settings.KJV_GEOIP_DATABASE:
+        return None
     address = _client_ip(request)
     if not address:
-        return False
+        return None
     try:
         with geoip2.database.Reader(settings.KJV_GEOIP_DATABASE) as database:
             built = database.metadata().build_epoch
             age = time.time() - built
             if age < 0 or age > MAX_DATABASE_AGE:
                 logger.warning('KJV GeoIP database is outdated or has an invalid date.')
-                return False
+                return None
             country = database.country(address).country.iso_code
-        if not isinstance(country, str) or country not in ISO_COUNTRIES or country == 'GB':
-            return False
-        _bible_index()
-        return True
+        return country if isinstance(country, str) and country in ISO_COUNTRIES else None
     except (OSError, ValueError, geoip2.errors.GeoIP2Error, maxminddb.InvalidDatabaseError):
         logger.warning('KJV country lookup or source validation failed.')
+        return None
+
+
+def _available(request):
+    if not settings.KJV_BIBLE_PATH:
+        return False
+    country = country_for_request(request)
+    if country is None or country == 'GB':
+        return False
+    try:
+        _bible_index()
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        logger.warning('KJV source validation failed.')
         return False
 
 

@@ -1062,3 +1062,41 @@ moeten nog op echte toestellen en in de verdere implementatie worden getest.
 Bij een eerdere `npm install` werden kwetsbaarheden gemeld. Controleer de
 actuele melding met `npm audit` en beoordeel compatibele oplossingen voordat
 je publiceert; een geforceerde upgrade of downgrade is niet uitgevoerd.
+
+## Groepen, taal en mediakoppelingen
+
+- Instellingen en broninformatie delen op home één oranje schuifknop;
+  broninformatie staat onderaan met een eigen kopje.
+- Groepskaarten gebruiken de favoriete illustratie als achtergrond, met
+  doorschijnende informatievakken. De favoriete-stapkeuze toont illustratie,
+  nummer en titel en is doorzoekbaar. Identieke plaatsnamen worden ontdubbeld,
+  ook bij eerder gecachte zoekresultaten.
+- Gelijktijdige leesverzoeken die door een nieuwe synchronisatiegeneratie
+  ongeldig worden, worden eenmaal opnieuw gecontroleerd en geladen.
+  Schrijfverzoeken worden nooit automatisch herhaald; ingetrokken toegang en
+  uitloggen blijven bestaande privégegevens wissen. Stapvoortgang wordt ook
+  opnieuw geladen als de synchronisatiegeneratie verandert.
+- Eerste taalkeuze: NL voor een Nederlands IP via de bestaande lokale GeoIP;
+  opgeslagen taal gaat voor. Configureer de database en expliciet vertrouwde
+  proxies in de appbackend. Een lokaal IP heeft geen land en gebruikt de
+  telefoontaal.
+- Bevestigingsmail: welkom en doel, klikbare browserlink, token in het fragment,
+  eenmalige bevestiging, daarna zelf inloggen. De pagina geeft geen sessietoken
+  uit en laadt geen externe bronnen.
+- Instagram Reels en TikTok-video's zijn gewone links onder **Shorts & Reels**,
+  zonder scraping of embeds. Het catalogustype blijft `shorts`; nieuwe openbare
+  websitegegevens verschijnen na een gewone catalogusimport, bestaande
+  groepssnapshots veranderen niet.
+- YouTube/Spotify op acceptatie: herstart na deploy de appbackend en bouw of
+  herlaad de client. Controleer de backendconfiguratie volgens de README.
+  HTTP-status en foutsoort worden nu veilig gelogd. De eerdere algemene
+  503-meldingen bewijzen niet dat de API-key of website-origin goed of fout is;
+  werkelijke providerbeschikbaarheid moet op acceptatie opnieuw worden getest.
+  Deze wijzigingen verwijderen niet de bestaande development-only
+  deploybeperking; voer geen reset of migratie van bestaande appdata uit.
+- Gecontroleerd: 99 gerichte backendtests, 37 websitetests, 77 clienttests,
+  TypeScript en Nederlandse vertaalcatalogus. Browsercontroles met fictieve
+  data op 320, 375 en 1280 pixels: kaarten, tabs, favoriete-stapkeuze,
+  groep aanmaken, stap openen en kaartselectie met scroll. De gedeelde
+  website-linkkaarten en de bevestigingspagina zijn ook gecontroleerd.
+  Native iOS/Android en live providers op acceptatie zijn niet gecontroleerd.

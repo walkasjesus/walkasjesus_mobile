@@ -5,6 +5,7 @@ import secrets
 import uuid
 from collections.abc import Mapping
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.hashers import make_password
@@ -12,7 +13,10 @@ from django.contrib.auth.tokens import PasswordResetTokenGenerator, default_toke
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
+from django.utils.html import escape
+from django.views.decorators.http import require_GET
 from django.utils.encoding import force_bytes, force_str
 from django.utils import timezone
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -24,6 +28,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.images import GroupMediaImageSerializer
+from core.kjv import country_for_request
 from core.models import AccountAppearance, AccountEmail, AccountMediaPreferences, AccountPrivacy, NotificationPreferences
 from core.models import RegistrationChallenge, TermsAcceptance
 from core.models import AccountContact
@@ -102,11 +107,15 @@ def find_token_user(data, generator):
     return user if generator.check_token(user, data['token']) else None
 
 
-def send_account_email(user, action, language):
+def send_account_email(user, action, language, request):
     uid = urlsafe_base64_encode(force_bytes(user.pk))
     generator = activation_token_generator if action == 'verify' else default_token_generator
     token = generator.make_token(user)
     link = f'walkasjesus://{action}?uid={uid}&token={token}'
+    if action == 'verify':
+        link = request.build_absolute_uri(reverse('account-confirmation-page')) + '#' + urlencode({
+            'uid': uid, 'token': token, 'language': language,
+        })
     texts = {
         'en': {
             'verify': ('Confirm your account', 'Confirm your Walk as Jesus account:'),
@@ -118,11 +127,41 @@ def send_account_email(user, action, language):
         },
     }
     subject, body = texts[language][action]
-    send_mail(subject, f'{body}\n\n{link}\n', None, [user.email])
+    introduction = {
+        'en': 'Welcome to Walk as Jesus! Discover the 77 steps, prepare personally and learn, share and walk together in a study group. Confirm your email to get started. This link expires after one hour.',
+        'nl': 'Welkom bij Wandel als Jezus! Ontdek de 77 stappen, bereid je persoonlijk voor en leer, deel en wandel samen in een studiegroep. Bevestig je e-mailadres om te beginnen. Deze link verloopt na een uur.',
+    }[language] if action == 'verify' else body
+    send_mail(subject, f'{introduction}\n\n{body}\n\n{link}\n', None, [user.email],
+              html_message=f'<p>{escape(introduction)}</p><p><a href="{escape(link)}">{escape(body)}</a></p>')
+
+
+@require_GET
+def account_confirmation_page(request):
+    nonce = secrets.token_urlsafe(24)
+    response = render(request, 'core/account_confirmation.html', {
+        'nonce': nonce, 'confirm_url': reverse('confirm-email'),
+    })
+    response['Cache-Control'] = 'private, no-store'
+    response['Referrer-Policy'] = 'no-referrer'
+    response['Content-Security-Policy'] = (
+        f"default-src 'none'; script-src 'nonce-{nonce}'; connect-src 'self'; "
+        f"style-src 'nonce-{nonce}'; frame-ancestors 'none'; base-uri 'none'"
+    )
+    return response
 
 
 def request_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'
+
+
+class LanguageDefaultView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        response = Response({'language': 'nl' if country_for_request(request) == 'NL' else None})
+        response['Cache-Control'] = 'private, no-store'
+        return response
 
 
 class RegistrationChallengeView(APIView):
@@ -171,7 +210,7 @@ class RegisterView(APIView):
                     confirmation_deadline=timezone.now() + timedelta(hours=1),
                 )
                 TermsAcceptance.objects.create(user=user, version=CURRENT_TERMS, language=terms_language(request))
-                send_account_email(user, 'verify', request_language(request))
+                send_account_email(user, 'verify', request_language(request), request)
         except IntegrityError:
             if not AccountEmail.objects.filter(normalized_email=email).exists():
                 raise
@@ -440,7 +479,7 @@ class SendAccountLinkView(APIView):
         if (account and account.user.is_active == (self.action == 'reset')
                 and (self.action != 'verify' or account.confirmation_deadline is None
                      or account.confirmation_deadline > timezone.now())):
-            send_account_email(account.user, self.action, request_language(request))
+            send_account_email(account.user, self.action, request_language(request), request)
         return Response({'detail': 'If the account is eligible, an email has been sent.'}, status=202)
 
 

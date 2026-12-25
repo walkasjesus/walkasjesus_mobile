@@ -14,8 +14,8 @@ const copy = {
     country: 'Country for city search (optional)', search: 'Search city location', clear: 'Remove map location',
     error: 'City search failed or is busy. Please try again shortly.', empty: 'No city found. Check the city and country.',
     loading: 'Searching cities', source: 'City search: © OpenStreetMap contributors (ODbL)', sourceUrl: 'https://www.openstreetmap.org/copyright' },
-  nl: { title: 'Plaatslocatie op de kaart (optioneel)', help: 'Zoek een plaats, nooit een privé-adres. Alleen de plaats en het optionele land gaan na Zoeken naar OpenStreetMap/Nominatim. Kies een resultaat om een globale plaatslocatie te bevestigen; deze wordt alleen openbaar als de groep vindbaar is.',
-    country: 'Land voor plaatszoeken (optioneel)', search: 'Zoek plaatslocatie', clear: 'Kaartlocatie verwijderen',
+  nl: { title: 'Plaatslocatie op de kaart (optioneel)', help: 'Noteer de plaats van de groep, nooit een privé-adres. Deze wordt alleen openbaar als de groep vindbaar is.',
+    country: 'Land', search: 'Zoek plaatslocatie', clear: 'Kaartlocatie verwijderen',
     error: 'Plaatszoeken is mislukt of bezet. Probeer het zo opnieuw.', empty: 'Geen plaats gevonden. Controleer de plaats en het land.',
     loading: 'Plaatsen zoeken', source: 'Plaatszoeken: © OpenStreetMap-bijdragers (ODbL)', sourceUrl: 'https://www.openstreetmap.org/copyright' },
 };
@@ -50,7 +50,6 @@ export default function GroupPlacePicker({ token, city, label, language, disable
     } finally { if (current === revision.current) setBusy(false); }
   }
   return <View style={styles.section}>
-    <Text style={styles.label}>{t.title}</Text>
     <Text style={styles.description}>{t.help}</Text>
     <Text style={styles.label}>{t.country}</Text>
     <TextInput accessibilityLabel={t.country} value={country} onChangeText={setCountry} maxLength={100}

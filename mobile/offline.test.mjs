@@ -95,8 +95,79 @@ test('revocation discovered during a fallback discards old data and resets priva
   const revision = client.getState().dataRevision;
   server.generation = 'instance:2';
   server.resourceOffline = true;
-  await assert.rejects(client.request(base, token, path), StaleDataError);
+  await assert.rejects(client.request(base, token, path), NetworkUnavailableError);
   assert.ok(client.getState().dataRevision > revision);
+});
+
+test('a concurrent generation change retries reads against the current access state', async () => {
+  const { storage, server, fetcher } = fixture();
+  let release, started;
+  const waiting = new Promise((resolve) => { started = resolve; });
+  let reads = 0;
+  const client = new OfflineClient(storage, async (url, options) => {
+    if (url.endsWith('/sync/')) return fetcher(url, options);
+    if (++reads === 1) {
+      started();
+      return new Promise((resolve, reject) => {
+        release = () => resolve(Response.json({ text: 'Stale response' }));
+        options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    }
+    return fetcher(url, options);
+  });
+  client.activate(base, token);
+  const pending = client.request(base, token, path);
+  await waiting;
+  server.generation = 'instance:2';
+  await client.synchronize(base, token, true);
+  release();
+  assert.deepEqual(await pending, server.body);
+  assert.equal(reads, 2);
+});
+
+test('a retried read cannot recover private data after access is revoked', async () => {
+  const { storage, server, fetcher } = fixture();
+  let started;
+  const waiting = new Promise((resolve) => { started = resolve; });
+  let reads = 0;
+  const client = new OfflineClient(storage, async (url, options) => {
+    if (url.endsWith('/sync/')) return fetcher(url, options);
+    if (++reads === 1) {
+      started();
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    }
+    return new Response(null, { status: 403 });
+  });
+  client.activate(base, token);
+  const pending = client.request(base, token, path);
+  await waiting;
+  server.generation = 'instance:2';
+  await client.synchronize(base, token, true);
+  await assert.rejects(pending, (error) => error instanceof GroupRequestError && error.status === 403);
+  assert.equal(reads, 2);
+});
+
+test('an explicitly cancelled read is not retried', async () => {
+  const { storage, fetcher } = fixture();
+  let started;
+  const waiting = new Promise((resolve) => { started = resolve; });
+  let reads = 0;
+  const client = new OfflineClient(storage, async (url, options) => {
+    if (url.endsWith('/sync/')) return fetcher(url, options);
+    reads++;
+    started();
+    return new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    });
+  });
+  const controller = new AbortController();
+  const pending = client.request(base, token, path, 'GET', undefined, { signal: controller.signal });
+  await waiting;
+  controller.abort();
+  await assert.rejects(pending, StaleDataError);
+  assert.equal(reads, 1);
 });
 
 test('logout rejects late reads and cannot repopulate cleared storage', async () => {

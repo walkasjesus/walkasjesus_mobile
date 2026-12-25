@@ -1,7 +1,7 @@
 import io
 import json
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from django.core.cache import cache
 from django.test import TestCase, override_settings
@@ -57,6 +57,14 @@ class YouTubePreviewTests(TestCase):
         with self.assertLogs('core.youtube', level='WARNING') as logs:
             response = self.client.get(self.url)
         self.assertEqual(response.status_code, 503)
+        self.assertNotIn('test-key', ' '.join(logs.output))
+
+    @override_settings(YOUTUBE_API_KEY='test-key')
+    @patch('core.youtube.urlopen', side_effect=HTTPError('https://provider.invalid/?key=test-key', 403, 'Forbidden', {}, None))
+    def test_http_failure_reports_status_without_provider_url_or_key(self, _open_url):
+        with self.assertLogs('core.youtube', level='WARNING') as logs:
+            self.assertEqual(self.client.get(self.url).status_code, 503)
+        self.assertIn('HTTP 403', ' '.join(logs.output))
         self.assertNotIn('test-key', ' '.join(logs.output))
 
     @override_settings(YOUTUBE_API_KEY='test-key')

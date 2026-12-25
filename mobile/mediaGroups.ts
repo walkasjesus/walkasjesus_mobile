@@ -3,7 +3,7 @@ import type { Medium } from './catalog';
 export const mediaTypes = [
   { id: 'wajvideo', en: 'Walk as Jesus videos', nl: 'Wandel als Jezus-video’s' },
   { id: 'shortmovie', en: 'Short videos', nl: 'Korte video’s' },
-  { id: 'shorts', en: 'Shorts', nl: 'Shorts' },
+  { id: 'shorts', en: 'Shorts & Reels', nl: 'Shorts & Reels' },
   { id: 'movie', en: 'Movies', nl: 'Films' },
   { id: 'testimony', en: 'Testimonies', nl: 'Getuigenissen' },
   { id: 'blog', en: 'Blogs', nl: 'Blogs' },

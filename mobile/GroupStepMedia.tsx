@@ -479,13 +479,13 @@ export default function GroupStepMedia({ context, stepId, language, openLink, gr
             shortsPosition.current = event.nativeEvent.layout.y;
             jumpToTarget();
           }}>
-            <Text style={styles.label}>Shorts</Text>
+            <Text style={styles.label}>Shorts &amp; Reels</Text>
             <FlatList ref={shortsList} horizontal data={items.filter((item) => item.media_type === 'shorts')}
               renderItem={({ item }) => renderItem(item)} keyExtractor={(item) => String(item.id)}
               getItemLayout={(_, index) => ({ length: shortWidth, offset: shortPadding + (shortWidth + shortGap) * index, index })}
               onLayout={jumpToTarget}
               initialNumToRender={2} maxToRenderPerBatch={2} windowSize={3}
-              showsHorizontalScrollIndicator accessibilityLabel="Shorts" contentContainerStyle={styles.shortsStrip} />
+              showsHorizontalScrollIndicator accessibilityLabel="Shorts & Reels" contentContainerStyle={styles.shortsStrip} />
           </View> : null}
         </View>
       ) : null}

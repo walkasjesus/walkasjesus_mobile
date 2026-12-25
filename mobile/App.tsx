@@ -78,6 +78,7 @@ const translations = {
     hideFontLicenses: 'Hide font licenses',
     fontError: 'The brand font could not be loaded.',
     settings: 'Settings',
+    information: 'Information and credits',
     hideSettings: 'Close settings',
     language: 'Language',
     typeface: 'Typeface',
@@ -145,6 +146,7 @@ const translations = {
     hideFontLicenses: 'Verberg lettertypelicenties',
     fontError: 'Het merklettertype kon niet worden geladen.',
     settings: 'Instellingen',
+    information: 'Informatie en bronvermeldingen',
     hideSettings: 'Sluit instellingen',
     language: 'Taal',
     typeface: 'Lettertype',
@@ -232,7 +234,6 @@ export default function App() {
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const [failedImages, setFailedImages] = useState<number[]>([]);
-  const [showLicenses, setShowLicenses] = useState(false);
   const [showFontLicenses, setShowFontLicenses] = useState(false);
   const [showEditorLicense, setShowEditorLicense] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -504,11 +505,22 @@ export default function App() {
         if (storedLanguage !== null && storedLanguage !== 'en' && storedLanguage !== 'nl') {
           throw new Error('Invalid language setting');
         }
+        let initialLanguage = storedLanguage ?? phoneLanguage;
+        if (storedLanguage === null) {
+          try {
+            const defaults = await apiRequest(null, 'accounts/language/');
+            if (!defaults || typeof defaults !== 'object' || !('language' in defaults) ||
+                (defaults.language !== null && defaults.language !== 'nl')) throw new Error('Invalid language default');
+            if (defaults.language === 'nl') initialLanguage = 'nl';
+          } catch (cause) {
+            console.warn('IP language default unavailable; using phone language:', cause);
+          }
+        }
         if (active) {
           setUseDyslexic(value === 'dyslexic');
           if (chosenBible) setBible(chosenBible);
-          else if (storedLanguage) setBible(storedLanguage === 'nl' ? 'openvertaling' : 'asv');
-          if (storedLanguage) setLanguage(storedLanguage);
+          else setBible(initialLanguage === 'nl' ? 'openvertaling' : 'asv');
+          setLanguage(initialLanguage);
         }
       } catch (cause) {
         console.error('Could not load settings:', cause);
@@ -729,6 +741,15 @@ export default function App() {
         <FittedText text={messages.tagline} lines={1} style={styles.tagline} containerStyle={styles.brandFit} />
         {fontError ? <Text accessibilityRole="alert" style={styles.fontError}>{messages.fontError}</Text> : null}
       </View>
+      {section === 'steps' && !selectedStep ? <Pressable onPress={() => setShowSettings((value) => !value)}
+        accessibilityRole="button" accessibilityLabel={showSettings ? messages.hideSettings : messages.settings}
+        accessibilityState={{ expanded: showSettings }} style={styles.settingsButton}>
+        <View accessible={false} style={styles.sliders}>
+          {[6, 15, 9].map((left, index) => <View key={index} style={styles.sliderLine}>
+            <View style={[styles.sliderDot, { left }]} />
+          </View>)}
+        </View>
+      </Pressable> : null}
     </View>
   );
   const navigationItems = [
@@ -783,18 +804,6 @@ export default function App() {
         ListHeaderComponent={(
           <View style={styles.header}>
             {brand}
-            <View style={styles.toolbar}>
-              <Pressable onPress={() => setShowSettings((value) => !value)} accessibilityRole="button"
-                accessibilityLabel={showSettings ? messages.hideSettings : messages.settings}
-                accessibilityState={{ expanded: showSettings }} style={styles.iconButton}>
-                <View style={styles.settingsIcon}><Text brand style={styles.settingsGlyph} accessible={false} allowFontScaling={false}>{'\u2699'}</Text></View>
-              </Pressable>
-              <Pressable onPress={() => setShowLicenses((value) => !value)} accessibilityRole="button"
-                accessibilityLabel={showLicenses ? messages.hideLicenses : messages.licenses}
-                accessibilityState={{ expanded: showLicenses }} style={styles.iconButton}>
-                <View style={styles.infoIcon}><Text brand style={styles.infoIconText} accessible={false} allowFontScaling={false}>i</Text></View>
-              </Pressable>
-            </View>
             {showSettings ? (
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>{messages.language}</Text>
@@ -826,8 +835,9 @@ export default function App() {
                 {dyslexicError ? <Text accessibilityRole="alert" style={styles.noticeText}>{messages.dyslexicError}</Text> : null}
               </View>
             ) : null}
-            {showLicenses ? (
+            {showSettings ? (
               <View style={styles.section}>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>{messages.information}</Text>
                 <Text style={styles.bodyText}>
                   {messages.illustrator} ·{' '}
                   <Text accessibilityRole="link" onPress={() => openLink('https://jenske.nl/')} style={styles.linkText}>jenske.nl</Text>
@@ -1079,12 +1089,12 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   content: { padding: 18, paddingBottom: 36, width: '100%', maxWidth: 850, alignSelf: 'center' },
   header: { gap: 18, marginBottom: 16 },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  iconButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  settingsIcon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
-  settingsGlyph: { color: theme.goldDark, fontSize: 48, lineHeight: 52, textAlign: 'center' },
-  infoIcon: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: theme.goldDark, alignItems: 'center', justifyContent: 'center' },
-  infoIconText: { color: theme.goldDark, fontSize: 20, fontWeight: '700', lineHeight: 24, textAlign: 'center' },
+  settingsButton: { width: 44, height: 44, borderRadius: 10, backgroundColor: '#ed8a28',
+    alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
+  sliders: { width: 24, gap: 7 },
+  sliderLine: { height: 2, backgroundColor: theme.charcoal },
+  sliderDot: { position: 'absolute', top: -3, width: 8, height: 8, borderRadius: 4,
+    backgroundColor: '#ed8a28', borderWidth: 2, borderColor: theme.charcoal },
   intro: { alignItems: 'center', paddingHorizontal: 8, paddingTop: 14, gap: 7 },
   eyebrow: { color: theme.goldDark, fontSize: 12, fontWeight: '700', letterSpacing: 2 },
   scriptureText: { color: theme.heading, fontSize: 18, lineHeight: 26, textAlign: 'center' },

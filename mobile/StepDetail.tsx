@@ -30,6 +30,7 @@ import GroupQuestions from './GroupQuestions';
 import SongPreview, { StepSongsHeader, useStepSongs } from './SongPreview';
 import { GuestSpotifyPermission } from './SongSettings';
 import { linkDetails } from './linkPreviewData';
+import { useOffline } from './useOffline';
 
 const copy = {
   en: {
@@ -123,6 +124,7 @@ export default function StepDetail({
   contextNotice, contextActionLabel, onContextAction, accountToken,
 }: Props) {
   const t = copy[language];
+  const { dataRevision } = useOffline();
   const { values: notificationPreferences } = useNotificationSettings();
   const groups = groupMedia(step.media);
   const narrow = useWindowDimensions().width <= 400;
@@ -166,7 +168,7 @@ export default function StepDetail({
       }
     });
     return () => { active = false; };
-  }, [token, groupId, treatmentId, progressAttempt]);
+  }, [token, groupId, treatmentId, progressAttempt, dataRevision]);
 
   useEffect(() => {
     if (!token || !groupId || !treatmentId) return;

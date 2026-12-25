@@ -42,6 +42,33 @@ Restrict its permissions to the server user. Its assignments override
 environment-backed defaults.
 See [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for review and KJV configuration.
 
+The first language selection uses the existing local country GeoIP database:
+an IP in the Netherlands defaults to Dutch. A saved language always wins;
+unknown countries or unavailable GeoIP use the phone language. Configure
+`KJV_GEOIP_DATABASE` and only the actual reverse proxies in
+`KJV_TRUSTED_PROXIES`; no external geolocation service is called.
+
+Account confirmation emails contain a clickable browser link with the
+verification token in its URL fragment, not the server request URL. Opening
+the page submits the existing single-use confirmation request. It does not
+automatically log in; open the app and sign in after verification. Ensure the
+backend's public HTTPS host and trusted reverse-proxy HTTPS configuration are
+correct so emails contain the reachable origin.
+
+Shorts & Reels keep the existing `shorts` catalog type. Instagram Reel and
+TikTok video links are ordinary link cards: no scraping, automatic metadata
+requests or Instagram/TikTok embeds. Existing group snapshots remain unchanged.
+
+Media diagnostics are logged by the mobile backend, not the client build.
+For YouTube, set its `YOUTUBE_API_KEY`, enable YouTube Data API v3 and check
+quota and server-IP restrictions (a server key must not require browser
+referrers). For Spotify links, `MOBILE_REVIEW_WEBSITE_URL` must be the final
+HTTPS website origin without a path or redirect; verify the public endpoint
+`/api/mobile/v1/steps/1/songs/?language=nl` from the backend server.
+Spotify OAuth and playlist synchronization stay on the website.
+Logs now distinguish upstream HTTP status from network/invalid-response
+failures without exposing API keys or token-bearing URLs.
+
 `create_demo_catalog` refuses to replace an existing catalog. It creates only
 fictional steps. The website now provides a public catalog export; see
 [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for importing it into the separate app

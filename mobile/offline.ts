@@ -250,6 +250,16 @@ export class OfflineClient {
   }
   async request(base: string, token: string | null, path: string, method = 'GET', data?: object,
     options: RequestOptions = {}): Promise<unknown> {
+    try {
+      return await this.requestOnce(base, token, path, method, data, options);
+    } catch (error) {
+      if (!(error instanceof StaleDataError) || method !== 'GET' || options.signal?.aborted ||
+          this.scope(base, token).closed) throw error;
+      return this.requestOnce(base, token, path, method, data, options);
+    }
+  }
+  private async requestOnce(base: string, token: string | null, path: string, method: string, data: object | undefined,
+    options: RequestOptions): Promise<unknown> {
     const scope = this.scope(base, token);
     await scope.ready;
     if (scope.closed) throw new StaleDataError();

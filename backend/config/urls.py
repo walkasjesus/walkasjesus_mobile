@@ -26,7 +26,7 @@ from core.web_deletion import account_deletion_page
 from core.calendar import CalendarAnswerView, CalendarEntryView, CalendarView, GroupCalendarView
 from core.youtube import YouTubePreviewView
 from core.spotify import StepSongsView
-from core.accounts import AccountMediaPreferencesView
+from core.accounts import AccountMediaPreferencesView, LanguageDefaultView, account_confirmation_page
 from core.group_places import PlaceSearchView
 from core.group_map import GroupMapView
 from core.kjv import KJVAvailabilityView, KJVStepView
@@ -47,6 +47,7 @@ from core.groups import (
 urlpatterns = [
     path('groups/map/', GroupMapView.as_view(), name='group-map'),
     path('account/delete/', account_deletion_page, name='account-deletion-page'),
+    path('account/confirm/', account_confirmation_page, name='account-confirmation-page'),
     path('api/v1/sync/', SyncStateView.as_view(), name='sync'),
     path('api/v1/accounts/deletion/', AccountErasureView.as_view(), name='account-deletion'),
     path('api/v1/accounts/blocks/', AccountBlockView.as_view(http_method_names=['get', 'post', 'head', 'options']), name='account-blocks'),
@@ -69,6 +70,7 @@ urlpatterns = [
     path('api/v1/steps/<int:step_id>/question-proposals/', QuestionSubmissionListView.as_view(), name='question-proposals'),
     path('api/v1/steps/<int:step_id>/question-proposals/<int:submission_id>/refresh/', QuestionSubmissionRefreshView.as_view(), name='question-proposal-refresh'),
     path('api/v1/accounts/register/', RegisterView.as_view(), name='register'),
+    path('api/v1/accounts/language/', LanguageDefaultView.as_view(), name='language-default'),
     path('api/v1/accounts/registration-challenge/', RegistrationChallengeView.as_view(), name='registration-challenge'),
     path('api/v1/accounts/confirm/', ConfirmEmailView.as_view(), name='confirm-email'),
     path('api/v1/accounts/login/', LoginView.as_view(), name='login'),

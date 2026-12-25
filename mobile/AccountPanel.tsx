@@ -72,7 +72,7 @@ const messages = {
     link: 'Enter confirmation link', linkLabel: 'Paste the confirmation or password reset link',
     send: 'Send', confirm: 'Continue', logout: 'Sign out', signedIn: 'Signed in',
     sent: 'If the account is eligible, an email has been sent.',
-    registered: 'If the account can be created, a confirmation link has been sent to {email}.',
+    registered: 'A confirmation link has been sent to {email}',
     onboarding: 'Welcome! You can create a new group or ask to join an existing group.',
     onboardingError: 'The welcome could not be loaded or saved. Press OK to try again.',
     devMail: 'Development: the email appears in the app backend log.',
@@ -111,7 +111,7 @@ const messages = {
     link: 'Bevestigingslink invoeren', linkLabel: 'Plak de bevestigingslink of wachtwoordherstellink',
     send: 'Versturen', confirm: 'Doorgaan', logout: 'Uitloggen', signedIn: 'Ingelogd',
     sent: 'Als het account hiervoor in aanmerking komt, is een e-mail verstuurd.',
-    registered: 'Als het account kan worden aangemaakt, is een bevestigingslink gestuurd naar {email}.',
+    registered: 'Er is een bevestigingslink gestuurd naar {email}',
     onboarding: 'Welkom! Je kunt een nieuwe groep aanmaken of vragen om je bij een bestaande groep te voegen.',
     onboardingError: 'Het welkom kon niet worden geladen of opgeslagen. Druk op OK om het opnieuw te proberen.',
     devMail: 'Ontwikkelomgeving: de e-mail staat in het log van de appbackend.',
@@ -149,6 +149,19 @@ class AccountRequestError extends Error {
 }
 
 function parseLink(value: string): Link | null {
+  const base = process.env.EXPO_PUBLIC_API_URL;
+  if (base) {
+    try {
+      const url = new URL(value.trim());
+      if (url.origin === new URL(base).origin && url.pathname === '/account/confirm/') {
+        const params = new URLSearchParams(url.hash.slice(1));
+        const uid = params.get('uid'), token = params.get('token');
+        return uid && token ? { action: 'verify', uid, token } : null;
+      }
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+    }
+  }
   const match = /^walkasjesus:\/\/(verify|reset)\?([^#]+)$/.exec(value.trim());
   if (!match || /%(?![0-9a-f]{2})/i.test(match[2]) || match[2].split('&').some((part) => !part.includes('='))) {
     return null;
