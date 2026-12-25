@@ -98,7 +98,10 @@ function unreadCounts(value: unknown, total: unknown): UnreadCounts {
 }
 
 function identity(value: unknown): value is string {
-  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+  return typeof value === 'string' && (
+    /^[a-z0-9]{10}$/.test(value) ||
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+  );
 }
 
 function reaction(value: unknown): value is string {
