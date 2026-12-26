@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { tiktokPlayerUrl } from './shortVideo.ts';
+import { instagramReelUrl, tiktokPlayerUrl } from './shortVideo.ts';
+
+test('Instagram Reels normalize without forwarding tracking or credentials', () => {
+  assert.equal(instagramReelUrl('https://www.instagram.com/reels/DhQNtYFN9iV?tracking=1'),
+    'https://www.instagram.com/reel/DhQNtYFN9iV/');
+  for (const url of ['https://instagram.com.evil.example/reel/DhQNtYFN9iV/',
+    'https://user@instagram.com/reel/DhQNtYFN9iV/', 'https://instagram.com/p/abc/']) {
+    assert.equal(instagramReelUrl(url), null);
+  }
+});
 
 test('TikTok embeds require a canonical trusted video URL', () => {
   assert.equal(tiktokPlayerUrl('https://www.tiktok.com/@praise.break163/video/7662173655295659277?track=1'),

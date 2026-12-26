@@ -55,10 +55,28 @@ automatically log in; open the app and sign in after verification. Ensure the
 backend's public HTTPS host and trusted reverse-proxy HTTPS configuration are
 correct so emails contain the reachable origin.
 
-Shorts & Reels keep the existing `shorts` catalog type. Supported canonical
-TikTok video links offer an optional player that contacts TikTok only when
-chosen. TikTok short links and Instagram Reels remain ordinary link cards.
-No automatic metadata requests are made. Existing group snapshots remain unchanged.
+Shorts & Reels keep the existing `shorts` catalog type and horizontal strip.
+Supported canonical TikTok videos and Instagram Reels show only their player,
+automatically after permission, without autoplay. App accounts accept the new
+terms; guests can enable them in account settings without an extra popup.
+Disable or enable players in account settings. A separate external link appears only on failure.
+TikTok short links remain link cards because they do not contain a video ID.
+Existing group snapshots remain unchanged.
+
+Instagram uses Meta's tokenless oEmbed endpoint:
+`https://graph.facebook.com/v27.0/instagram_oembed?url=INSTAGRAM_URL`.
+No access token, Instagram login or App Review is required for public content.
+`INSTAGRAM_GRAPH_VERSION` defaults to `v27.0`. Restart both backends after updating.
+Public, active, unrestricted accounts must allow embedding.
+Only validated, isolated render HTML is cached server-side for one hour; failed
+responses and provider metadata are not cached. Nothing is cached offline.
+The shared cache limits external calls to 16 per minute (below 1,000 per rolling
+hour). Configure a shared cache across workers and services sharing a provider
+quota; process-local caches do not coordinate multiple workers.
+The private-group endpoint checks app access and sends only the canonical
+public Reel URL to Meta, never group information or private URLs to the website.
+Unavailable/private content, provider failures and quota exhaustion keep the
+external link available; this is not an image-only or direct-iframe substitute.
 
 Media diagnostics are logged by the mobile backend, not the client build.
 For YouTube, set its `YOUTUBE_API_KEY`, enable YouTube Data API v3 and check

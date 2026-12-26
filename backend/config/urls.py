@@ -25,6 +25,7 @@ from core.privacy import AccountBlockView, AccountErasureView, GroupClosureView,
 from core.web_deletion import account_deletion_page
 from core.calendar import CalendarAnswerView, CalendarEntryView, CalendarView, GroupCalendarView
 from core.youtube import YouTubePreviewView
+from core.instagram import InstagramEmbedView
 from core.spotify import StepSongsView
 from core.accounts import AccountMediaPreferencesView, LanguageDefaultView, account_confirmation_page
 from core.group_places import PlaceSearchView
@@ -33,7 +34,7 @@ from core.kjv import KJVAvailabilityView, KJVStepView
 from core.media_interactions import GroupQuestionShareView, MediaDiscussionView, MediaMessageImageView, MediaReadView, TreatmentProgressView
 from core.group_step_media import (
     GroupMediaDeleteView, GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
-    GroupMediaYouTubePreviewView, GroupStepMediaView, MediaSubmissionView,
+    GroupMediaYouTubePreviewView, GroupMediaInstagramEmbedView, GroupStepMediaView, MediaSubmissionView,
 )
 from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, StepConversationView
 from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountOnboardingView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, RegistrationChallengeView, ResetPasswordView, SendAccountLinkView
@@ -64,6 +65,9 @@ urlpatterns = [
     path('api/v1/groups/<int:group_id>/calendar/<int:entry_id>/', CalendarEntryView.as_view(), name='calendar-entry'),
     path('api/v1/groups/<int:group_id>/calendar/<int:entry_id>/answer/', CalendarAnswerView.as_view(), name='calendar-answer'),
     path('api/v1/media/youtube/<str:video_id>/', YouTubePreviewView.as_view(), name='youtube-preview'),
+    path('api/v1/media/instagram/<str:shortcode>/', InstagramEmbedView.as_view(), name='instagram-embed'),
+    path('api/v1/groups/<int:group_id>/treatments/<int:treatment_id>/group-media/<int:media_id>/instagram/',
+         GroupMediaInstagramEmbedView.as_view(), name='group-media-instagram-embed'),
     path('api/v1/steps/<int:step_id>/songs/', StepSongsView.as_view(), name='step-songs'),
     path('api/v1/bible/kjv/availability/', KJVAvailabilityView.as_view(), name='kjv-availability'),
     path('api/v1/bible/kjv/steps/<int:step_id>/', KJVStepView.as_view(), name='kjv-step'),

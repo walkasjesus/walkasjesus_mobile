@@ -10,6 +10,7 @@ import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
 import { NotificationSettings } from './notifications';
 import { SongSettings } from './SongSettings';
+import { VideoConsentSettings } from './VideoConsent';
 import PrivacySettings from './PrivacySettings';
 import MessagesPanel from './MessagesPanel';
 import type { PrivateReplyRequest } from './PrivateReplyNavigation';
@@ -674,6 +675,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       <Text accessibilityRole="header" style={styles.heading}>
         {session && mode !== 'link' ? t.account : t[mode]}
       </Text>
+      <VideoConsentSettings language={language} />
       <FeedbackDialog language={language}
         message={message === 'registered' ? `${t.registered.replace('{email}', registrationEmail)}${__DEV__ ? `\n\n${t.devMail}` : ''}` : message ? t[message] : ''}
         onClose={() => {

@@ -91,6 +91,31 @@ class MediaInteractionTests(TestCase):
         self.assertEqual(self.client.get(path).data[-1]['author'], 'Fictional creator')
         self.assertEqual(self.client.post(path, {**payload, 'author': 'x' * 65}, format='json').status_code, 400)
 
+    @patch('core.group_step_media.instagram_embed')
+    def test_group_instagram_embed_requires_visible_media(self, embed):
+        media = GroupStepMedia.objects.create(
+            group=self.group, step_id=1, user=self.member, title='Private title',
+            url='https://www.instagram.com/reel/DhQNtYFN9iV/', media_type='shorts', language='en',
+        )
+        path = self.path() + f'group-media/{media.pk}/instagram/'
+        embed.side_effect = lambda url: Response({'html': '<p>Provider player</p>'})
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        embed.assert_called_once_with(media.url)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(embed.call_count, 1)
+        self.member_period.ended_at = timezone.now()
+        self.member_period.save(update_fields=['ended_at'])
+        later = GroupStepMedia.objects.create(
+            group=self.group, step_id=1, user=self.leader, title='Later',
+            url=media.url, media_type='shorts', language='en',
+        )
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(self.path() + f'group-media/{later.pk}/instagram/').status_code, 404)
+        self.assertEqual(embed.call_count, 1)
+
     @patch('core.group_step_media.youtube_preview')
     def test_group_youtube_previews_require_visible_media_even_when_metadata_are_cached(self, preview):
         video_id = 'M7lc1UVf-VE'

@@ -19,6 +19,17 @@ Dit bestand stuurt de uitvoering. [PROMPT.md](PROMPT.md) is achtergrond. Begin a
 
 Lokale startinstructies, checks en de eerstvolgende werkzaamheden staan in [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md).
 
+**Shorts & Reels-update:** deze sectie gebruikt nu een horizontale strook met
+ingesloten YouTube-, TikTok- en Instagram-players, zonder losse previewkaart.
+TikTok en Instagram laden automatisch na voorwaardenversie 13 of afzonderlijke
+apparaattoestemming via de accountinstellingen voor gasten, zonder extra popup;
+intrekken kan in de accountinstellingen. Instagram
+gebruikt Meta oEmbed met catalogus- en privégroepsautorisatie. De hieronder
+beschreven externe YouTube-thumbnailroute blijft voor andere mediaselecties
+bestaan. Tokenloze Meta oEmbed is live gecontroleerd met de voorbeeld-Reel;
+browsercontroles gebruiken ook fictieve providerantwoorden. Volledige provider-
+en fysieke toestelacceptatie blijven afzonderlijke controles. Zie README.
+
 **Buiten v1:** volledige webapp, end-to-end-versleuteling en offline versturen. Door een beheerder goedgekeurde voorgestelde reflectievragen en de webroute voor accountverwijdering horen wel bij v1.
 
 ## Architectuur

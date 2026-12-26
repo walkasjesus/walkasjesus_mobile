@@ -6,8 +6,8 @@ import { parseYoutubePreview, youtubePreviewUrl, youtubeVideoId } from './youtub
 import { theme } from './theme';
 import { groupRequest } from './groups';
 import LinkPreview from './LinkPreview';
-import ShortVideoEmbed from './ShortVideoEmbed';
-import { tiktokPlayerUrl } from './shortVideo';
+import ExternalShortPreview from './ExternalShortPreview';
+import { instagramReelUrl, tiktokPlayerUrl } from './shortVideo';
 
 const copy = {
   en: {
@@ -15,34 +15,27 @@ const copy = {
     unavailable: 'Preview unavailable. Open on YouTube.',
     open: 'Open on YouTube',
     privateMedia: 'Add an image for a preview.',
-    loadTikTok: 'Load TikTok player',
-    hideTikTok: 'Close TikTok player',
-    tiktokPrivacy: 'Loading the player connects to TikTok and shares your IP address.',
   },
   nl: {
     loading: 'YouTube-voorbeeld laden…',
     unavailable: 'Voorbeeld niet beschikbaar. Open op YouTube.',
     open: 'Open op YouTube',
     privateMedia: 'Voeg een afbeelding toe voor een voorbeeld.',
-    loadTikTok: 'TikTok-player laden',
-    hideTikTok: 'TikTok-player sluiten',
-    tiktokPrivacy: 'Het laden van de player maakt verbinding met TikTok en deelt je IP-adres.',
   },
 };
 
 type Props = { title: string; url: string; language: Language; openLink: (url: string) => void;
   privateMedia?: boolean; privateImage?: string | null; groupPreview?: { token: string; path: string };
-  reserveActionSpace?: boolean; showSpotifyPermission?: boolean };
+  reserveActionSpace?: boolean; showSpotifyPermission?: boolean; shortVideo?: boolean };
 
-export default function MediaPreview({ title, url, language, openLink, privateMedia = false, privateImage, groupPreview, reserveActionSpace = false, showSpotifyPermission = true }: Props) {
+export default function MediaPreview({ title, url, language, openLink, privateMedia = false, privateImage, groupPreview, reserveActionSpace = false, showSpotifyPermission = true, shortVideo = false }: Props) {
   const id = youtubeVideoId(url);
   const [preview, setPreview] = useState<{ title: string; thumbnail: string } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [loadedTikTok, setLoadedTikTok] = useState<string | null>(null);
   const tiktok = tiktokPlayerUrl(url);
-  const showTikTok = tiktok !== null && loadedTikTok === tiktok;
+  const reel = instagramReelUrl(url);
   const displayTitle = privateMedia ? title : preview?.title || title;
-  const externalPreview = !privateMedia || !!groupPreview;
+  const externalPreview = !shortVideo && (!privateMedia || !!groupPreview);
   const groupToken = groupPreview?.token;
   const groupPath = groupPreview?.path;
 
@@ -77,18 +70,14 @@ export default function MediaPreview({ title, url, language, openLink, privateMe
     return () => { active = false; clearTimeout(timeout); controller.abort(); };
   }, [id, externalPreview, groupPath, groupToken]);
 
+  if (tiktok || reel || (id && shortVideo)) {
+    return <ExternalShortPreview key={url} url={url} title={title} language={language} openLink={openLink}
+      player={tiktok || (id ? `https://www.youtube-nocookie.com/embed/${id}` : undefined)}
+      reel={reel || undefined} groupPreview={privateMedia ? groupPreview : undefined} privateMedia={privateMedia} />;
+  }
   if (!id) {
-    return <View>
-      <LinkPreview key={url} title={title} url={url} language={language} openLink={openLink}
-        privateImage={privateImage} reserveActionSpace={reserveActionSpace} showSpotifyPermission={showSpotifyPermission} />
-      {tiktok ? <View style={styles.tiktok}>
-        <Text>{copy[language].tiktokPrivacy}</Text>
-        <Pressable accessibilityRole="button" onPress={() => setLoadedTikTok(showTikTok ? null : tiktok)} style={styles.tiktokButton}>
-          <Text style={styles.tiktokText}>{showTikTok ? copy[language].hideTikTok : copy[language].loadTikTok}</Text>
-        </Pressable>
-        {showTikTok ? <ShortVideoEmbed url={tiktok} title={title} /> : null}
-      </View> : null}
-    </View>;
+    return <LinkPreview key={url} title={title} url={url} language={language} openLink={openLink}
+      privateImage={privateImage} reserveActionSpace={reserveActionSpace} showSpotifyPermission={showSpotifyPermission} />;
   }
 
   return (
@@ -133,7 +122,4 @@ const styles = StyleSheet.create({
   title: { color: theme.heading, fontSize: 16, fontWeight: '600', lineHeight: 22, flex: 1 },
   providerIcon: { width: 29, height: 21 },
   actionSpace: { paddingRight: 50 },
-  tiktok: { gap: 8, padding: 10 },
-  tiktokButton: { minHeight: 44, justifyContent: 'center' },
-  tiktokText: { color: theme.goldDark, fontWeight: '600' },
 });

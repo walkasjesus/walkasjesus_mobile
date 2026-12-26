@@ -424,7 +424,7 @@ export default function StepDetail({
               type.id === 'shorts' && styles.shortCard,
               narrow && (listened || linkDetails(item.url)?.spotify) && styles.narrowMedia]}>
               {listened ? <SongPreview medium={item} songs={songCollection.value} loading={songCollection.loading} language={language} openLink={openLink} />
-                : <MediaPreview {...item} language={language} openLink={openLink} />}
+                : <MediaPreview {...item} language={language} openLink={openLink} shortVideo={type.id === 'shorts'} />}
               {progress && preparation ? mediaKey(item.sourceIndex) ? (
                 <>
                   <MediaDiscussion key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:${item.sourceIndex}`}
@@ -514,7 +514,7 @@ const styles = StyleSheet.create({
   mediaItem: { gap: 6, borderWidth: 1, borderColor: theme.line, borderRadius: 10, padding: 10 },
   alternateMedia: { backgroundColor: theme.softGold },
   shortsStrip: { gap: 12, paddingBottom: 8 },
-  shortCard: { width: 220 },
+  shortCard: { width: 348 },
   unavailable: { color: theme.muted, fontSize: 13, lineHeight: 19 },
   sectionIcon: { width: 32, height: 32 },
   bibleCredit: { color: theme.muted, fontSize: 13, lineHeight: 19 },

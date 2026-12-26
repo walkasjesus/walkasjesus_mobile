@@ -37,6 +37,7 @@ DEV_WEB_ORIGINS = os.environ.get(
     'DEV_WEB_ORIGINS', 'http://localhost:8081,http://127.0.0.1:8081',
 ).split(',')
 YOUTUBE_API_KEY = os.environ.get('YOUTUBE_API_KEY', '')
+INSTAGRAM_GRAPH_VERSION = os.environ.get('INSTAGRAM_GRAPH_VERSION', 'v27.0')
 GROUP_PLACE_SEARCH_URL = os.environ.get('GROUP_PLACE_SEARCH_URL', 'https://nominatim.openstreetmap.org/search')
 GROUP_MAP_TILE_URL = os.environ.get('GROUP_MAP_TILE_URL', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png')
 KJV_BIBLE_PATH = os.environ.get('KJV_BIBLE_PATH', '')

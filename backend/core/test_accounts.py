@@ -316,7 +316,8 @@ class AccountWorkflowTests(TestCase):
         self.assertEqual(response.data['title'], 'Conceptgebruiksvoorwaarden')
         for language, phrase in (('en', 'corresponding interface language'), ('nl', 'bijbehorende schermtaal')):
             document = self.client.get(url, HTTP_ACCEPT_LANGUAGE=language).data
-            self.assertIn(phrase, document['sections'][-1]['body'])
+            self.assertTrue(any(phrase in section['body'] for section in document['sections']))
+            self.assertIn('Instagram', document['sections'][-1]['body'])
         for language, age, blocking, offline in (
             ('en', '18 or over', 'Reporting contributions through the app is not available.', 'Offline copies and synchronization'),
             ('nl', 'vanaf 18 jaar', 'Bijdragen melden via de app is niet beschikbaar.', 'Offline kopieën en synchronisatie'),

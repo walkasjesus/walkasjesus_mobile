@@ -5,6 +5,7 @@ import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import AccountPanel from './AccountPanel';
 import { SongSettingsProvider, useAccountSongSettings } from './SongSettings';
+import { VideoConsentProvider } from './VideoConsent';
 import { readSetting, writeSetting } from './deviceSettings';
 import BibleSelector, { bibleChoices, bibleNames } from './BibleSelector';
 import type { BiblePreference } from './BibleSelector';
@@ -763,6 +764,7 @@ export default function App() {
   return (
     <NotificationProvider value={notificationSettings}>
     <SongSettingsProvider value={songSettings}>
+    <VideoConsentProvider>
     <PrivateReplyNavigation.Provider value={sessionToken ? openPrivateReply : null}>
     <ReadableFontContext.Provider value={useDyslexic && dyslexicLoaded}>
     <SafeAreaView style={styles.safeArea}>
@@ -1055,6 +1057,7 @@ export default function App() {
     </SafeAreaView>
     </ReadableFontContext.Provider>
     </PrivateReplyNavigation.Provider>
+    </VideoConsentProvider>
     </SongSettingsProvider>
     </NotificationProvider>
   );

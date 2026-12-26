@@ -6,6 +6,7 @@ import { parseGroupMediaImage } from './mediaInteractions';
 import MediaPreview from './MediaPreview';
 import { Text } from './ReadableText';
 import { theme } from './theme';
+import { instagramReelUrl } from './shortVideo';
 
 type Props = {
   token: string;
@@ -55,7 +56,7 @@ export default function GroupMediaPreview({ token, path, title, url, imageUpdate
     <View style={styles.container}>
       <MediaPreview title={title} url={url} language={language} openLink={openLink} privateMedia privateImage={image}
         reserveActionSpace={reserveActionSpace}
-        groupPreview={!imageUpdatedAt ? { token, path: `${path}youtube/` } : undefined} />
+        groupPreview={!imageUpdatedAt || instagramReelUrl(url) ? { token, path: `${path}youtube/` } : undefined} />
       {error ? <View>
         <Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
         <Pressable accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)}>

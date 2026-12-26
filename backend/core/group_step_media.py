@@ -28,6 +28,7 @@ from core.privacy import privacy_transaction
 from core.privacy_actions import account_identity, privacy_event
 from core.shorts_urls import is_short_video_url
 from core.youtube import youtube_preview, youtube_video_id
+from core.instagram import instagram_embed, instagram_reel_url
 
 
 MEDIA_TYPES = ('song', 'movie', 'shortmovie', 'shorts', 'wajvideo', 'sermon', 'podcast', 'testimony', 'blog', 'book')
@@ -221,6 +222,16 @@ class GroupMediaYouTubePreviewView(APIView):
         if not video_id:
             return no_store(Response({'detail': 'This link is not a YouTube video.'}, status=404))
         return no_store(youtube_preview(video_id))
+
+
+class GroupMediaInstagramEmbedView(APIView):
+    permission_classes = [AcceptedTerms]
+
+    def get(self, request, group_id, treatment_id, media_id):
+        _, _, _, _, media = group_media_context(request, group_id, treatment_id, media_id, write=False)
+        if media.media_type != 'shorts' or not instagram_reel_url(media.url):
+            return no_store(Response({'detail': 'This link is not an Instagram Reel.'}, status=404))
+        return no_store(instagram_embed(media.url))
 
 
 class GroupMediaDeleteView(APIView):

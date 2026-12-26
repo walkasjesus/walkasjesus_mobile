@@ -168,6 +168,41 @@ for language, previous, replacement in (
     TERMS[CURRENT_TERMS][language]['sections'][-1] = (title, body.replace(previous, replacement))
 
 
+TERMS['2026-12-26-draft-12'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-26-draft-12'
+for language, previous, replacement, section in (
+    ('en',
+     'Other website cards show only the entered title and domain until you choose to load a supported TikTok player. Loading it connects to TikTok and shares your IP address and the video identifier under TikTok’s policies. The app does not send group information or entered private titles.',
+     'Unsupported website cards show only the entered title and domain.',
+     ('Automatic TikTok and Instagram players',
+      'After you explicitly accept this version, supported TikTok and Instagram players load automatically when displayed online, without automatic playback. Guests instead give separate device permission. You can disable these players in External video settings. Loading contacts the provider and shares your IP address and video identifier; providers may use cookies under their own privacy policies (https://www.tiktok.com/legal/page/eea/privacy-policy/en and https://privacycenter.instagram.com/policy/). Instagram rendering uses Meta oEmbed with only the public Reel URL. Private group media require app authorization; group names, membership, chats, entered titles and app credentials are not sent to providers or the public website. Embed content is not persisted or included in the offline cache. Private, restricted or non-embeddable videos may be unavailable.')),
+    ('nl',
+     'Andere websitekaarten tonen alleen de ingevoerde titel en het domein totdat je een ondersteunde TikTok-player laadt. Dan maakt de app verbinding met TikTok en deelt je IP-adres en de video-ID volgens het beleid van TikTok. De app verstuurt geen groepsinformatie of ingevoerde privétitels.',
+     'Niet-ondersteunde websitekaarten tonen alleen de ingevoerde titel en het domein.',
+     ('Automatische TikTok- en Instagram-players',
+      'Nadat je deze versie expliciet accepteert, laden ondersteunde TikTok- en Instagram-players online automatisch zodra ze worden getoond, zonder automatisch afspelen. Gasten geven afzonderlijke apparaattoestemming. Je kunt deze players uitschakelen bij Instellingen voor externe video’s. Laden maakt verbinding met de aanbieder en deelt je IP-adres en video-ID; aanbieders kunnen cookies gebruiken volgens hun eigen privacybeleid (https://www.tiktok.com/legal/page/eea/privacy-policy/en en https://privacycenter.instagram.com/policy/). Instagram-weergave gebruikt Meta oEmbed met uitsluitend de openbare Reel-URL. Privégroepsmedia vereisen appautorisatie; groepsnamen, lidmaatschap, chats, ingevoerde titels en app-inloggegevens worden niet naar aanbieders of de openbare website verstuurd. Embedinhoud wordt niet blijvend opgeslagen of in de offlinecache opgenomen. Privévideo’s, beperkte video’s of video’s waarvoor insluiten niet is toegestaan, kunnen niet beschikbaar zijn.')),
+):
+    title, body = TERMS[CURRENT_TERMS][language]['sections'][-1]
+    TERMS[CURRENT_TERMS][language]['sections'][-1] = (title, body.replace(previous, replacement))
+    TERMS[CURRENT_TERMS][language]['sections'].append(section)
+
+
+TERMS['2026-12-26-draft-13'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-26-draft-13'
+for language, previous, replacement, setting_before, setting_after in (
+    ('en', 'Embed content is not persisted or included in the offline cache.',
+     'Only validated HTML used to render the Instagram player is cached on the server for up to one hour. Other oEmbed metadata and failed responses are not cached. Embed content is not included in the offline cache. Meta oEmbed for public Reels requires no Meta secrets.',
+     'in External video settings.', 'in your account settings.'),
+    ('nl', 'Embedinhoud wordt niet blijvend opgeslagen of in de offlinecache opgenomen.',
+     'Alleen gevalideerde HTML voor weergave van de Instagram-player wordt maximaal één uur op de server gecachet. Andere oEmbed-metadata en mislukte antwoorden worden niet gecachet. Embedinhoud wordt niet in de offlinecache opgenomen. Meta oEmbed voor openbare Reels vereist geen Meta-geheimen.',
+     'bij Instellingen voor externe video’s.', 'bij je accountinstellingen.'),
+):
+    title, body = TERMS[CURRENT_TERMS][language]['sections'][-1]
+    TERMS[CURRENT_TERMS][language]['sections'][-1] = (
+        title, body.replace(previous, replacement).replace(setting_before, setting_after),
+    )
+
+
 def terms_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'
 
