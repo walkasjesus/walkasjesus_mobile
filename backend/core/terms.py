@@ -156,6 +156,17 @@ for language, previous, replacement in (
     title, body = TERMS[CURRENT_TERMS][language]['sections'][12]
     TERMS[CURRENT_TERMS][language]['sections'][12] = (title, body.replace(previous, replacement))
 
+TERMS['2026-12-25-draft-11'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-25-draft-11'
+for language, previous, replacement in (
+    ('en', 'Other website cards show only the entered title and domain; no page content, descriptions or images are fetched.',
+     'Other website cards show only the entered title and domain until you choose to load a supported TikTok player. Loading it connects to TikTok and shares your IP address and the video identifier under TikTok’s policies. The app does not send group information or entered private titles.'),
+    ('nl', 'Andere websitekaarten tonen alleen de ingevoerde titel en het domein; pagina-inhoud, beschrijvingen en afbeeldingen worden niet opgehaald.',
+     'Andere websitekaarten tonen alleen de ingevoerde titel en het domein totdat je een ondersteunde TikTok-player laadt. Dan maakt de app verbinding met TikTok en deelt je IP-adres en de video-ID volgens het beleid van TikTok. De app verstuurt geen groepsinformatie of ingevoerde privétitels.'),
+):
+    title, body = TERMS[CURRENT_TERMS][language]['sections'][-1]
+    TERMS[CURRENT_TERMS][language]['sections'][-1] = (title, body.replace(previous, replacement))
+
 
 def terms_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'

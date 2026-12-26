@@ -1,4 +1,15 @@
 import assert from 'node:assert/strict';
+import { tiktokPlayerUrl } from './shortVideo.ts';
+
+test('TikTok embeds require a canonical trusted video URL', () => {
+  assert.equal(tiktokPlayerUrl('https://www.tiktok.com/@praise.break163/video/7662173655295659277?track=1'),
+    'https://www.tiktok.com/player/v1/7662173655295659277');
+  for (const url of ['https://tiktok.com.evil.example/@a/video/7662173655295659277',
+    'https://vm.tiktok.com/short', 'https://www.tiktok.com/@a/video/not-a-number',
+    'https://user@www.tiktok.com/@a/video/7662173655295659277']) {
+    assert.equal(tiktokPlayerUrl(url), null);
+  }
+});
 import test from 'node:test';
 import { parseYoutubePreview, youtubePreviewUrl, youtubeVideoId } from './youtubePreview.ts';
 import { linkDetails } from './linkPreviewData.ts';

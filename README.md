@@ -55,9 +55,10 @@ automatically log in; open the app and sign in after verification. Ensure the
 backend's public HTTPS host and trusted reverse-proxy HTTPS configuration are
 correct so emails contain the reachable origin.
 
-Shorts & Reels keep the existing `shorts` catalog type. Instagram Reel and
-TikTok video links are ordinary link cards: no scraping, automatic metadata
-requests or Instagram/TikTok embeds. Existing group snapshots remain unchanged.
+Shorts & Reels keep the existing `shorts` catalog type. Supported canonical
+TikTok video links offer an optional player that contacts TikTok only when
+chosen. TikTok short links and Instagram Reels remain ordinary link cards.
+No automatic metadata requests are made. Existing group snapshots remain unchanged.
 
 Media diagnostics are logged by the mobile backend, not the client build.
 For YouTube, set its `YOUTUBE_API_KEY`, enable YouTube Data API v3 and check
