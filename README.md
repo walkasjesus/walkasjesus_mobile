@@ -325,8 +325,10 @@ rejected explicitly. The response also identifies `language`; a missing or
 mismatched language is rejected, so a pre-profile website/backend must be
 upgraded before this client can safely display playlists. The existing
 `/songs/` URLs are intentionally unchanged.
-Matching results expire after 24 hours
-and are excluded from the app's offline cache, including language-query URLs.
+Matching results are periodically rechecked after 30 days, but existing results
+remain usable while waiting. They are excluded from the app's offline cache,
+including language-query URLs. Apply website migration
+`0051_spotify_playlist_content_hash` before running this command version.
 Old mixed playlists remain untouched. New language-specific playlists mirror
 the current catalog selection: stale or manual entries outside it are removed.
 An existing playlist is emptied if its last selected resource disappears.
@@ -335,13 +337,20 @@ before creating, the sync reconciles its public description marker to prevent
 duplicates, including after an uncertain creation response. Concurrent syncs
 use a renewable database lease per app connection. Tokens, market-specific
 matches, quota errors and reconciliation markers are isolated per profile.
-A failed profile does not prevent other profiles from syncing, but the command
-still exits with an explicit combined failure. If `creation_pending` remains set and Spotify
+A quota or Retry-After blocks the selected multi-profile run, including on
+subsequent invocations until resolved. Other profile failures are reported
+collectively. If `creation_pending` remains set and Spotify
 has no matching playlist, verify the owner account manually before repairing
 that row; never clear it merely to force a retry.
 
-After confirming a real first sync, a twice-daily job is sufficient for
-development, for example `0 */12 * * * cd /path/to/walkasjesus_website && venv/bin/python manage.py sync_spotify`.
+After confirming a real first sync, use the role's daily 04:15 job with
+`--limit 10`. The budget is shared across languages and counts steps or standalone
+public audio matches, not API calls. Missing playlists require explicit
+`--create-missing`; the normal cron only updates existing playlists and matches.
+Unchanged playlists make no calls until the periodic check is due. Metadata is
+written only when changed, and a fingerprint includes the desired item order.
+`--changed-only` skips periodic checks; `--recheck` forces selected checks.
+Manual runs are unlimited unless `--limit` is supplied.
 Keep command failures visible in the scheduler. HTTP 429 stops immediately and
 respects `Retry-After`. A `QUOTA_EXCEEDED` response blocks subsequent syncs:
 disable the schedule, resolve quota/access in the dashboard and explicitly
