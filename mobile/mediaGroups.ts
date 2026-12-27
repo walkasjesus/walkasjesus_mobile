@@ -1,4 +1,5 @@
 import type { Medium } from './catalog';
+import { youtubeVideoId } from './youtubePreview.ts';
 
 export const mediaTypes = [
   { id: 'wajvideo', en: 'Walk as Jesus videos', nl: 'Wandel als Jezus-video’s' },
@@ -16,6 +17,21 @@ export const mediaTypes = [
 
 export type MediaType = typeof mediaTypes[number]['id'];
 export type MediaGroup = { type: typeof mediaTypes[number]; items: Medium[] };
+
+export function groupMediaLinkWarning(value: string, type: string): {
+  reason: 'shortUnverified' | 'shortOtherType'; url: string;
+} | null {
+  const id = youtubeVideoId(value);
+  if (!id) return null;
+  const url = new URL(value);
+  const shortPath = url.pathname === `/shorts/${id}` || url.pathname === `/shorts/${id}/`;
+  const supportedShort = shortPath && ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname);
+  if (type === 'shorts' && !supportedShort) return {
+    reason: 'shortUnverified', url: `https://www.youtube.com/shorts/${id}`,
+  };
+  if (type !== 'shorts' && shortPath && url.hostname !== 'youtu.be') return { reason: 'shortOtherType', url: value };
+  return null;
+}
 
 export function pendingGroupMediaCount(items: ReadonlyArray<{ status: 'viewed' | 'skipped' | null }>): number {
   return items.filter((item) => item.status === null).length;

@@ -53,7 +53,7 @@ export default function ExternalShortPreview({ url, player, reel, title, languag
   const html = result && result.reel === reel ? result.html : undefined;
   return <View style={styles.card}>
     {allowed && !failed && (player || html) ? <ShortVideoEmbed key={`${url}:${attempt}`}
-      url={player} html={html} title={title} onError={() => {
+      url={player} html={html} title={title} identifyYoutube={privateMedia && !!groupPreview} onError={() => {
         console.warn('Short video player could not be loaded.');
         setFailed(true);
       }} /> : failed || offline.offline ? <View style={styles.message}>

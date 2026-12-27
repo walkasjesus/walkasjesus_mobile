@@ -1,6 +1,15 @@
 const VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/;
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com']);
 
+export function isYoutubeEmbedUrl(value: string): boolean {
+  return /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}$/.test(value);
+}
+
+export function youtubeAppReferrer(applicationId: string | null): string | null {
+  if (!applicationId || applicationId.length > 253 || !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(applicationId)) return null;
+  return `https://${applicationId}`;
+}
+
 export function youtubeVideoId(value: string): string | null {
   let url: URL;
   try {

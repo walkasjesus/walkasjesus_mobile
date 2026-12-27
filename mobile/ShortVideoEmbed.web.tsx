@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { isYoutubeEmbedUrl } from './youtubePreview';
 
-export default function ShortVideoEmbed({ url, html, title, onError }: {
-  url?: string; html?: string; title: string; onError: () => void;
+export default function ShortVideoEmbed({ url, html, title, identifyYoutube, onError }: {
+  url?: string; html?: string; title: string; identifyYoutube: boolean; onError: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
@@ -15,6 +16,6 @@ export default function ShortVideoEmbed({ url, html, title, onError }: {
   return <iframe ref={frame} src={html ? undefined : url} srcDoc={html} title={title} height={583} onError={onError}
     sandbox={html ? 'allow-scripts allow-popups allow-popups-to-escape-sandbox' :
       'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox'}
-    allow="fullscreen; picture-in-picture" referrerPolicy="no-referrer"
+    allow="fullscreen; picture-in-picture" referrerPolicy={identifyYoutube && url && isYoutubeEmbedUrl(url) ? 'strict-origin-when-cross-origin' : 'no-referrer'}
     style={{ border: 0, width: '100%', display: 'block' }} />;
 }

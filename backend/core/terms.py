@@ -263,6 +263,15 @@ TERMS[CURRENT_TERMS]['nl']['sections'].append((
     'Ondersteunde YouTube Shorts bij toegankelijke groepsmedia laden online een ingesloten YouTube-player zodra ze worden getoond, zonder automatisch afspelen. De player maakt verbinding met YouTube/Google en deelt je IP-adres en de openbare video-ID; de aanbieder kan apparaatgegevens of cookies verwerken volgens zijn eigen beleid. De app verstuurt geen groepsnamen, ledengegevens, chats, ingevoerde titels of app-inloggegevens. Een geüploade groepsafbeelding heeft voorrang. Playerinhoud staat niet in de offlinecache van de app. Privévideo’s, beperkte video’s of video’s waarvoor insluiten niet is toegestaan, kunnen niet beschikbaar zijn.',
 ))
 
+TERMS['2026-12-27-draft-19'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-27-draft-19'
+for language, previous, replacement in (
+    ('en', 'your IP address and the public video identifier;', 'your IP address, the public video identifier and the installed app identifier (or web origin);'),
+    ('nl', 'je IP-adres en de openbare video-ID;', 'je IP-adres, de openbare video-ID en de identificatie van de geïnstalleerde app (of de weboorsprong);'),
+):
+    title, body = TERMS[CURRENT_TERMS][language]['sections'][-1]
+    TERMS[CURRENT_TERMS][language]['sections'][-1] = (title, body.replace(previous, replacement))
+
 
 def terms_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'

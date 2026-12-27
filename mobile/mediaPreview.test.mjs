@@ -20,12 +20,25 @@ test('TikTok embeds require a canonical trusted video URL', () => {
   }
 });
 import test from 'node:test';
-import { parseYoutubePreview, youtubePreviewUrl, youtubeVideoId } from './youtubePreview.ts';
+import { isYoutubeEmbedUrl, parseYoutubePreview, youtubeAppReferrer, youtubePreviewUrl, youtubeVideoId } from './youtubePreview.ts';
 import { linkDetails } from './linkPreviewData.ts';
 import { parseGuestMusicSettings, parseMediaPreferences, parseStepSongs, selectedSongProvider, songSources } from './songs.ts';
 
 const id = 'M7lc1UVf-VE';
 const spotifyId = '7makk4oTQel546B0PZlDM5';
+
+test('identifies the native application without exposing paths or credentials', () => {
+  assert.equal(youtubeAppReferrer('nl.wandelalsjezus.app'), 'https://nl.wandelalsjezus.app');
+  assert.equal(youtubeAppReferrer('host.exp.Exponent'), 'https://host.exp.Exponent');
+  for (const id of [null, '', 'not a domain', 'app.example/path', 'user@app.example', 'https://app.example']) {
+    assert.equal(youtubeAppReferrer(id), null);
+  }
+  assert.equal(isYoutubeEmbedUrl('https://www.youtube-nocookie.com/embed/Ov9HeCXJ4bI'), true);
+  for (const url of ['https://www.youtube-nocookie.com.evil.test/embed/Ov9HeCXJ4bI',
+    'https://www.youtube-nocookie.com/embed/invalid', 'https://www.tiktok.com/player/v1/123']) {
+    assert.equal(isYoutubeEmbedUrl(url), false);
+  }
+});
 
 test('song alternatives retain source identity and do not mix changed or historical metadata', () => {
   const song = { title: 'Example', author: 'Artist', url: `https://youtu.be/${id}`, type: 'song', language: 'en', sourceIndex: 5 };

@@ -109,6 +109,8 @@ class MediaInteractionTests(TestCase):
         item = next(item for item in items if item['id'] == media_id)
         self.assertEqual(item['status'], 'viewed')
         self.assertTrue(item['youtube_short_player'])
+        self.assertTrue(item['youtube_identified_player'])
+        self.assertFalse(next(item for item in items if item['id'] == existing.pk)['youtube_identified_player'])
         self.client.force_authenticate(self.leader)
         self.assertTrue(all(item['status'] is None for item in self.client.get(path).data))
         self.client.force_authenticate(self.member)
@@ -123,13 +125,13 @@ class MediaInteractionTests(TestCase):
             url='https://www.youtube.com/shorts/11kJeSU_jJg', media_type='shorts', language='en',
         )
         TermsAcceptance.objects.filter(user=self.member).delete()
-        TermsAcceptance.objects.create(user=self.member, version='2026-12-27-draft-17', language='en')
+        TermsAcceptance.objects.create(user=self.member, version='2026-12-27-draft-18', language='en')
         path = self.path() + 'group-media/'
         self.assertEqual(self.client.get(path).status_code, 403)
         self.assertEqual(self.client.post('/api/v1/accounts/terms/', {
             'terms_version': CURRENT_TERMS, 'terms_accepted': True,
         }, format='json').status_code, 204)
-        self.assertTrue(self.client.get(path).data[0]['youtube_short_player'])
+        self.assertTrue(self.client.get(path).data[0]['youtube_identified_player'])
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(path).status_code, 403)
 

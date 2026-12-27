@@ -157,6 +157,7 @@ class GroupStepMediaView(APIView):
             data['image_updated_at'] = item.image_updated_at.isoformat() if item.image_updated_at else None
             data['can_delete'] = active and (leader or item.user_id == request.user.pk)
             data['youtube_short_player'] = item.media_type == 'shorts' and youtube_video_id(item.url) is not None
+            data['youtube_identified_player'] = data['youtube_short_player']
         return no_store(Response(result))
 
     @transaction.atomic

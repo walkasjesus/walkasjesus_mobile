@@ -400,6 +400,21 @@ class AccountWorkflowTests(TestCase):
         self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 200)
         self.assertTrue(TermsAcceptance.objects.filter(pk=previous.pk).exists())
 
+    def test_youtube_player_identity_requires_new_acceptance(self):
+        user = get_user_model().objects.create_user(username='previous-youtube-identity-terms')
+        previous = TermsAcceptance.objects.create(user=user, version='2026-12-27-draft-18', language='en')
+        self.client.force_authenticate(user)
+        url = '/api/v1/accounts/terms/'
+        for language, phrase in (('en', 'installed app identifier'), ('nl', 'identificatie van de geïnstalleerde app')):
+            document = self.client.get(url, HTTP_ACCEPT_LANGUAGE=language).data
+            self.assertFalse(document['accepted'])
+            self.assertIn(phrase, document['sections'][-1]['body'])
+            self.assertNotIn(phrase, TERMS['2026-12-27-draft-18'][language]['sections'][-1][1])
+        self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 403)
+        self.assertEqual(self.client.post(url, {'terms_version': CURRENT_TERMS, 'terms_accepted': True}, format='json').status_code, 204)
+        self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 200)
+        self.assertTrue(TermsAcceptance.objects.filter(pk=previous.pk).exists())
+
     def test_registration_requires_current_terms_before_creating_an_account(self):
         challenge = self.client.get('/api/v1/accounts/registration-challenge/').data
         data = {

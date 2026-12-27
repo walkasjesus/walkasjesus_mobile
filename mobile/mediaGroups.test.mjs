@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupMedia, latestPendingGroupMedium, pendingGroupMediaCount } from './mediaGroups.ts';
+import { groupMedia, groupMediaLinkWarning, latestPendingGroupMedium, pendingGroupMediaCount } from './mediaGroups.ts';
 import { imageUploadData } from './imageUploads.ts';
+
+test('warns about ambiguous YouTube link types without guessing their contents', () => {
+  const id = 'Ov9HeCXJ4bI';
+  for (const url of [`https://www.youtube.com/embed/${id}`, `https://youtu.be/${id}`,
+    `https://www.youtube.com/watch?v=${id}`]) {
+    assert.deepEqual(groupMediaLinkWarning(url, 'shorts'), {
+      reason: 'shortUnverified', url: `https://www.youtube.com/shorts/${id}`,
+    });
+  }
+  const short = `https://www.youtube.com/shorts/${id}?feature=share`;
+  assert.equal(groupMediaLinkWarning(short, 'shorts'), null);
+  assert.deepEqual(groupMediaLinkWarning(short, 'sermon'), { reason: 'shortOtherType', url: short });
+  const noCookieShort = `https://www.youtube-nocookie.com/shorts/${id}`;
+  assert.deepEqual(groupMediaLinkWarning(noCookieShort, 'shorts'), {
+    reason: 'shortUnverified', url: `https://www.youtube.com/shorts/${id}`,
+  });
+  assert.deepEqual(groupMediaLinkWarning(noCookieShort, 'sermon'), { reason: 'shortOtherType', url: noCookieShort });
+  assert.equal(groupMediaLinkWarning('https://example.org/a-sermon', 'sermon'), null);
+  assert.equal(groupMediaLinkWarning(`https://youtube.com.evil.example/embed/${id}`, 'shorts'), null);
+  assert.equal(groupMediaLinkWarning(`https://user@youtube.com/embed/${id}`, 'shorts'), null);
+});
 
 test('photo selection accepts ten MB, accounting for base64 padding, and rejects larger files', () => {
   const image = Buffer.alloc(10_000_000).toString('base64');

@@ -4,7 +4,7 @@ import type { Language } from './catalog';
 import { groupRequest, GroupRequestError } from './groups';
 import { interactionPath, parseMediaSummary } from './mediaInteractions';
 import type { InteractionContext, MediaSummary } from './mediaInteractions';
-import { latestPendingGroupMedium, mediaTypes, pendingGroupMediaCount } from './mediaGroups';
+import { groupMediaLinkWarning, latestPendingGroupMedium, mediaTypes, pendingGroupMediaCount } from './mediaGroups';
 import { sectionIcons } from './mediaIcons';
 import CompletionControls from './CompletionControls';
 import MediaDiscussion from './MediaDiscussion';
@@ -24,7 +24,7 @@ type Props = { context: InteractionContext; stepId: number; language: Language; 
   jumpRequest: number; onJumpToOffset: (offset: number) => void; canWrite?: boolean };
 type ItemBase = { id: number; title: string; author: string; url: string; media_type: string; language: string };
 type Item = ItemBase & { status: 'viewed' | 'skipped' | null; summary: MediaSummary; image_updated_at: string | null;
-  can_delete: boolean; youtube_short_player: boolean };
+  can_delete: boolean; youtube_identified_player: boolean };
 type ReviewStatus = 'not_submitted' | 'unsent' | 'failed' | 'pending' | 'approved' | 'rejected';
 type Review = { status: ReviewStatus; rejection_reason: string; is_public: boolean; applicant_feedback: string | null; published_step_id: number | null };
 const allowedTypes = mediaTypes.filter((type) => type.id !== 'other' && type.id !== 'wajvideo');
@@ -40,6 +40,8 @@ const copy = {
     error: 'Could not load or save group media. Check the link and try again.', retry: 'Try again',
     shortsError: 'Check the title, language and link. Use a YouTube Shorts, Instagram Reel, TikTok video or Facebook Reel link.',
     shortsHint: 'Only the link format is checked; video availability is not verified.',
+    shortUnverified: 'This YouTube link does not identify itself as a Short. If you continue, it will be saved as a Shorts link for the same video. The app cannot verify whether the video is actually a Short.',
+    shortOtherType: 'This is a YouTube Shorts link, but you selected another media type. The app cannot determine its content. Continue with the selected type?',
     loading: 'Loading group media…',
     pending: '{count} remaining',
     itemPending: 'Not yet viewed or skipped',
@@ -69,6 +71,8 @@ const copy = {
     error: 'Groepsmedia konden niet worden geladen of opgeslagen. Controleer de link en probeer opnieuw.',
     shortsError: 'Controleer de titel, taal en link. Gebruik een link naar een YouTube Short, Instagram Reel, TikTok-video of Facebook Reel.',
     shortsHint: 'Alleen de vorm van de link wordt gecontroleerd, niet of de video beschikbaar is.',
+    shortUnverified: 'Deze YouTube-link is niet herkenbaar als Short. Als je doorgaat, wordt dezelfde video als Shorts-link opgeslagen. De app kan niet controleren of de video echt een Short is.',
+    shortOtherType: 'Dit is een YouTube Shorts-link, maar je hebt een ander mediatype gekozen. De app kan de inhoud niet bepalen. Doorgaan met het gekozen type?',
     retry: 'Opnieuw proberen', loading: 'Groepsmedia laden…',
     pending: '{count} nog te doen',
     itemPending: 'Nog niet bekeken of geskipt',
@@ -111,12 +115,12 @@ function parseItems(value: unknown): Item[] {
         !(item.status === null || item.status === 'viewed' || item.status === 'skipped') || !('summary' in item) ||
         !('image_updated_at' in item) || !(item.image_updated_at === null || typeof item.image_updated_at === 'string') ||
         ('can_delete' in item && typeof item.can_delete !== 'boolean') ||
-        ('youtube_short_player' in item && typeof item.youtube_short_player !== 'boolean')) {
+        ('youtube_identified_player' in item && typeof item.youtube_identified_player !== 'boolean')) {
       throw new Error('Invalid group media progress');
     }
     return { ...base, status: item.status, summary: parseMediaSummary(item.summary),
       image_updated_at: item.image_updated_at, can_delete: 'can_delete' in item && item.can_delete === true,
-      youtube_short_player: 'youtube_short_player' in item && item.youtube_short_player === true };
+      youtube_identified_player: 'youtube_identified_player' in item && item.youtube_identified_player === true };
   });
 }
 
@@ -154,6 +158,7 @@ export default function GroupStepMedia({ context, stepId, language, openLink, gr
   const [url, setUrl] = useState('');
   const [mediaType, setMediaType] = useState<string>('song');
   const [mediaLanguage, setMediaLanguage] = useState<string>(language);
+  const [linkWarning, setLinkWarning] = useState<ReturnType<typeof groupMediaLinkWarning>>(null);
   const [reviews, setReviews] = useState<Record<number, Review>>({});
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState(false);
@@ -247,13 +252,19 @@ export default function GroupStepMedia({ context, stepId, language, openLink, gr
     return () => { active = false; clearInterval(timer); };
   }, [context.token, path, attempt]);
 
-  async function save() {
+  function requestSave() {
+    const warning = groupMediaLinkWarning(url, mediaType);
+    if (warning) setLinkWarning(warning);
+    else void save(url);
+  }
+
+  async function save(link: string) {
     setLoading(true);
     setError(false);
     setShortsError(false);
     try {
       parseItem(await groupRequest(context.token, path, 'POST', {
-        title, author, url, media_type: mediaType, language: mediaLanguage,
+        title, author, url: link, media_type: mediaType, language: mediaLanguage,
       }));
       revision.current += 1;
       setTitle('');
@@ -353,7 +364,7 @@ export default function GroupStepMedia({ context, stepId, language, openLink, gr
         <View>
           <GroupMediaPreview title={item.author ? `${item.title} - ${item.author}` : item.title}
             url={item.url} language={language} openLink={openLink} token={context.token}
-            path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at} shortVideo={item.youtube_short_player}
+            path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at} shortVideo={item.youtube_identified_player}
             reserveActionSpace={canWrite && item.can_delete} />
           {canWrite && item.can_delete ? <Pressable accessibilityRole="button" accessibilityLabel={`${t.remove}: ${item.title}`}
             disabled={deleteBusy} onPress={() => setDeleteId(item.id)} style={styles.removeButton}>
@@ -388,6 +399,11 @@ export default function GroupStepMedia({ context, stepId, language, openLink, gr
       <FeedbackDialog language={language} message={reviewError ? t.reviewError : ''} onClose={() => setReviewError(false)} />
       <FeedbackDialog language={language} message={progressError ? t.error : ''} onClose={() => setProgressError(false)} />
       <FeedbackDialog language={language} message={deleteError ? t.removeError : ''} onClose={() => setDeleteError(false)} />
+      <FeedbackDialog language={language} message={linkWarning ? t[linkWarning.reason] : ''}
+        onClose={() => setLinkWarning(null)} onConfirm={() => {
+          if (linkWarning) void save(linkWarning.url);
+          setLinkWarning(null);
+        }} />
       <FeedbackDialog language={language} message={deleteId === null ? '' : t.confirmRemove}
         onClose={() => setDeleteId(null)} onConfirm={() => {
           if (deleteId !== null) void remove(deleteId);
@@ -459,7 +475,7 @@ export default function GroupStepMedia({ context, stepId, language, openLink, gr
                 <CheckIndicator checked={mediaLanguage === option.value} round /><Text style={styles.action}>{option.label}</Text>
               </Pressable>
             ))}</View>
-            <Pressable accessibilityRole="button" disabled={loading || !title.trim() || !url.trim()} onPress={() => void save()}
+            <Pressable accessibilityRole="button" disabled={loading || !title.trim() || !url.trim()} onPress={requestSave}
               style={[interactionStyles.bar, styles.addButton, (loading || !title.trim() || !url.trim()) && styles.disabled]}>
               <Text style={styles.addButtonText}>{t.save}</Text>
             </Pressable>

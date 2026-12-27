@@ -37,6 +37,14 @@ New group media are marked viewed for their contributor in the treatment where
 they were added; existing media and other members' progress are unchanged.
 YouTube Shorts without a group image use the embedded player after the current
 terms are accepted. An older backend retains the previous thumbnail behavior.
+For the group YouTube player, the native app supplies the installed application
+ID as the referrer; on web, the page origin is shared. The updated backend
+signals that its current terms cover this identification; older backends keep
+the thumbnail in the updated app. Other players keep their existing referrer
+settings. The add-media form warns about recognizable YouTube
+link/type mismatches; it cannot establish the video's contents or availability.
+After confirmation, a supported YouTube video link selected as a Short is saved
+as a Shorts link to the same video.
 
 Native calendar export opens a one-time event form; it does not synchronize
 later changes. If a development build reports an unknown Metro module, restart
@@ -52,8 +60,8 @@ instructions for this initial migration. The additive `0003_calendarvote_comment
 and `0004_groupconversation_management` are prepared for the new migration
 history; deployment to an existing installation requires an independently
 approved migration plan. Neither has been applied to ACC.
-Terms version `2026-12-27-draft-18` describes the YouTube player for group
-Shorts and requires renewed acceptance; previous terms and acceptances are retained.
+Terms version `2026-12-27-draft-19` describes YouTube player identification and
+requires renewed acceptance; previous terms and acceptances are retained.
 
 From `backend/`, with Python 3.12 or newer:
 
