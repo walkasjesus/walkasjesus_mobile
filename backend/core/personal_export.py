@@ -51,7 +51,7 @@ COPY = {
         'private_setting': 'Privéberichten van niet-groepsleden', 'songs': 'Voorkeursdienst voor muziek',
         'notifications': 'Meldingen', 'submissions': 'Mijn ingestuurde vragen',
         'font_notice': 'PDF-lettertypen: Kalam, Copyright 2014 Indian Type Foundry; Noto Emoji, Copyright 2013 Google LLC. SIL Open Font License 1.1: https://openfontlicense.org/open-font-license-official-text/',
-        'question': 'Vraag', 'comment': 'Reactie', 'maybe': 'Misschien', 'poll_answers': 'Mijn antwoorden op datumpolls',
+        'question': 'Vraag', 'comment': 'Reactie', 'maybe': 'Misschien', 'poll_answers': 'Mijn antwoorden op datumprikkers',
     },
 }
 
@@ -237,7 +237,7 @@ def collect_export(user, language, include_images):
                 visible_periods(periods), conversation_id=OuterRef('pk'),
             ))).select_related('image')
         for conversation in conversations.iterator(chunk_size=1):
-            title = conversation.name or f"{t['step']} {conversation.step_id}"
+            title = conversation.visible_name or f"{t['step']} {conversation.step_id}"
             document.text(f"\n{t['conversation']}: {title}")
             if include_images and conversation.image_visible:
                 _image(document, conversation)

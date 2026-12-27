@@ -65,6 +65,19 @@ class PersonalExportTests(TestCase):
         self.assertNotIn('Later private edit', text)
         self.assertNotIn('Completed:', text)
 
+    def test_former_member_export_uses_channel_name_at_departure(self):
+        channel = models.GroupConversation.objects.create(group=self.group, name='Original channel', icon='chat')
+        models.Membership.objects.filter(group=self.group, user=self.other).update(leader=True)
+        self.client.force_authenticate(self.other)
+        path = f'/api/v1/groups/{self.group.pk}/conversations/{channel.pk}/'
+        self.assertEqual(self.client.patch(path, {'name': 'Visible channel'}, format='json').status_code, 200)
+        models.Membership.objects.filter(pk=self.membership.pk).update(ended_at=timezone.now())
+        self.assertEqual(self.client.patch(path, {'name': 'Later channel'}, format='json').status_code, 200)
+        self.client.force_authenticate(self.user)
+        text = self.client.get(self.url).content.decode()
+        self.assertIn('Visible channel', text)
+        self.assertNotIn('Later channel', text)
+
     def test_poll_export_contains_only_own_answers_in_current_groups(self):
         poll = models.CalendarEntry.objects.create(
             group=self.group, title='Fictional poll', location='', timezone='UTC', kind='poll', step={},
@@ -79,6 +92,8 @@ class PersonalExportTests(TestCase):
         self.assertIn('Maybe', text)
         self.assertIn('My fictional comment', text)
         self.assertNotIn('Other fictional comment', text)
+        dutch = self.client.get('/api/v1/accounts/export/?type=txt&language=nl').content.decode()
+        self.assertIn('Mijn antwoorden op datumprikkers', dutch)
         models.Membership.objects.filter(pk=self.membership.pk).update(ended_at=timezone.now())
         self.assertNotIn('My fictional comment', self.client.get(self.url).content.decode())
 

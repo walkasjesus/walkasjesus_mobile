@@ -468,12 +468,20 @@ class GroupConversation(models.Model):
     step_id = models.PositiveSmallIntegerField(null=True, blank=True)
     name = models.CharField(max_length=100, blank=True)
     icon = models.CharField(max_length=16, default='chat')
+    is_pinned = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=('group', 'step_id'), name='unique_group_step_conversation'),
         ]
+
+
+class GroupConversationVersion(models.Model):
+    conversation = models.ForeignKey(GroupConversation, on_delete=models.CASCADE, related_name='versions')
+    name = models.CharField(max_length=100)
+    icon = models.CharField(max_length=16)
+    effective_at = models.DateTimeField()
 
 
 class GroupConversationImage(models.Model):

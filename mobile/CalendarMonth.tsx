@@ -18,7 +18,7 @@ export default function CalendarMonth({ language, month, selected, timezone, ent
   const byDay = useMemo(() => calendarEntriesByDay(entries, days, timezone), [entries, days, timezone]);
   const dateLabel = (day: string) => new Intl.DateTimeFormat(language, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
   const t = language === 'nl' ? { prev: 'Vorige maand', next: 'Volgende maand', yes: 'ja', maybe: 'misschien', no: 'nee',
-    poll: 'Datumpoll', cancelled: 'Geannuleerd', updates: 'Nieuwe updates' } :
+    poll: 'Datumprikker', cancelled: 'Geannuleerd', updates: 'Nieuwe updates' } :
     { prev: 'Previous month', next: 'Next month', yes: 'yes', maybe: 'maybe', no: 'no',
       poll: 'Date poll', cancelled: 'Cancelled', updates: 'New updates' };
   return <View style={styles.calendar}>

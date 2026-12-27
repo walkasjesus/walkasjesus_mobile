@@ -243,6 +243,15 @@ TERMS[CURRENT_TERMS]['nl']['sections'].append((
     'Je optionele opmerking bij een datum is samen met je antwoord zichtbaar voor huidige groepsleden. Je kunt haar wijzigen of wissen zolang de poll openstaat. Je antwoorden en opmerkingen in huidige groepen staan in je persoonlijke export en worden verwijderd bij accountverwijdering. Vermeld geen gevoelige informatie.',
 ))
 
+TERMS['2026-12-27-draft-17'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-27-draft-17'
+title, body = TERMS[CURRENT_TERMS]['nl']['sections'][6]
+TERMS[CURRENT_TERMS]['nl']['sections'][6] = (title, body.replace('polluitslagen', 'uitkomsten van datumprikkers'))
+TERMS[CURRENT_TERMS]['nl']['sections'][-1] = (
+    'Opmerkingen bij datumprikkers',
+    'Je optionele opmerking bij een datum is samen met je antwoord zichtbaar voor huidige groepsleden. Je kunt haar wijzigen of wissen zolang de datumprikker openstaat. Je antwoorden en opmerkingen in huidige groepen staan in je persoonlijke export en worden verwijderd bij accountverwijdering. Vermeld geen gevoelige informatie.',
+)
+
 
 def terms_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'

@@ -366,6 +366,25 @@ class AccountWorkflowTests(TestCase):
         self.assertTrue(self.client.get(url).data['accepted'])
         self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 200)
 
+    def test_renamed_date_picker_terms_preserve_old_version_and_require_acceptance(self):
+        user = get_user_model().objects.create_user(username='previous-date-poll-terms')
+        previous = TermsAcceptance.objects.create(user=user, version='2026-12-27-draft-16', language='nl')
+        self.client.force_authenticate(user)
+        document = self.client.get('/api/v1/accounts/terms/', HTTP_ACCEPT_LANGUAGE='nl').data
+        self.assertFalse(document['accepted'])
+        self.assertIn('uitkomsten van datumprikkers', document['sections'][6]['body'])
+        self.assertEqual(document['sections'][-1]['title'], 'Opmerkingen bij datumprikkers')
+        self.assertIn('datumprikker openstaat', document['sections'][-1]['body'])
+        self.assertEqual(TERMS['2026-12-27-draft-16']['nl']['sections'][-1][0], 'Opmerkingen bij datumpolls')
+        self.assertIn('polluitslagen', TERMS['2026-12-27-draft-16']['nl']['sections'][6][1])
+        self.assertEqual(TERMS[CURRENT_TERMS]['en'], TERMS['2026-12-27-draft-16']['en'])
+        self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 403)
+        self.assertEqual(self.client.post('/api/v1/accounts/terms/', {
+            'terms_version': CURRENT_TERMS, 'terms_accepted': True,
+        }, format='json').status_code, 204)
+        self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 200)
+        self.assertTrue(TermsAcceptance.objects.filter(pk=previous.pk).exists())
+
     def test_registration_requires_current_terms_before_creating_an_account(self):
         challenge = self.client.get('/api/v1/accounts/registration-challenge/').data
         data = {

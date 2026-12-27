@@ -221,10 +221,10 @@ export default function StepDetail({
   const sections: { id: SectionIcon | 'groupMedia'; label: string; remaining: number }[] = [
     ...(step.questions.length || preparation || accountToken ? [{ id: 'questions' as const, label: t.questions,
       remaining: notificationPreferences?.questions ? progress?.questions_unread ?? 0 : 0 }] : []),
-    ...(step.references.length ? [{ id: 'references' as const, label: t.references,
-      remaining: progress && !isDone('bible') ? 1 : 0 }] : []),
     ...(preparation && progress?.can_write ? [{ id: 'groupMedia' as const, label: t.groupMedia,
       remaining: notificationPreferences?.group_media ? groupMediaPending ?? 0 : 0 }] : []),
+    ...(step.references.length ? [{ id: 'references' as const, label: t.references,
+      remaining: progress && !isDone('bible') ? 1 : 0 }] : []),
     ...groups.map(({ type, items }) => ({ id: type.id, label: type[language],
       remaining: items.filter((item) => {
         const key = mediaKey(item.sourceIndex);
@@ -362,6 +362,17 @@ export default function StepDetail({
               onShared={() => setQuestionRevision((value) => value + 1)} /> : null}
           </View>
         ) : null}
+        {preparation && progress ? (
+          <View onLayout={(event) => recordPosition('groupMedia', event.nativeEvent.layout.y)}>
+            <GroupStepMedia key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}`}
+              context={preparation} stepId={step.id} language={language} openLink={openLink} groupDrawing={groupImage} canWrite={progress.can_write}
+              onPendingChange={setGroupMediaPending} jumpRequest={groupMediaJump}
+              onJumpToOffset={(offset) => {
+                pendingJump.current = { id: 'groupMedia', offset };
+                flushJump();
+              }} />
+          </View>
+        ) : null}
         {step.references.length ? (
           <View style={styles.section} onLayout={(event) => recordPosition('references', event.nativeEvent.layout.y)}>
             <View style={styles.referencesHeading}>
@@ -411,17 +422,6 @@ export default function StepDetail({
                 </View>
               );
             })}
-          </View>
-        ) : null}
-        {preparation && progress ? (
-          <View onLayout={(event) => recordPosition('groupMedia', event.nativeEvent.layout.y)}>
-            <GroupStepMedia key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}`}
-              context={preparation} stepId={step.id} language={language} openLink={openLink} groupDrawing={groupImage} canWrite={progress.can_write}
-              onPendingChange={setGroupMediaPending} jumpRequest={groupMediaJump}
-              onJumpToOffset={(offset) => {
-                pendingJump.current = { id: 'groupMedia', offset };
-                flushJump();
-              }} />
           </View>
         ) : null}
         {groups.map(({ type, items }) => {

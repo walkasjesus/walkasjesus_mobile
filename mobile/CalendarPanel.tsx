@@ -30,6 +30,7 @@ const copy = {
     cancelled: 'Cancelled', edit: 'Edit', export: 'Add to phone calendar', unread: 'New updates',
     noAnswers: 'No responses yet.', done: 'Saved.', downloaded: 'Calendar file downloaded.', exportOpened: 'Calendar form opened.',
     permission: 'Calendar access was not allowed. You can enable it in your phone settings.',
+    exportError: 'The phone calendar could not be opened. Check your calendar app and try again.',
     conflict: 'This poll or planning request has already changed. Check the refreshed calendar.',
     unavailable: 'This item is no longer available, or you no longer have access to this group.',
     unsavedLost: 'The poll is no longer available. Your unsaved comment could not be kept.',
@@ -43,28 +44,30 @@ const copy = {
   nl: {
     title: 'Agenda', help: 'Plan een ontmoeting of prik samen een datum. Alle huidige groepsleden kunnen de agenda beheren.',
     loading: 'Agenda laden…', retry: 'Opnieuw proberen', error: 'De agenda-actie is mislukt. Controleer je verbinding en probeer het opnieuw.',
-    invalid: 'Controleer titel, locatie, eventuele stap en datums. De eindtijd moet na de begintijd liggen. Polltijdstippen moeten verschillen.',
+    invalid: 'Controleer titel, locatie, eventuele stap en datums. De eindtijd moet na de begintijd liggen. De begintijden van de datumprikker moeten verschillen.',
     exportHelp: 'Exporteren maakt een eenmalige kopie. Wijzigingen en annuleringen moet je ook zelf in je telefoonagenda aanpassen.',
     noGroups: 'Word lid van een groep om de agenda te gebruiken.',
-    group: 'Groep', event: 'Afspraak', poll: 'Datumpoll', create: 'Iets plannen', close: 'Sluiten',
+    group: 'Groep', event: 'Afspraak', poll: 'Datumprikker', create: 'Iets plannen', close: 'Sluiten',
     option: 'Datumoptie', yes: 'Ja', maybe: 'Misschien', no: 'Nee',
-    attendance: 'Ben je erbij?', votes: 'Beschikbaarheid', confirm: 'Deze datum kiezen', confirmAction: 'Bevestigen', confirmHelp: 'Dit sluit de poll en maakt de afspraak. Aanwezigheid geef je daarna apart aan.',
+    attendance: 'Ben je erbij?', votes: 'Beschikbaarheid', confirm: 'Deze datum kiezen', confirmAction: 'Bevestigen', confirmHelp: 'Dit sluit de datumprikker en maakt de afspraak. Aanwezigheid geef je daarna apart aan.',
     cancel: 'Afspraak annuleren', cancelConfirm: 'Deze afspraak annuleren voor de hele groep?', confirmCancel: 'Ja, afspraak annuleren',
     cancelled: 'Geannuleerd', edit: 'Wijzigen', export: 'Toevoegen aan telefoonagenda', unread: 'Nieuwe updates',
     noAnswers: 'Nog geen reacties.', done: 'Opgeslagen.', downloaded: 'Agendabestand gedownload.', exportOpened: 'Agendaformulier geopend.',
     permission: 'Agendatoegang is niet toegestaan. Je kunt dit inschakelen in de instellingen van je telefoon.',
-    conflict: 'Deze poll of planning is al gewijzigd. Controleer de vernieuwde agenda.',
+    exportError: 'De telefoonagenda kon niet worden geopend. Controleer je agenda-app en probeer opnieuw.',
+    conflict: 'Deze datumprikker of planning is al gewijzigd. Controleer de vernieuwde agenda.',
     unavailable: 'Dit item is niet meer beschikbaar, of je hebt geen toegang meer tot deze groep.',
-    unsavedLost: 'De poll is niet meer beschikbaar. Je niet-opgeslagen opmerking kon niet worden bewaard.',
+    unsavedLost: 'De datumprikker is niet meer beschikbaar. Je niet-opgeslagen opmerking kon niet worden bewaard.',
     past: 'Eerdere afspraken', upcoming: 'Binnenkort', showPast: 'Geannuleerde afspraken tonen', hidePast: 'Geannuleerde afspraken verbergen',
-    dayEmpty: 'Er staat nog niets gepland op deze dag.', newEvent: 'Nieuwe afspraak', newPoll: 'Nieuwe datumpoll',
-    pendingPolls: 'Datumpolls die je nog moet invullen', openPolls: 'Open datumpolls', chooseDate: 'Een datum vastleggen',
+    dayEmpty: 'Er staat nog niets gepland op deze dag.', newEvent: 'Nieuwe afspraak', newPoll: 'Nieuwe datumprikker',
+    pendingPolls: 'Datumprikkers die je nog moet invullen', openPolls: 'Open datumprikkers', chooseDate: 'Een datum vastleggen',
     pollHelp: 'Kies voor elke datum Ja, Misschien of Nee. Je antwoorden worden automatisch opgeslagen. Huidige groepsleden kunnen je optionele opmerkingen zien.',
-    pollPending: 'Nog niet volledig ingevuld', pollDone: 'Ingevuld', pollDetails: 'Deze poll beheren', backToPolls: 'Terug naar datumpolls',
-    noPolls: 'Er zijn geen open datumpolls.',
+    pollPending: 'Nog niet volledig ingevuld', pollDone: 'Ingevuld', pollDetails: 'Deze datumprikker beheren', backToPolls: 'Terug naar datumprikkers',
+    noPolls: 'Er zijn geen open datumprikkers.',
   },
 } as const;
 class CalendarPermissionError extends Error {}
+class CalendarExportError extends Error {}
 type Props = {
   token: string; language: Language; steps: Step[]; data: CalendarData | null; error: boolean; refresh: () => void;
 };
@@ -92,7 +95,7 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
   const pollQueue = useRef(createPollSaveQueue());
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [message, setMessage] = useState<'' | 'error' | 'done' | 'invalid' | 'downloaded' | 'exportOpened' | 'permission' | 'conflict' | 'unavailable' | 'unsavedLost'>('');
+  const [message, setMessage] = useState<'' | 'error' | 'done' | 'invalid' | 'downloaded' | 'exportOpened' | 'exportError' | 'permission' | 'conflict' | 'unavailable' | 'unsavedLost'>('');
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [month, setMonth] = useState(() => calendarDate(new Date().toISOString(), zone).slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -128,7 +131,7 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
     } catch (cause) {
       console.warn('Calendar action failed:', cause);
       if (mounted.current) {
-        setMessage(cause instanceof CalendarPermissionError ? 'permission' :
+        setMessage(cause instanceof CalendarPermissionError ? 'permission' : cause instanceof CalendarExportError ? 'exportError' :
           cause instanceof GroupRequestError && cause.status === 400 ? 'invalid' :
             cause instanceof GroupRequestError && cause.status === 409 ? 'conflict' :
               cause instanceof GroupRequestError && [401, 403, 404].includes(cause.status) ? 'unavailable' : 'error');
@@ -193,17 +196,24 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
         link.href = url; link.download = `walk-as-jesus-${entry.id}.ics`; document.body.appendChild(link);
         link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       } else {
-        const Calendar = await import('expo-calendar/legacy');
-        if (Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) < 17) {
-          const permission = await Calendar.requestCalendarPermissionsAsync();
-          if (!permission.granted) throw new CalendarPermissionError('Calendar permission was denied');
+        try {
+          // A synchronous, statically resolved require keeps the native module in the Metro bundle.
+          const Calendar: typeof import('expo-calendar/legacy') = require('expo-calendar/legacy');
+          if (Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) < 17) {
+            const permission = await Calendar.requestCalendarPermissionsAsync();
+            if (!permission.granted) throw new CalendarPermissionError('Calendar permission was denied');
+          }
+          const selectedStep = calendarStep(entry, language);
+          await Calendar.createEventInCalendarAsync({
+            title: entry.title, startDate: new Date(entry.starts_at), endDate: new Date(entry.ends_at),
+            timeZone: entry.timezone, location: entry.location, ...(selectedStep ? { url: selectedStep.url } : {}),
+            notes: [entry.group_name, ...(selectedStep ? [`${entry.step_id}: ${selectedStep.title}`, selectedStep.url] : [])].join('\n'),
+          });
+        } catch (cause) {
+          if (cause instanceof CalendarPermissionError) throw cause;
+          console.warn('Phone calendar could not be opened:', cause);
+          throw new CalendarExportError('Phone calendar could not be opened');
         }
-        const selectedStep = calendarStep(entry, language);
-        await Calendar.createEventInCalendarAsync({
-          title: entry.title, startDate: new Date(entry.starts_at), endDate: new Date(entry.ends_at),
-          timeZone: entry.timezone, location: entry.location, ...(selectedStep ? { url: selectedStep.url } : {}),
-          notes: [entry.group_name, ...(selectedStep ? [`${entry.step_id}: ${selectedStep.title}`, selectedStep.url] : [])].join('\n'),
-        });
       }
     }, Platform.OS === 'web' ? 'downloaded' : 'exportOpened');
   }
@@ -223,7 +233,7 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
   const allPolls = useMemo(() => openCalendarPolls(data?.entries ?? []), [data]);
   const groupPolls = useMemo(() => groupId === null ? [] : openCalendarPolls(data?.entries ?? [], groupId), [data, groupId]);
   const pendingCount = allPolls.filter(pollNeedsAnswer).length;
-  const failure = ['error', 'invalid', 'permission', 'conflict', 'unavailable', 'unsavedLost'].includes(message) ? t[message || 'error'] : '';
+  const failure = ['error', 'invalid', 'permission', 'exportError', 'conflict', 'unavailable', 'unsavedLost'].includes(message) ? t[message || 'error'] : '';
   const dateTime = (value: string) => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(new Date(value));
   const close = () => { if (!pending.current && !dirtyPolls.current.size) { setPlan(null); setChoosingDay(false); setOpened(null); setPollOverview(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); } };
   useEffect(() => { dialogScroll.current?.scrollTo({ y: 0, animated: false }); }, [plan, opened, choosingDay, pollOverview, failure]);

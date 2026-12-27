@@ -39,7 +39,7 @@ from core.group_step_media import (
     GroupMediaDeleteView, GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
     GroupMediaYouTubePreviewView, GroupMediaInstagramEmbedView, GroupStepMediaView, MediaSubmissionView,
 )
-from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, StepConversationView
+from core.conversations import ConversationImageView, ConversationMessageImageView, ConversationMessagesView, ConversationReadView, ConversationSearchView, GroupConversationListView, GroupConversationUpdateView, StepConversationView
 from core.accounts import AccountAppearanceView, AccountAvatarsView, AccountOnboardingView, AccountPrivacyView, AccountProfileView, ConfirmEmailView, LoginView, LogoutView, NotificationPreferencesView, RegisterView, RegistrationChallengeView, ResetPasswordView, SendAccountLinkView
 from core.private_conversations import PrivateConversationListView, PrivateMessageImageView, PrivateMessagesView, PrivateReadView, PrivateRecipientsView, PrivateSearchView
 from core.question_review import QuestionSubmissionListView, QuestionSubmissionRefreshView
@@ -118,6 +118,7 @@ urlpatterns = [
     path('api/v1/groups/<int:group_id>/step-proposals/', StepProposalListView.as_view(), name='step-proposals'),
     path('api/v1/groups/<int:group_id>/step-proposals/select/', SelectStepProposalsView.as_view(), name='select-step-proposals'),
     path('api/v1/groups/<int:group_id>/conversations/', GroupConversationListView.as_view(), name='group-conversations'),
+    path('api/v1/groups/<int:group_id>/conversations/<int:conversation_id>/', GroupConversationUpdateView.as_view(), name='group-conversation-update'),
     path('api/v1/groups/<int:group_id>/private-recipients/', PrivateRecipientsView.as_view(), name='private-recipients'),
     path('api/v1/private-conversations/', PrivateConversationListView.as_view(), name='private-conversations'),
     path('api/v1/private-conversations/<int:conversation_id>/messages/', PrivateMessagesView.as_view(), name='private-messages'),

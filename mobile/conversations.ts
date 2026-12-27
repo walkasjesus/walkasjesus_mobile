@@ -3,7 +3,7 @@ import { emoji } from './mediaInteractions.ts';
 export const channelIcons = ['chat', 'prayer', 'book', 'heart', 'people'] as const;
 export type ChannelIcon = typeof channelIcons[number];
 export type Conversation = { id: number; step_id: number | null; name: string; icon: ChannelIcon;
-  image_updated_at: string | null; unread: number; first_unread: number | null };
+  image_updated_at: string | null; unread: number; first_unread: number | null; is_pinned?: boolean };
 export type ReplyPreview = { id: number; user_id: number; name: string; text: string; has_image: boolean };
 export type ConversationMessage = {
   id: number; user_id: number; name: string; own: boolean; text: string; reply_to: number | null; created_at: string;
@@ -76,6 +76,7 @@ export function parseConversation(value: unknown): Conversation {
   if (!object(value) || !id(value.id) || !(value.step_id === null || (id(value.step_id) && value.step_id <= 77)) ||
       typeof value.name !== 'string' || (value.step_id === null && !value.name.trim()) ||
       typeof value.icon !== 'string' || !channelIcons.some((icon) => icon === value.icon) ||
+      !(value.is_pinned === undefined || typeof value.is_pinned === 'boolean') ||
       !(value.image_updated_at === null || typeof value.image_updated_at === 'string') ||
       typeof value.unread !== 'number' || !Number.isInteger(value.unread) || value.unread < 0 ||
       !(value.first_unread === null || id(value.first_unread)) ||
@@ -85,14 +86,21 @@ export function parseConversation(value: unknown): Conversation {
   const icon = channelIcons.find((item) => item === value.icon);
   if (!icon) throw new Error('Invalid channel icon');
   return { id: value.id, step_id: value.step_id, name: value.name, icon,
-    image_updated_at: value.image_updated_at, unread: value.unread, first_unread: value.first_unread };
+    image_updated_at: value.image_updated_at, unread: value.unread, first_unread: value.first_unread,
+    ...(value.is_pinned === undefined ? {} : { is_pinned: value.is_pinned }) };
 }
 
-export function parseConversationList(value: unknown): { conversations: Conversation[]; can_write: boolean } {
-  if (!object(value) || !Array.isArray(value.conversations) || typeof value.can_write !== 'boolean') {
+export function parseConversationList(value: unknown): { conversations: Conversation[]; can_write: boolean; channel_management?: boolean } {
+  if (!object(value) || !Array.isArray(value.conversations) || typeof value.can_write !== 'boolean' ||
+      !(value.channel_management === undefined || typeof value.channel_management === 'boolean')) {
     throw new Error('Invalid conversation list');
   }
-  return { conversations: value.conversations.map(parseConversation), can_write: value.can_write };
+  const conversations = value.conversations.map(parseConversation);
+  if (value.channel_management === true && conversations.some((item) => item.is_pinned === undefined)) {
+    throw new Error('Missing channel pin status');
+  }
+  return { conversations, can_write: value.can_write,
+    ...(value.channel_management === undefined ? {} : { channel_management: value.channel_management }) };
 }
 
 export function parseMessagePage(value: unknown, search?: string): MessagePage {

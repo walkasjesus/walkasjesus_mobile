@@ -4,6 +4,7 @@ import type { Language } from './catalog';
 import { Text } from './ReadableText';
 import { theme } from './theme';
 import { messageDate, messageTime } from './messageDates';
+import KeyboardAwareView from './KeyboardAwareView';
 
 export type ThreadHeading = {
   title: string; avatar: ReactNode; onBack: () => void;
@@ -51,22 +52,24 @@ export function MessageDay({ createdAt, language }: { createdAt: string; languag
   return <View style={styles.day}><Text style={styles.time}>{messageDate(createdAt, language)}</Text></View>;
 }
 
-export function MessageActions({ language, onClose, actions, children }: {
+export function MessageActions({ language, onClose, actions, children, closeLabel, visible = true, onDismiss, keyboardAware = false }: {
   language: Language; onClose: () => void; children?: ReactNode;
+  closeLabel?: string; visible?: boolean; onDismiss?: () => void; keyboardAware?: boolean;
   actions: { label: string; onPress: () => void; disabled?: boolean }[];
 }) {
-  return <Modal transparent animationType="fade" onRequestClose={onClose}>
-    <View style={styles.backdrop}>
-      <Pressable accessibilityRole="button" accessibilityLabel={language === 'nl' ? 'Berichtacties sluiten' : 'Close message actions'}
+  const Container = keyboardAware ? KeyboardAwareView : View;
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
+    <Container style={styles.backdrop}>
+      <Pressable accessibilityRole="button" accessibilityLabel={closeLabel ?? (language === 'nl' ? 'Berichtacties sluiten' : 'Close message actions')}
         onPress={onClose} style={StyleSheet.absoluteFill} />
       <View accessibilityViewIsModal style={styles.menu}>
-        <ScrollView contentContainerStyle={styles.items}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.items}>
         {children}
         {actions.map((action) => <Pressable key={action.label} accessibilityRole="button" disabled={action.disabled}
           onPress={action.onPress} style={styles.action}><Text style={styles.actionText}>{action.label}</Text></Pressable>)}
         </ScrollView>
       </View>
-    </View>
+    </Container>
   </Modal>;
 }
 

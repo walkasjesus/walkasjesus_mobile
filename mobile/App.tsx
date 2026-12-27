@@ -1092,7 +1092,7 @@ export default function App() {
                       ? calendarCount === 1 ? 'agenda-update' : 'agenda-updates'
                       : calendarCount === 1 ? 'calendar update' : 'calendar updates'}` : '',
                     calendarPollCount ? `${calendarPollCount} ${language === 'nl'
-                      ? calendarPollCount === 1 ? 'open datumpoll' : 'open datumpolls'
+                      ? calendarPollCount === 1 ? 'open datumprikker' : 'open datumprikkers'
                       : calendarPollCount === 1 ? 'open date poll' : 'open date polls'}` : '',
                   ].filter(Boolean).join(', ')
                   : [requestCount ? requestCount === 1 ? messages.pendingOne : messages.pendingMany.replace('{count}', String(requestCount)) : '',

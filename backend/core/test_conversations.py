@@ -68,6 +68,57 @@ class ConversationTests(TestCase):
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(path).status_code, 403)
 
+    def test_leader_can_edit_and_pin_channels_and_step_conversations(self):
+        first = self.client.post(self.base + 'conversations/', {'name': 'Discussion', 'icon': 'chat'}, format='json').data
+        second = self.client.post(self.base + 'conversations/', {'name': 'Prayer', 'icon': 'prayer'}, format='json').data
+        step = self.client.post(self.base + 'steps/1/conversation/').data
+        path = self.base + f'conversations/{first["id"]}/'
+        self.assertEqual(self.client.patch(path, {'name': 'Prayer'}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(path, {'name': '   '}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(path, {'icon': 'invalid'}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(path, {'other': True}, format='json').status_code, 400)
+        changed = self.client.patch(path, {'name': 'Updated', 'icon': 'heart', 'is_pinned': True}, format='json')
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual((changed.data['name'], changed.data['icon'], changed.data['is_pinned']), ('Updated', 'heart', True))
+        step_path = self.base + f'conversations/{step["id"]}/'
+        self.assertEqual(self.client.patch(step_path, {'name': 'Cannot rename'}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(step_path, {'is_pinned': True}, format='json').status_code, 200)
+        self.client.force_authenticate(self.member)
+        listing = self.client.get(self.base + 'conversations/').data['conversations']
+        self.assertEqual([item['id'] for item in listing], [first['id'], step['id'], second['id']])
+        self.assertEqual([item['is_pinned'] for item in listing], [True, True, False])
+        self.assertEqual(self.client.patch(path, {'is_pinned': False}, format='json').status_code, 403)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.patch(path, {'name': 'No'}, format='json').status_code, 403)
+        self.client.force_authenticate(self.leader)
+        self.assertEqual(self.client.patch(path, {'is_pinned': False}, format='json').status_code, 200)
+        self.assertFalse(self.client.get(self.base + 'conversations/').data['conversations'][-2]['is_pinned'])
+
+    def test_former_member_sees_channel_name_at_departure_not_later_changes(self):
+        channel = self.client.post(self.base + 'conversations/', {'name': 'Original', 'icon': 'chat'}, format='json').data
+        path = self.base + f'conversations/{channel["id"]}/'
+        self.client.patch(path, {'name': 'Before leaving', 'icon': 'heart'}, format='json')
+        self.period.ended_at = timezone.now()
+        self.period.save(update_fields=['ended_at'])
+        self.client.patch(path, {'name': 'After leaving', 'icon': 'prayer', 'is_pinned': True}, format='json')
+        self.client.force_authenticate(self.member)
+        visible = self.client.get(self.base + 'conversations/').data['conversations'][0]
+        self.assertEqual((visible['name'], visible['icon'], visible['is_pinned']), ('Before leaving', 'heart', False))
+        self.assertEqual(self.client.patch(path, {'is_pinned': False}, format='json').status_code, 403)
+        Membership.objects.create(group=self.group, user=self.member)
+        visible = self.client.get(self.base + 'conversations/').data['conversations'][0]
+        self.assertEqual((visible['name'], visible['icon'], visible['is_pinned']), ('After leaving', 'prayer', True))
+
+    def test_first_channel_edit_after_departure_preserves_original_metadata(self):
+        channel = self.client.post(self.base + 'conversations/', {'name': 'Original', 'icon': 'chat'}, format='json').data
+        self.period.ended_at = timezone.now()
+        self.period.save(update_fields=['ended_at'])
+        path = self.base + f'conversations/{channel["id"]}/'
+        self.assertEqual(self.client.patch(path, {'name': 'Later', 'icon': 'heart'}, format='json').status_code, 200)
+        self.client.force_authenticate(self.member)
+        visible = self.client.get(self.base + 'conversations/').data['conversations'][0]
+        self.assertEqual((visible['name'], visible['icon']), ('Original', 'chat'))
+
     def test_channel_icons_and_private_images_respect_permissions_and_history(self):
         created = self.client.post(self.base + 'conversations/', {'name': 'Prayer', 'icon': 'prayer'}, format='json')
         self.assertEqual(created.data['icon'], 'prayer')

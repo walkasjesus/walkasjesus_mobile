@@ -15,7 +15,7 @@ from core.media_interactions import EMOJI, no_store, visible_messages, visible_p
 from core.images import MAX_IMAGE_BASE64_LENGTH, forward_image
 from core.history import membership_periods
 from core.group_step_media import GroupMediaImageSerializer
-from core.models import ConversationMessage, ConversationMessageEdit, ConversationMessageImage, ConversationMessageRead, ConversationReaction, GroupConversation, GroupConversationImage, GroupTreatment, Membership, StudyGroup
+from core.models import ConversationMessage, ConversationMessageEdit, ConversationMessageImage, ConversationMessageRead, ConversationReaction, GroupConversation, GroupConversationImage, GroupConversationVersion, GroupTreatment, Membership, StudyGroup
 
 
 def group_context(request, group_id, *, write=False, leader=False):
@@ -32,22 +32,42 @@ def group_context(request, group_id, *, write=False, leader=False):
 def accessible_conversations(group, periods, active):
     conversations = GroupConversation.objects.filter(group=group)
     if active:
-        return conversations
+        return conversations.annotate(visible_name=F('name'), visible_icon=F('icon'))
     before_departure = Q(pk__in=[])
     for period in periods:
         before_departure |= Q(created_at__lt=period.ended_at)
-    return conversations.filter(before_departure)
+    ended = max(period.ended_at for period in periods if period.ended_at is not None)
+    versions = GroupConversationVersion.objects.filter(
+        conversation_id=OuterRef('pk'), effective_at__lt=ended,
+    ).order_by('-effective_at', '-id')
+    return conversations.filter(before_departure).annotate(
+        visible_name=Coalesce(Subquery(versions.values('name')[:1]), F('name')),
+        visible_icon=Coalesce(Subquery(versions.values('icon')[:1]), F('icon')),
+    )
 
 
 def conversation_data(conversation, unread=None):
-    return {'id': conversation.pk, 'step_id': conversation.step_id, 'name': conversation.name,
-            'icon': conversation.icon, 'image_updated_at': getattr(conversation, 'image_updated_at', None),
+    return {'id': conversation.pk, 'step_id': conversation.step_id, 'name': getattr(conversation, 'visible_name', conversation.name),
+            'icon': getattr(conversation, 'visible_icon', conversation.icon),
+            'is_pinned': conversation.is_pinned,
+            'image_updated_at': getattr(conversation, 'image_updated_at', None),
             'unread': unread['count'] if unread else 0, 'first_unread': unread['first'] if unread else None}
 
 
 class ConversationCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=100, trim_whitespace=True)
     icon = serializers.ChoiceField(choices=('chat', 'prayer', 'book', 'heart', 'people'), default='chat')
+
+
+class ConversationUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100, trim_whitespace=True, required=False)
+    icon = serializers.ChoiceField(choices=('chat', 'prayer', 'book', 'heart', 'people'), required=False)
+    is_pinned = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        if not attrs or set(self.initial_data) - {'name', 'icon', 'is_pinned'}:
+            raise serializers.ValidationError('Provide a supported channel update.')
+        return attrs
 
 
 class ConversationMessageSerializer(serializers.Serializer):
@@ -116,7 +136,7 @@ class GroupConversationListView(APIView):
             image_updated_at=Subquery(GroupConversationImage.objects.filter(
                 visible_periods(periods), conversation_id=OuterRef('pk'),
             ).values('created_at')[:1]),
-        ).order_by('id'))
+        ).order_by(*(['-is_pinned', 'id'] if active else ['id'])))
         unread = {
             entry['conversation_id']: entry
             for entry in unread_messages(conversations, periods, request.user).values('conversation_id').annotate(
@@ -124,9 +144,9 @@ class GroupConversationListView(APIView):
             )
         }
         return no_store(Response({'conversations': [
-            conversation_data(item, unread.get(item.pk))
+            {**conversation_data(item, unread.get(item.pk)), 'is_pinned': item.is_pinned if active else False}
             for item in conversations
-        ], 'can_write': active}))
+        ], 'can_write': active, 'channel_management': True}))
 
     @transaction.atomic
     def post(self, request, group_id):
@@ -138,6 +158,34 @@ class GroupConversationListView(APIView):
             return no_store(Response({'detail': 'A channel with this name already exists.'}, status=400))
         conversation = GroupConversation.objects.create(group=group, name=name, icon=serializer.validated_data['icon'])
         return no_store(Response(conversation_data(conversation), status=201))
+
+
+class GroupConversationUpdateView(APIView):
+    permission_classes = [AcceptedTerms]
+
+    @transaction.atomic
+    def patch(self, request, group_id, conversation_id):
+        group, _, _ = group_context(request, group_id, write=True, leader=True)
+        conversation = get_object_or_404(GroupConversation.objects.select_for_update(), group=group, pk=conversation_id)
+        serializer = ConversationUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if conversation.step_id is not None and ('name' in data or 'icon' in data):
+            raise serializers.ValidationError('Step conversation names and icons cannot be changed.')
+        if 'name' in data and GroupConversation.objects.filter(
+            group=group, step_id__isnull=True, name__iexact=data['name'],
+        ).exclude(pk=conversation.pk).exists():
+            return no_store(Response({'detail': 'A channel with this name already exists.'}, status=400))
+        name, icon = data.get('name', conversation.name), data.get('icon', conversation.icon)
+        if (name, icon) != (conversation.name, conversation.icon):
+            if not conversation.versions.exists():
+                conversation.versions.create(name=conversation.name, icon=conversation.icon, effective_at=conversation.created_at)
+            conversation.versions.create(name=name, icon=icon, effective_at=timezone.now())
+            conversation.name, conversation.icon = name, icon
+        if 'is_pinned' in data:
+            conversation.is_pinned = data['is_pinned']
+        conversation.save(update_fields=['name', 'icon', 'is_pinned'])
+        return no_store(Response(conversation_data(conversation)))
 
 
 class StepConversationView(APIView):

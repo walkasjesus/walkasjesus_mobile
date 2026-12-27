@@ -111,6 +111,10 @@ test('validates conversation lists and paginated messages', () => {
   const conversation = { id: 2, step_id: 1, name: '', icon: 'chat', image_updated_at: null, unread: 0, first_unread: null };
   assert.deepEqual(parseConversationList({ conversations: [channel, conversation], can_write: true }),
     { conversations: [channel, conversation], can_write: true });
+  assert.equal(parseConversation({ ...channel, is_pinned: true }).is_pinned, true);
+  assert.throws(() => parseConversation({ ...channel, is_pinned: 'true' }));
+  assert.throws(() => parseConversationList({ conversations: [channel], can_write: true, channel_management: true }));
+  assert.equal(parseConversationList({ conversations: [{ ...channel, is_pinned: false }], can_write: true, channel_management: true }).channel_management, true);
   assert.throws(() => parseConversation({ ...conversation, step_id: 78 }));
   assert.throws(() => parseConversation({ ...channel, name: '' }));
   assert.throws(() => parseConversation({ ...channel, icon: 'invalid' }));

@@ -27,16 +27,28 @@ the mobile client and backend for this overview; old clients retain their
 single-date voting route. Poll confirmation still creates the meeting in place,
 and attendance is confirmed separately.
 
+Group leaders can edit ordinary channel names and icons, replace channel images,
+and pin or unpin channels and step conversations for all current members.
+Use a long press or the channel's options button. Former members keep the
+channel metadata visible at departure and do not see later pin changes.
+The updated client needs the updated backend for these management actions.
+
+Native calendar export opens a one-time event form; it does not synchronize
+later changes. If a development build reports an unknown Metro module, restart
+Metro and reload the app. Verify saving and cancellation on a physical device;
+the module-loading change alone does not establish the cause of that error.
+
 The mobile migration history has been replaced by a single initial migration
 for **new, empty databases only**. Do not apply it to an existing installation:
 preserve its database and matching privacy guard until a separate data
 migration or explicitly authorized reset has been planned. References to
 numbered mobile migrations below describe historical releases, not upgrade
 instructions for this initial migration. The additive `0003_calendarvote_comment`
-is prepared for the new migration history; deployment to an existing installation
-requires an independently approved migration plan. It has not been applied to ACC.
-Terms version `2026-12-27-draft-16` describes poll comments and requires renewed
-acceptance; previous terms and acceptances are retained.
+and `0004_groupconversation_management` are prepared for the new migration
+history; deployment to an existing installation requires an independently
+approved migration plan. Neither has been applied to ACC.
+Terms version `2026-12-27-draft-17` updates the Dutch name for date polls and
+requires renewed acceptance; previous terms and acceptances are retained.
 
 From `backend/`, with Python 3.12 or newer:
 
