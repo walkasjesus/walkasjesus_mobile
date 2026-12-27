@@ -6,8 +6,10 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.handlers.wsgi import get_script_name
 from django.core.management import call_command
 from django.test import TestCase, override_settings
+from django.urls import get_script_prefix, set_script_prefix
 from django.utils import timezone
 from rest_framework.test import APIClient
 from PIL import Image
@@ -113,6 +115,24 @@ class AccountWorkflowTests(TestCase):
         self.assertIn('no-store', response['Cache-Control'])
         self.assertEqual(response['Referrer-Policy'], 'no-referrer')
         self.assertFalse(AccountEmail.objects.get(normalized_email=self.email).user.is_active)
+
+    @override_settings(FORCE_SCRIPT_NAME='/mobile', SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'))
+    def test_confirmation_behind_prefix_stripping_proxy(self):
+        self.addCleanup(set_script_prefix, get_script_prefix())
+        set_script_prefix(get_script_name({'SCRIPT_NAME': ''}))
+        self.client.defaults['HTTP_X_FORWARDED_PROTO'] = 'https'
+        self.assertEqual(self.register().status_code, 202)
+        parsed = urlsplit(mail.outbox[-1].body.strip().splitlines()[-1])
+        self.assertEqual(parsed.scheme, 'https')
+        self.assertEqual(parsed.path, '/mobile/account/confirm/')
+        self.assertEqual(parsed.query, '')
+        self.assertIn('token', parse_qs(parsed.fragment))
+        response = self.client.get(parsed.path.removeprefix('/mobile'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "fetch('/mobile/api/v1/accounts/confirm/'")
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertEqual(self.confirm().status_code, 204)
+        self.assertEqual(self.login().status_code, 200)
 
     @patch('core.accounts.country_for_request')
     def test_ip_language_default_is_public_and_not_cached(self, country):
