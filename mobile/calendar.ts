@@ -8,6 +8,7 @@ export type CalendarEntry = {
   step_id: number | null; step: Record<string, { title: string; url: string }>; kind: 'event' | 'poll';
   starts_at: string | null; ends_at: string | null; cancelled: boolean; confirmed_option_id: number | null;
   attendance: CalendarAnswer[]; options: CalendarSlot[]; unread: number; through: number | null;
+  viewer_id: number | null; members: { id: number; name: string }[];
 };
 export type CalendarData = { entries: CalendarEntry[]; unread: number };
 
@@ -59,11 +60,34 @@ export function parseCalendarEntry(value: unknown): CalendarEntry {
     throw new Error('Invalid event interval');
   }
   if (value.kind === 'poll' && options.length < 1) throw new Error('Missing poll options');
+  if (value.viewer_id !== undefined && !integer(value.viewer_id)) throw new Error('Invalid calendar viewer');
+  const members = value.members === undefined ? [] : value.members;
+  if (!Array.isArray(members)) throw new Error('Invalid calendar members');
+  const memberIds = new Set<number>();
+  const parsedMembers = members.map((member: unknown) => {
+    if (!object(member) || !integer(member.id) || typeof member.name !== 'string' || memberIds.has(member.id)) {
+      throw new Error('Invalid calendar member');
+    }
+    memberIds.add(member.id);
+    return { id: member.id, name: member.name };
+  });
   return { id: value.id, group_id: value.group_id, group_name: value.group_name, title: value.title,
     location: value.location, timezone: value.timezone, step_id: value.step_id, step, kind: value.kind,
     starts_at: startsAt, ends_at: endsAt, cancelled: value.cancelled,
     confirmed_option_id: value.confirmed_option_id, attendance: answers(value.attendance), options,
-    unread: value.unread, through: value.through };
+    unread: value.unread, through: value.through, viewer_id: value.viewer_id ?? null, members: parsedMembers };
+}
+
+export function pollResponses(entry: CalendarEntry) {
+  return entry.members.map((member) => ({
+    ...member,
+    answers: entry.options.map((option) => option.votes.find((vote) => vote.user_id === member.id)?.answer ?? null),
+  }));
+}
+
+export function pollNeedsAnswer(entry: CalendarEntry) {
+  return entry.kind === 'poll' && !entry.cancelled &&
+    (entry.viewer_id === null || entry.options.some((option) => !option.votes.some((vote) => vote.user_id === entry.viewer_id)));
 }
 export function parseCalendar(value: unknown): CalendarData {
   if (!object(value) || !Array.isArray(value.entries) || typeof value.unread !== 'number' ||

@@ -208,6 +208,43 @@ class CalendarTests(TestCase):
         self.client.force_authenticate(self.leader)
         self.assertEqual(self.client.get('/api/v1/calendar/').json()['entries'][0]['options'][0]['votes'], [])
 
+    def test_poll_overview_includes_only_active_members_and_current_viewer(self):
+        entry = self.create(poll_payload())
+        self.assertEqual(entry['viewer_id'], self.member.pk)
+        self.assertEqual({member['id'] for member in entry['members']}, {self.member.pk, self.leader.pk})
+        self.membership.ended_at = timezone.now()
+        self.membership.save()
+        self.client.force_authenticate(self.leader)
+        visible = self.client.get('/api/v1/calendar/').json()['entries'][0]
+        self.assertEqual(visible['viewer_id'], self.leader.pk)
+        self.assertEqual(visible['members'], [{'id': self.leader.pk, 'name': self.leader.first_name}])
+
+    def test_all_poll_answers_save_together_and_invalid_batches_change_nothing(self):
+        first = self.create(poll_payload())
+        second = self.create(poll_payload())
+        url = self.base + f'{first["id"]}/answer/'
+        answers = [
+            {'option_id': first['options'][0]['id'], 'answer': 'yes'},
+            {'option_id': first['options'][1]['id'], 'answer': 'no'},
+        ]
+        response = self.client.post(url, {'answers': answers}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([option['votes'][0]['answer'] for option in response.json()['options']], ['yes', 'no'])
+        for invalid in (
+            answers[:1], [answers[0], answers[0]],
+            [answers[0], {'option_id': second['options'][1]['id'], 'answer': 'maybe'}],
+            [answers[0], {**answers[1], 'answer': 'invalid'}],
+        ):
+            self.assertEqual(self.client.post(url, {'answers': invalid}, format='json').status_code, 400)
+            current = self.client.get('/api/v1/calendar/').json()['entries'][0]
+            self.assertEqual([option['votes'][0]['answer'] for option in current['options']], ['yes', 'no'])
+        self.client.force_authenticate(self.leader)
+        response = self.client.post(url, {'answers': [{**answer, 'answer': 'maybe'} for answer in answers]}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()['options'][0]['votes']), 2)
+        self.client.post(self.base + f'{first["id"]}/', {'action': 'confirm', 'option_id': answers[0]['option_id']}, format='json')
+        self.assertEqual(self.client.post(url, {'answers': answers}, format='json').status_code, 400)
+
     def test_confirm_retries_return_one_event_and_other_option_conflicts(self):
         entry = self.create(poll_payload())
         url = self.base + f'{entry["id"]}/'

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attendanceCounts, calendarDate, calendarEntriesOnDay, calendarFile, calendarInputTime, calendarMonthDays,
-  localCalendarTime, parseCalendar, planningDefaults, shiftCalendarDate, shiftCalendarMonth } from './calendar.ts';
+  localCalendarTime, parseCalendar, planningDefaults, pollNeedsAnswer, pollResponses, shiftCalendarDate, shiftCalendarMonth } from './calendar.ts';
 
 const event = {
   id: 8, group_id: 2, group_name: 'Example group', title: 'Meeting, together; today',
@@ -35,6 +35,24 @@ test('month grid includes leap days and adjacent dates without local DST arithme
   assert.equal(shiftCalendarDate('2027-03-24', 14), '2027-04-07');
   assert.equal(shiftCalendarMonth('2027-01', -1), '2026-12');
   assert.throws(() => shiftCalendarDate('2027-02-30', 1));
+});
+
+test('poll reminders and overview distinguish unanswered, partial and completed responses', () => {
+  const poll = parseCalendar({ entries: [{
+    ...event, kind: 'poll', starts_at: null, ends_at: null, viewer_id: 1,
+    members: [{ id: 1, name: 'Example one' }, { id: 2, name: 'Example two' }, { id: 3, name: 'Example three' }],
+    options: [1, 2].map((id) => ({ id, starts_at: event.starts_at, ends_at: event.ends_at,
+      votes: [{ user_id: 2, name: 'Example two', answer: 'no' }, ...(id === 1 ? [{ user_id: 1, name: 'Example one', answer: 'yes' }] : [])] })),
+  }], unread: 0 }).entries[0];
+  assert.equal(pollNeedsAnswer(poll), true);
+  assert.deepEqual(pollResponses(poll).map((member) => member.answers), [['yes', null], ['no', 'no'], [null, null]]);
+  poll.options[1].votes.push({ user_id: 1, name: 'Example one', answer: 'maybe' });
+  assert.equal(pollNeedsAnswer(poll), false);
+  assert.equal(pollNeedsAnswer({ ...poll, cancelled: true }), false);
+  assert.equal(pollNeedsAnswer({ ...poll, kind: 'event' }), false);
+  assert.equal(pollNeedsAnswer({ ...poll, viewer_id: null }), true);
+  assert.throws(() => parseCalendar({ entries: [{ ...poll, members: [poll.members[0], poll.members[0]] }], unread: 0 }));
+  assert.throws(() => parseCalendar({ entries: [{ ...poll, viewer_id: '1' }], unread: 0 }));
 });
 
 test('month entries use viewer timezone, include overnight meetings and deduplicate poll alternatives', () => {

@@ -12,6 +12,15 @@ uses a separate SQLite database and development-only Django settings; do not
 expose it to the internet or use real account or group data. See
 [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for setup, testing and remaining work.
 
+Date polls appear above the calendar while any date still needs your answer,
+including polls in your other groups. Opening a poll shows all dates together:
+choose Yes/Maybe/No for each and save once. The server validates and saves the
+whole response atomically. The overview shows each current group member's
+answers and distinguishes complete, partial and missing responses. Update both
+the mobile client and backend for this overview; old clients retain their
+single-date voting route. Poll confirmation still creates the meeting in place,
+and attendance is confirmed separately.
+
 The mobile migration history has been replaced by a single initial migration
 for **new, empty databases only**. Do not apply it to an existing installation:
 preserve its database and matching privacy guard until a separate data

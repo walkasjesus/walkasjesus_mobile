@@ -107,6 +107,17 @@ class AnswerSerializer(serializers.Serializer):
     through = serializers.IntegerField(min_value=1, required=False)
 
 
+class PollAnswerSerializer(serializers.Serializer):
+    answers = AnswerSerializer(many=True, min_length=1, max_length=20)
+    through = serializers.IntegerField(min_value=1, required=False)
+
+    def validate_answers(self, values):
+        ids = [value.get('option_id') for value in values]
+        if None in ids or len(set(ids)) != len(ids):
+            raise serializers.ValidationError('Answer each poll date exactly once.')
+        return values
+
+
 class ActionSerializer(serializers.Serializer):
     action = serializers.ChoiceField(choices=('confirm', 'cancel', 'read'))
     option_id = serializers.IntegerField(min_value=1, required=False)
@@ -115,7 +126,7 @@ class ActionSerializer(serializers.Serializer):
 
 def entries_for(user):
     active = Membership.objects.filter(user=user, ended_at__isnull=True).values('group_id')
-    users = Membership.objects.filter(ended_at__isnull=True)
+    users = Membership.objects.filter(ended_at__isnull=True, user__is_active=True).select_related('user')
     return CalendarEntry.objects.filter(group_id__in=active).select_related('group').prefetch_related(
         'options',
         Prefetch('options__votes', queryset=CalendarVote.objects.select_related('user')),
@@ -125,7 +136,7 @@ def entries_for(user):
     ).order_by('starts_at', 'id')
 
 
-def entry_data(entry):
+def entry_data(entry, user):
     members = {member.user_id for member in entry.group.memberships.all()}
 
     def answers(items):
@@ -141,6 +152,11 @@ def entry_data(entry):
         'step_id': entry.step_id, 'step': entry.step, 'kind': entry.kind,
         'starts_at': entry.starts_at, 'ends_at': entry.ends_at,
         'cancelled': entry.cancelled, 'confirmed_option_id': entry.confirmed_option_id,
+        'viewer_id': user.pk,
+        'members': list({
+            member.user_id: {'id': member.user_id, 'name': member.user.first_name}
+            for member in entry.group.memberships.all()
+        }.values()),
         'attendance': answers(entry.attendance.all()),
         'options': [
             {'id': option.id, 'starts_at': option.starts_at, 'ends_at': option.ends_at, 'votes': answers(option.votes.all())}
@@ -194,7 +210,7 @@ class CalendarView(APIView):
                 recipient=request.user, read_at__isnull=True, entry__group_id__in=active,
             ).count() if enabled else 0
             return no_store(Response({'unread': unread}))
-        entries = [entry_data(entry) for entry in entries_for(request.user)]
+        entries = [entry_data(entry, request.user) for entry in entries_for(request.user)]
         return no_store(Response({'entries': entries, 'unread': sum(entry['unread'] for entry in entries) if enabled else 0}))
 
 
@@ -235,7 +251,7 @@ class GroupCalendarView(APIView):
                 ids.append(entry.pk)
             if data['step_id'] is not None:
                 propose_group_step(group, request.user, data['step_id'])
-        response = entry_data(entries_for(request.user).get(pk=ids[0]))
+        response = entry_data(entries_for(request.user).get(pk=ids[0]), request.user)
         response['created_ids'] = ids
         return no_store(Response(response, status=200 if existing else 201))
 
@@ -268,7 +284,7 @@ class CalendarEntryView(APIView):
         if entry.step_id is not None and entry.step_id != original_step:
             propose_group_step(entry.group, request.user, entry.step_id)
         notify(entry, request.user)
-        return no_store(Response(entry_data(entries_for(request.user).get(pk=entry.pk))))
+        return no_store(Response(entry_data(entries_for(request.user).get(pk=entry.pk), request.user)))
 
     @transaction.atomic
     def post(self, request, group_id, entry_id):
@@ -298,7 +314,7 @@ class CalendarEntryView(APIView):
                 entry.confirmed_option = option
                 entry.save()
                 notify(entry, request.user)
-        return no_store(Response(entry_data(entries_for(request.user).get(pk=entry.pk))))
+        return no_store(Response(entry_data(entries_for(request.user).get(pk=entry.pk), request.user)))
 
 
 class CalendarAnswerView(CalendarEntryView):
@@ -307,12 +323,23 @@ class CalendarAnswerView(CalendarEntryView):
     @transaction.atomic
     def post(self, request, group_id, entry_id):
         entry = self.locked_entry(request, group_id, entry_id)
-        serializer = AnswerSerializer(data=request.data)
+        batch = 'answers' in request.data
+        serializer = PollAnswerSerializer(data=request.data) if batch else AnswerSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         if entry.cancelled:
             raise serializers.ValidationError('This item has been cancelled.')
-        if entry.kind == 'poll':
+        if batch:
+            if entry.kind != 'poll':
+                raise serializers.ValidationError('This poll is already closed.')
+            options = set(entry.options.values_list('id', flat=True))
+            if {answer['option_id'] for answer in data['answers']} != options:
+                raise serializers.ValidationError('Answer all dates from this poll.')
+            for answer in data['answers']:
+                CalendarVote.objects.update_or_create(
+                    option_id=answer['option_id'], user=request.user, defaults={'answer': answer['answer']},
+                )
+        elif entry.kind == 'poll':
             option = get_object_or_404(CalendarOption, entry=entry, pk=data.get('option_id'))
             CalendarVote.objects.update_or_create(option=option, user=request.user, defaults={'answer': data['answer']})
         else:
@@ -321,4 +348,4 @@ class CalendarAnswerView(CalendarEntryView):
             CalendarAttendance.objects.update_or_create(entry=entry, user=request.user, defaults={'answer': data['answer']})
         if 'through' in data:
             entry.notices.filter(recipient=request.user, id__lte=data['through'], read_at__isnull=True).update(read_at=timezone.now())
-        return no_store(Response(entry_data(entries_for(request.user).get(pk=entry.pk))))
+        return no_store(Response(entry_data(entries_for(request.user).get(pk=entry.pk), request.user)))

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Language, Step } from './catalog';
-import { calendarDate, calendarEntriesOnDay, calendarFile, calendarStep, parseCalendarEntry } from './calendar';
+import { calendarDate, calendarEntriesOnDay, calendarFile, calendarStep, parseCalendarEntry, pollNeedsAnswer } from './calendar';
 import type { CalendarAnswer, CalendarData, CalendarEntry } from './calendar';
 import { GroupRequestError, groupRequest, parseGroups } from './groups';
 import type { Group } from './groups';
@@ -14,6 +14,7 @@ import CalendarPlanner from './CalendarPlanner';
 import type { CalendarPlan } from './CalendarPlanner';
 import { CornerBadge } from './StatusIndicators';
 import KeyboardAwareView from './KeyboardAwareView';
+import CalendarPoll from './CalendarPoll';
 
 const copy = {
   en: {
@@ -33,6 +34,7 @@ const copy = {
     unavailable: 'This item is no longer available, or you no longer have access to this group.',
     past: 'Past meetings', upcoming: 'Upcoming', showPast: 'Show cancelled meetings', hidePast: 'Hide cancelled meetings',
     dayEmpty: 'Nothing planned on this day.', newEvent: 'New meeting', newPoll: 'New date poll',
+    pendingPolls: 'Date polls waiting for your answers', openPolls: 'Open date polls', chooseDate: 'Confirm a date',
   },
   nl: {
     title: 'Agenda', help: 'Plan een ontmoeting of prik samen een datum. Alle huidige groepsleden kunnen de agenda beheren.',
@@ -51,6 +53,7 @@ const copy = {
     unavailable: 'Dit item is niet meer beschikbaar, of je hebt geen toegang meer tot deze groep.',
     past: 'Eerdere afspraken', upcoming: 'Binnenkort', showPast: 'Geannuleerde afspraken tonen', hidePast: 'Geannuleerde afspraken verbergen',
     dayEmpty: 'Er staat nog niets gepland op deze dag.', newEvent: 'Nieuwe afspraak', newPoll: 'Nieuwe datumpoll',
+    pendingPolls: 'Datumpolls die je nog moet invullen', openPolls: 'Open datumpolls', chooseDate: 'Een datum vastleggen',
   },
 } as const;
 class CalendarPermissionError extends Error {}
@@ -147,6 +150,7 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
         ...(entry.through === null ? {} : { through: entry.through }) }); });
   }
   function open(entry: CalendarEntry) {
+    setGroupId(entry.group_id);
     setOpened(entry.id); setChoosingDay(false); setMessage('');
     if (entry.cancelled && entry.through !== null) action(entry, { action: 'read', through: entry.through });
   }
@@ -205,7 +209,17 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
     <View style={styles.row}>{groups?.map((group) => <Button key={group.id} label={`${group.name}${
       preferences?.calendar && data ? ` (${data.entries.filter((entry) => entry.group_id === group.id).reduce((sum, entry) => sum + entry.unread, 0)})` : ''}`}
       selected={group.id === groupId} disabled={busy || plan !== null} action={() => { setGroupId(group.id); setMessage(''); setSelectedDay(null); setOpened(null); }} />)}</View>
+    {!error && !groupError && data?.entries.some(pollNeedsAnswer) ? <View style={[styles.card, styles.pollNotice]}>
+      <Text accessibilityRole="header" style={styles.label}>{t.pendingPolls}</Text>
+      {data.entries.filter(pollNeedsAnswer).map((entry) => <Button key={entry.id}
+        label={`${entry.group_name} · ${entry.title}`} disabled={busy} action={() => open(entry)} />)}
+    </View> : null}
     {groupId !== null && !error && !groupError ? <>
+      {entries.some((entry) => entry.kind === 'poll' && !entry.cancelled && !pollNeedsAnswer(entry)) ? <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.label}>{t.openPolls}</Text>
+        {entries.filter((entry) => entry.kind === 'poll' && !entry.cancelled && !pollNeedsAnswer(entry)).map((entry) =>
+          <Button key={entry.id} label={entry.title} disabled={busy} action={() => open(entry)} />)}
+      </View> : null}
       <CalendarMonth language={language} month={month} selected={selectedDay} timezone={zone}
         entries={entries}
         disabled={busy} onMonth={(next) => { setMonth(next); setSelectedDay(null); }}
@@ -262,19 +276,23 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
             <View style={styles.row}><Button label={t.export} disabled={busy} action={() => void exportEntry(entry)} />
               <Button label={t.edit} disabled={busy} action={() => begin(entry)} /></View>
           </> : null}
-          {entry.kind === 'poll' ? entry.options.map((option, index) => <View key={option.id} style={styles.slot}>
-            <Text style={styles.label}>{t.option} {index + 1}</Text>
-            <Text>{dateTime(option.starts_at)} – {dateTime(option.ends_at)}</Text>
-            {responseList(option.votes)}
-            {!entry.cancelled ? <>{answerButtons(entry, option.id)}
-              <Button label={t.confirm} disabled={busy} action={() => setConfirmOption({ entry: entry.id, option: option.id })} />
+          {entry.kind === 'poll' ? <CalendarPoll key={entry.id} entry={entry} language={language} busy={busy}
+            onSave={(answers) => perform(async () => {
+              parseCalendarEntry(await groupRequest(token, path(entry) + 'answer/', 'POST', {
+                answers, ...(entry.through === null ? {} : { through: entry.through }),
+              }));
+            })} /> : null}
+          {entry.kind === 'poll' && !entry.cancelled ? <>
+            <Text style={styles.label}>{t.chooseDate}</Text>
+            {entry.options.map((option) => <View key={option.id} style={styles.slot}>
+              <Button label={`${t.confirm}: ${dateTime(option.starts_at)}`} disabled={busy}
+                action={() => setConfirmOption({ entry: entry.id, option: option.id })} />
               {confirmOption?.entry === entry.id && confirmOption.option === option.id ? <View style={styles.slot}>
                 <Text>{t.confirmHelp}</Text><View style={styles.row}>
                   <Button label={t.confirmAction} disabled={busy} action={() => action(entry, { action: 'confirm', option_id: option.id })} />
                   <Button label={t.close} disabled={busy} action={() => setConfirmOption(null)} />
                 </View></View> : null}
-            </> : null}
-          </View>) : null}
+          </View>)}</> : null}
           {!entry.cancelled ? <Button label={t.cancel} disabled={busy} action={() => setCancelEntry(entry.id)} /> : null}
           {cancelEntry === entry.id ? <View style={styles.slot}><Text>{t.cancelConfirm}</Text>
             <View style={styles.row}><Button label={t.confirmCancel} disabled={busy} action={() => action(entry, { action: 'cancel' })} />
@@ -297,6 +315,7 @@ const styles = StyleSheet.create({
   error: { color: theme.error },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   card: { position: 'relative', padding: 14, gap: 10, backgroundColor: theme.surface, borderRadius: 12, borderWidth: 1, borderColor: theme.line },
+  pollNotice: { backgroundColor: theme.softGold, borderColor: theme.goldDark },
   slot: { paddingTop: 10, gap: 8, borderTopWidth: 1, borderTopColor: theme.line },
   button: { minHeight: 44, paddingVertical: 9, paddingHorizontal: 13, borderRadius: 7, borderWidth: 1,
     borderColor: theme.goldDark, backgroundColor: theme.surface, justifyContent: 'center', maxWidth: '100%' },
