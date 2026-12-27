@@ -17,6 +17,7 @@ type Props = {
   language: Language;
   openLink: (url: string) => void;
   reserveActionSpace?: boolean;
+  shortVideo?: boolean;
 };
 
 const copy = {
@@ -30,7 +31,7 @@ const copy = {
   },
 } as const;
 
-export default function GroupMediaPreview({ token, path, title, url, imageUpdatedAt, language, openLink, reserveActionSpace = false }: Props) {
+export default function GroupMediaPreview({ token, path, title, url, imageUpdatedAt, language, openLink, reserveActionSpace = false, shortVideo = false }: Props) {
   const t = copy[language];
   const [image, setImage] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -55,7 +56,7 @@ export default function GroupMediaPreview({ token, path, title, url, imageUpdate
   return (
     <View style={styles.container}>
       <MediaPreview title={title} url={url} language={language} openLink={openLink} privateMedia privateImage={image}
-        reserveActionSpace={reserveActionSpace}
+        reserveActionSpace={reserveActionSpace} shortVideo={shortVideo && !imageUpdatedAt}
         groupPreview={!imageUpdatedAt || instagramReelUrl(url) ? { token, path: `${path}youtube/` } : undefined} />
       {error ? <View>
         <Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>

@@ -12,12 +12,13 @@ from PIL import Image
 from rest_framework.test import APIClient
 from rest_framework.response import Response
 
-from core.models import ActiveCatalog, GroupMediaImage, GroupMediaSubmission, GroupStepMedia, GroupTreatment, JoinRequest, MediaMessage, MediaReaction, Membership, StepVersion, StudyGroup
+from core.models import ActiveCatalog, GroupMediaImage, GroupMediaSubmission, GroupStepMedia, GroupTreatment, JoinRequest, MediaMessage, MediaReaction, Membership, StepVersion, StudyGroup, TermsAcceptance
 from core.group_step_media import ReviewUnavailable, group_media_identity, submit_or_refresh, website_review
 from core.images import GroupMediaImageSerializer
 from core.conversations import ConversationMessageSerializer
 from core.media_interactions import DiscussionSerializer
 from core.tests import accept_terms, catalog, initialize_test_privacy
+from core.terms import CURRENT_TERMS
 
 
 class ImageUploadTests(SimpleTestCase):
@@ -90,6 +91,47 @@ class MediaInteractionTests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(self.client.get(path).data[-1]['author'], 'Fictional creator')
         self.assertEqual(self.client.post(path, {**payload, 'author': 'x' * 65}, format='json').status_code, 400)
+
+    def test_new_group_media_are_viewed_for_creator_only_and_can_be_reset(self):
+        path = self.path() + 'group-media/'
+        existing = GroupStepMedia.objects.create(
+            group=self.group, step_id=1, user=self.member, title='Existing',
+            url='https://example.org/song', media_type='song', language='en',
+        )
+        response = self.client.post(path, {
+            'title': 'Short', 'url': 'https://www.youtube.com/shorts/11kJeSU_jJg',
+            'media_type': 'shorts', 'language': 'en',
+        }, format='json')
+        self.assertEqual(response.status_code, 201)
+        media_id = response.data['id']
+        items = self.client.get(path).data
+        self.assertIsNone(next(item for item in items if item['id'] == existing.pk)['status'])
+        item = next(item for item in items if item['id'] == media_id)
+        self.assertEqual(item['status'], 'viewed')
+        self.assertTrue(item['youtube_short_player'])
+        self.client.force_authenticate(self.leader)
+        self.assertTrue(all(item['status'] is None for item in self.client.get(path).data))
+        self.client.force_authenticate(self.member)
+        self.assertTrue(all(item['status'] is None for item in self.client.get(
+            self.path(self.make_treatment()) + 'group-media/').data))
+        self.assertEqual(self.client.put(path, {'ids': [media_id], 'status': 'pending'}, format='json').status_code, 200)
+        self.assertIsNone(next(item for item in self.client.get(path).data if item['id'] == media_id)['status'])
+
+    def test_group_youtube_player_requires_current_terms(self):
+        GroupStepMedia.objects.create(
+            group=self.group, step_id=1, user=self.leader, title='Short',
+            url='https://www.youtube.com/shorts/11kJeSU_jJg', media_type='shorts', language='en',
+        )
+        TermsAcceptance.objects.filter(user=self.member).delete()
+        TermsAcceptance.objects.create(user=self.member, version='2026-12-27-draft-17', language='en')
+        path = self.path() + 'group-media/'
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.post('/api/v1/accounts/terms/', {
+            'terms_version': CURRENT_TERMS, 'terms_accepted': True,
+        }, format='json').status_code, 204)
+        self.assertTrue(self.client.get(path).data[0]['youtube_short_player'])
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(path).status_code, 403)
 
     @patch('core.group_step_media.instagram_embed')
     def test_group_instagram_embed_requires_visible_media(self, embed):

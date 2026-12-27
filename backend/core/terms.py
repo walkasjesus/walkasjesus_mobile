@@ -252,6 +252,17 @@ TERMS[CURRENT_TERMS]['nl']['sections'][-1] = (
     'Je optionele opmerking bij een datum is samen met je antwoord zichtbaar voor huidige groepsleden. Je kunt haar wijzigen of wissen zolang de datumprikker openstaat. Je antwoorden en opmerkingen in huidige groepen staan in je persoonlijke export en worden verwijderd bij accountverwijdering. Vermeld geen gevoelige informatie.',
 )
 
+TERMS['2026-12-27-draft-18'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-27-draft-18'
+TERMS[CURRENT_TERMS]['en']['sections'].append((
+    'YouTube Shorts in group media',
+    'Supported YouTube Shorts in accessible group media load an embedded YouTube player when displayed online, without automatic playback. Loading the player contacts YouTube/Google and shares your IP address and the public video identifier; the provider may process device information or cookies under its own policies. The app does not send group names, member details, chats, entered titles or app credentials. An uploaded group preview image takes priority. Player content is not included in the app offline cache. Private, restricted or non-embeddable videos may be unavailable.',
+))
+TERMS[CURRENT_TERMS]['nl']['sections'].append((
+    'YouTube Shorts bij groepsmedia',
+    'Ondersteunde YouTube Shorts bij toegankelijke groepsmedia laden online een ingesloten YouTube-player zodra ze worden getoond, zonder automatisch afspelen. De player maakt verbinding met YouTube/Google en deelt je IP-adres en de openbare video-ID; de aanbieder kan apparaatgegevens of cookies verwerken volgens zijn eigen beleid. De app verstuurt geen groepsnamen, ledengegevens, chats, ingevoerde titels of app-inloggegevens. Een geüploade groepsafbeelding heeft voorrang. Playerinhoud staat niet in de offlinecache van de app. Privévideo’s, beperkte video’s of video’s waarvoor insluiten niet is toegestaan, kunnen niet beschikbaar zijn.',
+))
+
 
 def terms_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'

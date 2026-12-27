@@ -156,6 +156,7 @@ class GroupStepMediaView(APIView):
             data['status'] = statuses.get(f'group:{item.pk}')
             data['image_updated_at'] = item.image_updated_at.isoformat() if item.image_updated_at else None
             data['can_delete'] = active and (leader or item.user_id == request.user.pk)
+            data['youtube_short_player'] = item.media_type == 'shorts' and youtube_video_id(item.url) is not None
         return no_store(Response(result))
 
     @transaction.atomic
@@ -164,6 +165,9 @@ class GroupStepMediaView(APIView):
         serializer = GroupStepMediaSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         media = serializer.save(group=group, step_id=treatment.version.step_id, user=request.user)
+        TreatmentProgress.objects.create(
+            treatment=treatment, user=request.user, key=f'group:{media.pk}', status='viewed',
+        )
         return no_store(Response(GroupStepMediaSerializer(media).data, status=201))
 
     @transaction.atomic

@@ -23,7 +23,8 @@ type Props = { context: InteractionContext; stepId: number; language: Language; 
   groupDrawing: string | null; onPendingChange: (count: number | null) => void;
   jumpRequest: number; onJumpToOffset: (offset: number) => void; canWrite?: boolean };
 type ItemBase = { id: number; title: string; author: string; url: string; media_type: string; language: string };
-type Item = ItemBase & { status: 'viewed' | 'skipped' | null; summary: MediaSummary; image_updated_at: string | null; can_delete: boolean };
+type Item = ItemBase & { status: 'viewed' | 'skipped' | null; summary: MediaSummary; image_updated_at: string | null;
+  can_delete: boolean; youtube_short_player: boolean };
 type ReviewStatus = 'not_submitted' | 'unsent' | 'failed' | 'pending' | 'approved' | 'rejected';
 type Review = { status: ReviewStatus; rejection_reason: string; is_public: boolean; applicant_feedback: string | null; published_step_id: number | null };
 const allowedTypes = mediaTypes.filter((type) => type.id !== 'other' && type.id !== 'wajvideo');
@@ -109,11 +110,13 @@ function parseItems(value: unknown): Item[] {
     if (!item || typeof item !== 'object' || !('status' in item) ||
         !(item.status === null || item.status === 'viewed' || item.status === 'skipped') || !('summary' in item) ||
         !('image_updated_at' in item) || !(item.image_updated_at === null || typeof item.image_updated_at === 'string') ||
-        ('can_delete' in item && typeof item.can_delete !== 'boolean')) {
+        ('can_delete' in item && typeof item.can_delete !== 'boolean') ||
+        ('youtube_short_player' in item && typeof item.youtube_short_player !== 'boolean')) {
       throw new Error('Invalid group media progress');
     }
     return { ...base, status: item.status, summary: parseMediaSummary(item.summary),
-      image_updated_at: item.image_updated_at, can_delete: 'can_delete' in item && item.can_delete === true };
+      image_updated_at: item.image_updated_at, can_delete: 'can_delete' in item && item.can_delete === true,
+      youtube_short_player: 'youtube_short_player' in item && item.youtube_short_player === true };
   });
 }
 
@@ -350,7 +353,7 @@ export default function GroupStepMedia({ context, stepId, language, openLink, gr
         <View>
           <GroupMediaPreview title={item.author ? `${item.title} - ${item.author}` : item.title}
             url={item.url} language={language} openLink={openLink} token={context.token}
-            path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at}
+            path={`${path}${item.id}/`} imageUpdatedAt={item.image_updated_at} shortVideo={item.youtube_short_player}
             reserveActionSpace={canWrite && item.can_delete} />
           {canWrite && item.can_delete ? <Pressable accessibilityRole="button" accessibilityLabel={`${t.remove}: ${item.title}`}
             disabled={deleteBusy} onPress={() => setDeleteId(item.id)} style={styles.removeButton}>
