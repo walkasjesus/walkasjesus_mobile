@@ -142,6 +142,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const initialPageLoaded = useRef(false);
   const scrollEndPending = useRef(false);
   const followLatest = useRef(false);
+  const wasActive = useRef(false);
   const currentMessages = useRef(messages);
   currentMessages.current = messages;
   const callback = useRef(onUnreadChanged);
@@ -212,7 +213,9 @@ export default function MessageThread({ token, path, language, active, firstUnre
   }
 
   useEffect(() => {
-    if (!active) return;
+    if (!active) { wasActive.current = false; return; }
+    const opening = !wasActive.current;
+    wasActive.current = true;
     let current = true;
     const start = revision.current;
     setLoading(true);
@@ -220,6 +223,11 @@ export default function MessageThread({ token, path, language, active, firstUnre
     setCanWrite(false);
     setMessages([]);
     const anchor = !search && !viewLatest ? firstUnread : null;
+    if (opening) {
+      revealPending.current = true;
+      followLatest.current = anchor === null && !search;
+    }
+    initialPageLoaded.current = false;
     bootstrapHistory.current = false;
     prepend.current = null;
     contentHeight.current = 0;
