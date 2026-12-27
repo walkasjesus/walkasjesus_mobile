@@ -33,7 +33,7 @@ type Props = {
   navigation: GroupNavigation | null;
   onRequireLogin: () => void;
   onNavigationChanged: () => void;
-  onRevealMessageThread: (y: number) => void;
+  onRevealMessageThread: (y: number, alignment?: 'bottom') => void;
   onMeasureMessageScreen: (callback: (top: number, bottom: number) => void) => void;
   stepNotices: import('./groups').GroupStepNotices | null;
   onReadStepNotices: (groupId: number, stepId?: number, through?: number) => Promise<void>;

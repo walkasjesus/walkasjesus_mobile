@@ -7,6 +7,7 @@ import { useOffline } from './useOffline';
 import { CheckIndicator } from './StatusIndicators';
 import { Text, TextInput } from './ReadableText';
 import { interactionStyles } from './interactionStyles';
+import KeyboardAwareView from './KeyboardAwareView';
 import { theme } from './theme';
 
 const copy = {
@@ -75,7 +76,8 @@ export default function AccountSafety({ token, language, onDeleted }: {
   return <>
     {button(t.open, () => { setPassword(''); setConfirmed(false); setCloseGroups(false); setOpen(true); })}
     <Modal visible={open} animationType="slide" onRequestClose={() => { if (!busy) { setPassword(''); setOpen(false); } }}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareView style={styles.keyboardArea}>
+      <ScrollView contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={styles.heading}>{t.open}</Text>
         {button(t.close, () => { setPassword(''); setOpen(false); })}
         {busy ? <Text>{t.loading}</Text> : null}
@@ -113,10 +115,12 @@ export default function AccountSafety({ token, language, onDeleted }: {
         }), offline.offline || !groups || !password || !confirmed || (!!groups.length && !closeGroups))}
         {button(t.web, () => void run(() => Linking.openURL(`${apiBase()}/account/delete/?language=${encodeURIComponent(language)}`)))}
       </ScrollView>
+      </KeyboardAwareView>
     </Modal>
   </>;
 }
 const styles = StyleSheet.create({
+  keyboardArea: { flex: 1 },
   content: { padding: 20, paddingTop: 44, gap: 12, maxWidth: 720, width: '100%', alignSelf: 'center', backgroundColor: theme.surface },
   heading: { color: theme.heading, fontSize: 20, fontWeight: '700' }, flex: { flex: 1, minWidth: 0 },
   error: { color: theme.error }, input: { padding: 10, borderWidth: 1, borderColor: theme.line, borderRadius: 7 },

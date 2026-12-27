@@ -42,7 +42,7 @@ type Props = {
   onMessagesStatusChange: (count: number | null, error: boolean) => void;
   onSessionChange: (token: string | null, ready: boolean) => void;
   onAvatarChange: (value: { name: string; appearance: AccountAppearance } | null) => void;
-  onRevealMessageThread: (y: number) => void;
+  onRevealMessageThread: (y: number, alignment?: 'bottom') => void;
   onMeasureMessageScreen: (callback: (top: number, bottom: number) => void) => void;
   stepNotices: GroupStepNotices | null;
   onReadStepNotices: (groupId: number, stepId?: number, through?: number) => Promise<void>;

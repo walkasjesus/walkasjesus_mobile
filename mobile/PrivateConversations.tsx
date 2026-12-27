@@ -36,7 +36,7 @@ const copy = {
 
 type Props = {
   token: string; groupId: number | null; language: Language; active: boolean; onUnreadChanged: () => void;
-  onRevealThread?: (y: number) => void;
+  onRevealThread?: (y: number, alignment?: 'bottom') => void;
   onThreadChange?: (open: boolean) => void;
   replyRequest: PrivateReplyRequest | null; onReplyHandled: (request: PrivateReplyRequest) => void;
   onMeasureScreen: (callback: (top: number, bottom: number) => void) => void;

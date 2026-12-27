@@ -6,6 +6,7 @@ import { Text } from './ReadableText';
 import { theme } from './theme';
 import FeedbackDialog from './FeedbackDialog';
 import { interactionStyles } from './interactionStyles';
+import KeyboardAwareView from './KeyboardAwareView';
 import CompletionControls from './CompletionControls';
 import { getProgress, setProgress as saveProgress } from './mediaInteractions';
 import type { Progress } from './mediaInteractions';
@@ -192,7 +193,7 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
           </Pressable>
           {notes ? <Text numberOfLines={3} style={styles.description}>{notes}</Text> : null}
           <Modal visible={editing} animationType="slide" onRequestClose={() => { if (!busy) setEditing(false); }}>
-            <View style={styles.editor}>
+            <KeyboardAwareView style={styles.editor}>
               <Text accessibilityRole="header" style={styles.heading}>{t.notes}</Text>
               <View style={styles.editorActions}>
                 <Pressable accessibilityRole="button" disabled={busy} style={styles.editorButton} onPress={() => setEditing(false)}><Text>{t.cancel}</Text></Pressable>
@@ -204,7 +205,7 @@ export default function PreparationPanel({ language, token, groupId, treatmentId
               {editing && document ? <NotesEditor initial={document} language={language} readOnly={!canWrite} onChange={(value) => {
                 setDraftDocument(value); setEditorError(false);
               }} onError={() => setEditorError(true)} /> : null}
-            </View>
+            </KeyboardAwareView>
           </Modal>
         </>
       ) : error ? (

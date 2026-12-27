@@ -29,7 +29,7 @@ type Props = {
   token: string; path: string; language: Language; active: boolean; firstUnread: number | null;
   privateChat?: boolean; privatePeerId?: number; canMarkRead?: boolean; onUnreadChanged: () => void;
   heading?: ThreadHeading;
-  onReveal?: (y: number) => void;
+  onReveal?: (y: number, alignment?: 'bottom') => void;
   onMeasureScreen: (callback: (top: number, bottom: number) => void) => void;
 };
 
@@ -126,17 +126,22 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const avatars = useAvatars(token, messages.flatMap((message) => [message.user_id, ...message.reactors.map((reactor) => reactor.user_id)]));
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
+  const [composerHeight, setComposerHeight] = useState(0);
   const readEnabled = useRef(false);
   readEnabled.current = canMarkRead && (!privateChat || blocked === false) && !confirmBlock &&
     !offline.offline && active && foreground && !keyboardVisible && removeId === null && !loading &&
     !shared && !menu && !viewingPhoto && actionsId === null && forwardId === null && !pickingPhoto &&
     (typeof document === 'undefined' || document.visibilityState === 'visible');
   const viewport = useRef<ComponentRef<typeof ScrollView>>(null);
+  const thread = useRef<ComponentRef<typeof View>>(null);
   const nodes = useRef(new Map<number, ComponentRef<typeof View>>());
   const pendingReads = useRef(new Set<number>());
   const revision = useRef(0);
   const revealPending = useRef(true);
+  const initialPageLoaded = useRef(false);
   const scrollEndPending = useRef(false);
+  const followLatest = useRef(false);
   const currentMessages = useRef(messages);
   currentMessages.current = messages;
   const callback = useRef(onUnreadChanged);
@@ -231,7 +236,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
     }).catch((cause) => {
       console.warn('Messages could not be loaded:', cause);
       if (current) { clearRevokedAccess(cause); setError(true); }
-    }).finally(() => { if (current) setLoading(false); });
+    }).finally(() => { if (current) { initialPageLoaded.current = true; setLoading(false); } });
     return () => { current = false; };
   }, [active, token, path, search, attempt, viewLatest]);
 
@@ -242,14 +247,38 @@ export default function MessageThread({ token, path, language, active, firstUnre
       if (scrollEndPending.current) {
         viewport.current?.scrollToEnd({ animated: false });
         scrollEndPending.current = false;
-      } else if (revealPending.current && firstUnread !== null && onReveal) {
-        viewport.current?.measureInWindow((_x, y, width, height) => {
-          if (width > 0 && height > 0) { revealPending.current = false; onReveal(y); }
-        });
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, loading, messages, firstUnread, onReveal]);
+  }, [active, loading, messages]);
+
+  useEffect(() => {
+    if (!active || loading || loadingEarlier || (bootstrapHistory.current && messages.length > 0 && older) || !initialPageLoaded.current ||
+        !revealPending.current || !onReveal) return;
+    let current = true;
+    const frame = requestAnimationFrame(() => {
+      thread.current?.measureInWindow((_x, y, width, height) => {
+        if (current && width > 0 && height > 0) {
+          revealPending.current = false;
+          onReveal(y + height, 'bottom');
+        }
+      });
+    });
+    return () => { current = false; cancelAnimationFrame(frame); };
+  }, [active, loading, loadingEarlier, messages, older, canWrite, onReveal]);
+
+  useEffect(() => {
+    if (!active || !keyboardVisible || !composerFocused || !onReveal) return;
+    let current = true;
+    const frame = requestAnimationFrame(() => {
+      thread.current?.measureInWindow((_x, y, width, height) => {
+        if (current && width > 0 && height > 0) onReveal(y + height, 'bottom');
+      });
+    });
+    return () => { current = false; cancelAnimationFrame(frame); };
+  }, [active, keyboardVisible, composerFocused, composerHeight, onReveal]);
+
+  useEffect(() => { if (search) followLatest.current = false; }, [search]);
 
   useEffect(() => {
     if (!active || loading) return;
@@ -431,7 +460,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
     </Pressable>;
   }
 
-  return <View style={styles.container}>
+  return <View ref={thread} collapsable={false} style={styles.container}>
     {heading ? <ConversationHeader {...heading} language={language} menuOpen={menu} onMenu={() => setMenu(!menu)} /> : null}
     {menu ? <MessageActions language={language} onClose={() => setMenu(false)} actions={[
       { label: t.searchAction, onPress: () => { setMenu(false); setShared(false); setShowSearch(true); } },
@@ -491,10 +520,16 @@ export default function MessageThread({ token, path, language, active, firstUnre
     {avatars.error ? <Text accessibilityRole="alert" style={styles.error}>{t.avatarError}</Text> : null}
     {loadingEarlier ? <ActivityIndicator accessibilityLabel={t.loading} color={theme.goldDark} /> : null}
     <ScrollView ref={viewport} style={styles.timeline} nestedScrollEnabled scrollEventThrottle={32}
+      keyboardShouldPersistTaps="handled"
+      onScrollBeginDrag={() => { followLatest.current = false; }}
+      onLayout={() => {
+        if (followLatest.current && !loading && initialPageLoaded.current) viewport.current?.scrollToEnd({ animated: false });
+      }}
       onScroll={(event) => {
         const next = event.nativeEvent.contentOffset.y;
         const upward = next < scrollOffset.current;
         scrollOffset.current = next;
+        if (upward && !loading && initialPageLoaded.current) followLatest.current = false;
         if (upward && next < 80) void loadEarlier();
       }} onContentSizeChange={(_width, height) => {
         contentHeight.current = height;
@@ -504,6 +539,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
           scrollOffset.current = next;
           viewport.current?.scrollTo({ y: next, animated: false });
         } else if (height > 0 && older && (bootstrapHistory.current || height < 420)) void loadEarlier();
+        if (followLatest.current && !loading && initialPageLoaded.current) viewport.current?.scrollToEnd({ animated: false });
       }}>
       {!loading && !error && !messages.length ? <Text style={styles.muted}>{search ? t.noResults : t.empty}</Text> : null}
       {messages.map((message, index) => <Fragment key={message.id}>
@@ -592,7 +628,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
       {reply ? <ReplyQuote language={language} name={reply.name || t.member.replace('{id}', String(reply.user_id))}
         text={reply.text} hasImage={reply.has_image} /> : null}
       {reply || edit !== null ? button(t.cancel, () => { setText(''); setReply(null); setEdit(null); setPhoto(null); }) : null}
-      <View style={messageStyles.composer}>
+      <View style={messageStyles.composer} onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
         {edit === null ? <Pressable accessibilityRole="button" accessibilityLabel={t.photo} disabled={busy || pickingPhoto}
           onPress={() => void choosePhoto()} style={messageStyles.composerButton}>
           <Text accessible={false} style={styles.composerIcon}>📎</Text>
@@ -601,6 +637,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
           {photo && edit === null ? <DraftPhoto image={photo} language={language} disabled={busy}
             onRemove={() => setPhoto(null)} /> : null}
           <TextInput accessibilityLabel={t.input} placeholder={t.input} value={text} onChangeText={setText}
+            onFocus={() => setComposerFocused(true)} onBlur={() => setComposerFocused(false)}
             multiline maxLength={5000} style={messageStyles.draftInput} />
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={edit === null ? t.send : t.save}
@@ -609,6 +646,11 @@ export default function MessageThread({ token, path, language, active, firstUnre
             const sending = edit === null;
             await groupRequest(token, path, edit === null ? 'POST' : 'PATCH',
               edit === null ? { text, reply_to: reply?.id ?? null, ...(photo ? { image: photo, rights_confirmed: true } : {}) } : { id: edit, text });
+            if (sending) {
+              revealPending.current = true;
+              initialPageLoaded.current = false;
+              followLatest.current = !search;
+            }
             if (sending && !search) setViewLatest(true);
             setText(''); setReply(null); setEdit(null); setPhoto(null);
           })} style={[messageStyles.composerButton, (busy || (!text.trim() && (edit !== null || !photo))) && styles.disabled]}>

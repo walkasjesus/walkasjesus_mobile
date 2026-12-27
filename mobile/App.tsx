@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import AccountPanel from './AccountPanel';
 import { SongSettingsProvider, useAccountSongSettings } from './SongSettings';
 import { VideoConsentProvider, VideoConsentSettings } from './VideoConsent';
+import KeyboardAwareView from './KeyboardAwareView';
+import { revealScrollPosition } from './scrollPosition';
 import { readSetting, writeSetting } from './deviceSettings';
 import BibleSelector, { bibleChoices, bibleNames } from './BibleSelector';
 import type { BiblePreference } from './BibleSelector';
@@ -243,6 +245,7 @@ export default function App() {
   const [useDyslexic, setUseDyslexic] = useState(false);
   const [bible, setBible] = useState<BiblePreference>(phoneLanguage === 'nl' ? 'openvertaling' : 'asv');
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const [keyboardVisible, setKeyboardVisible] = useState(Keyboard.isVisible());
   const [section, setSection] = useState<'steps' | 'groups' | 'messages' | 'calendar' | 'account'>('steps');
   const stepNotices = useStepNotices(sessionToken, foreground);
   const calendar = useCalendar(sessionToken, foreground, section === 'calendar');
@@ -264,6 +267,12 @@ export default function App() {
   const [unreadMessagesError, setUnreadMessagesError] = useState(false);
   const [groupStepStatus, setGroupStepStatus] = useState<{ token: string; value: GroupStepStatus } | null>(null);
   const [groupStatusLoading, setGroupStatusLoading] = useState(false);
+
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   useEffect(() => {
     if (!process.env.EXPO_PUBLIC_API_URL) return;
@@ -303,9 +312,11 @@ export default function App() {
   const [requestJump, setRequestJump] = useState(0);
   const groupsScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const groupsScrollY = useRef(0);
-  const revealMessageThread = useCallback((y: number) => {
+  const revealMessageThread = useCallback((y: number, alignment?: 'bottom') => {
     groupsScroll.current?.measureInWindow((_x, top, _width, height) => {
-      if (height > 0) groupsScroll.current?.scrollTo({ y: Math.max(0, groupsScrollY.current + y - top - 8), animated: true });
+      if (height > 0) groupsScroll.current?.scrollTo({
+        y: revealScrollPosition(groupsScrollY.current, y, top, height, alignment === 'bottom'), animated: true,
+      });
     });
   }, []);
   const measureMessageScreen = useCallback((callback: (top: number, bottom: number) => void) => {
@@ -844,6 +855,7 @@ export default function App() {
     <PrivateReplyNavigation.Provider value={sessionToken ? openPrivateReply : null}>
     <ReadableFontContext.Provider value={useDyslexic && dyslexicLoaded}>
     <SafeAreaView style={styles.safeArea}>
+    <KeyboardAwareView style={styles.keyboardArea}>
       <StatusBar style="light" />
       <OfflineNotice language={language} token={sessionToken} />
       {sessionToken && notificationSettings.error ? <Pressable accessibilityRole="button"
@@ -875,6 +887,7 @@ export default function App() {
         onClose={() => void acknowledgeWelcome()} />
       <FlatList
         style={[styles.page, (selectedStep || section !== 'steps') && styles.hidden]}
+        automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         onLayout={(event) => {
           const width = event.nativeEvent.layout.width;
           if (width > 0 && section === 'steps' && !selectedStep) setPageWidth(width);
@@ -971,6 +984,7 @@ export default function App() {
         }}
       />
       <ScrollView ref={groupsScroll} style={[styles.page, (selectedStep || section === 'steps') && styles.hidden]}
+        keyboardShouldPersistTaps="handled"
         onLayout={(event) => {
           const width = event.nativeEvent.layout.width;
           if (width > 0 && section !== 'steps' && !selectedStep) setPageWidth(width);
@@ -1017,7 +1031,7 @@ export default function App() {
           contextNotice={resolved && !resolved.treatment ? resolved.groupId === null ? messages.groupNeeded : messages.stepNotInGroup : undefined}
           contextActionLabel={messages.openGroups} onContextAction={() => navigate('groups')} />
       ) : null}
-      <View style={styles.bottomBar}>
+      <View style={[styles.bottomBar, keyboardVisible && (section === 'messages' || section === 'groups') && styles.hidden]}>
         {navigationItems.map((item) => {
           const disabled = (item.id === 'messages' || item.id === 'calendar') && !signedIn;
           const active = selectedStep ? item.id === 'steps' : item.id === section;
@@ -1069,6 +1083,7 @@ export default function App() {
           );
         })}
       </View>
+    </KeyboardAwareView>
     </SafeAreaView>
     </ReadableFontContext.Provider>
     </PrivateReplyNavigation.Provider>
@@ -1083,6 +1098,7 @@ const styles = StyleSheet.create({
   choice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   choiceLabel: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: theme.charcoal },
+  keyboardArea: { flex: 1 },
   notificationError: { padding: 8, backgroundColor: theme.surface },
   notificationErrorText: { color: theme.error },
   brand: { backgroundColor: theme.charcoal, paddingHorizontal: 20, paddingVertical: 14, alignSelf: 'center',

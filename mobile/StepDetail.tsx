@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { FlatList, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { groupReferences } from './catalog';
+import { boundedScrollPosition } from './scrollPosition';
 import type { Language, Step } from './catalog';
 import BibleSelector from './BibleSelector';
 import type { BiblePreference } from './BibleSelector';
@@ -148,6 +149,8 @@ export default function StepDetail({
   const menu = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef<Record<string, number>>({});
   const pendingJump = useRef<{ id: string; offset: number } | null>(null);
+  const contentHeight = useRef(0);
+  const viewportHeight = useRef(0);
   const summaryRevision = useRef(0);
 
   const token = preparation?.token;
@@ -235,26 +238,31 @@ export default function StepDetail({
       onChange={(selectedKeys, status) => void changeProgress(selectedKeys, status)} /> : null;
   }
 
+  function flushJump() {
+    const pending = pendingJump.current;
+    if (!pending || !contentHeight.current || !viewportHeight.current) return;
+    const position = positions.current[pending.id];
+    if (position === undefined) return;
+    pendingJump.current = null;
+    content.current?.scrollTo({
+      y: boundedScrollPosition(position + pending.offset, contentHeight.current, viewportHeight.current),
+      animated: true,
+    });
+  }
+
   function jump(id: string) {
     if (id === 'groupMedia' && groupMediaPending) {
+      pendingJump.current = null;
       setGroupMediaJump((value) => value + 1);
       return;
     }
-    const position = positions.current[id];
-    if (position === undefined) {
-      pendingJump.current = { id, offset: 0 };
-      return;
-    }
-    content.current?.scrollTo({ y: position, animated: true });
+    pendingJump.current = { id, offset: 0 };
+    flushJump();
   }
 
   function recordPosition(id: string, position: number) {
     positions.current[id] = position;
-    if (pendingJump.current?.id === id) {
-      const offset = pendingJump.current.offset;
-      pendingJump.current = null;
-      content.current?.scrollTo({ y: position + offset, animated: true });
-    }
+    if (pendingJump.current?.id === id) flushJump();
   }
 
   return (
@@ -284,7 +292,12 @@ export default function StepDetail({
           ))}
         </ScrollView>
       </View>
-      <ScrollView ref={content} style={styles.page} contentContainerStyle={[styles.content, narrow && styles.narrowContent]}>
+      {/* On iPad, tapping the section toolbar also triggers iOS's scroll-to-top gesture. */}
+      <ScrollView ref={content} style={styles.page} contentContainerStyle={[styles.content, narrow && styles.narrowContent]}
+        scrollsToTop={Platform.OS !== 'ios' || !Platform.isPad}
+        automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
+        onLayout={(event) => { viewportHeight.current = event.nativeEvent.layout.height; flushJump(); }}
+        onContentSizeChange={(_width, height) => { contentHeight.current = height; flushJump(); }}>
         <View style={styles.titleBox}>
           <Text style={[styles.title, fontsLoaded && styles.titleFont]} accessibilityRole="header">{step.title}</Text>
           {step.fallback ? <Text style={styles.fallback}>{t.fallback}</Text> : null}
@@ -406,12 +419,8 @@ export default function StepDetail({
               context={preparation} stepId={step.id} language={language} openLink={openLink} groupDrawing={groupImage} canWrite={progress.can_write}
               onPendingChange={setGroupMediaPending} jumpRequest={groupMediaJump}
               onJumpToOffset={(offset) => {
-                const position = positions.current.groupMedia;
-                if (position === undefined) {
-                  pendingJump.current = { id: 'groupMedia', offset };
-                } else {
-                  content.current?.scrollTo({ y: position + offset, animated: true });
-                }
+                pendingJump.current = { id: 'groupMedia', offset };
+                flushJump();
               }} />
           </View>
         ) : null}

@@ -13,6 +13,7 @@ import CalendarMonth from './CalendarMonth';
 import CalendarPlanner from './CalendarPlanner';
 import type { CalendarPlan } from './CalendarPlanner';
 import { CornerBadge } from './StatusIndicators';
+import KeyboardAwareView from './KeyboardAwareView';
 
 const copy = {
   en: {
@@ -221,10 +222,10 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
     </> : null}
     <Modal visible={opened !== null || plan !== null || choosingDay} transparent animationType="fade" onRequestClose={close}
       onShow={() => dialogScroll.current?.scrollTo({ y: 0, animated: false })}>
-      <View style={styles.overlay}>
+      <KeyboardAwareView style={styles.overlay}>
         <View style={styles.dialog} accessibilityViewIsModal>
           <Button label={t.close} action={close} disabled={busy} />
-          <ScrollView ref={dialogScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dialogContent}>
+          <ScrollView ref={dialogScroll} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dialogContent}>
             {busy ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
             {choosingDay && selectedDay ? <View style={styles.card}>
               <Text accessibilityRole="header" style={styles.subheading}>{new Intl.DateTimeFormat(language, { dateStyle: 'full', timeZone: 'UTC' })
@@ -282,7 +283,7 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
             }) : null}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAwareView>
     </Modal>
   </View>;
 }

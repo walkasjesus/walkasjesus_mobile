@@ -6,6 +6,7 @@ import type { Discussion, InteractionContext } from './mediaInteractions';
 import Avatar, { useAvatars } from './Avatar';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
+import KeyboardAwareView from './KeyboardAwareView';
 import { MessageActions } from './MessagePresentation';
 import FeedbackDialog from './FeedbackDialog';
 import { interactionStyles } from './interactionStyles';
@@ -89,14 +90,14 @@ export default function GroupQuestions({ context, language, revision, unread, on
       ...(actions.can_delete && !offline.offline ? [{ label: t.remove, onPress: () => { setDeleteId(actions.id); setActions(null); } }] : []),
     ]} /> : null}
     <Modal visible={editing !== null} transparent onRequestClose={() => { if (!busy) setEditing(null); }}>
-      <View style={styles.backdrop}><View style={styles.editor}>
+      <KeyboardAwareView style={styles.backdrop}><View style={styles.editor}>
         <TextInput value={text} onChangeText={setText} accessibilityLabel={t.input} maxLength={256} multiline style={styles.input} />
         {error ? <Text accessibilityRole="alert" style={styles.error}>{language === 'nl' ? 'Opslaan mislukt. Probeer opnieuw.' : 'Saving failed. Try again.'}</Text> : null}
         <Pressable accessibilityRole="button" disabled={busy || !text.trim()} style={interactionStyles.bar}
           onPress={() => { if (editing) void change(editing.id, 'PATCH'); }}><Text>{t.save}</Text></Pressable>
         <Pressable accessibilityRole="button" disabled={busy} style={interactionStyles.bar}
           onPress={() => setEditing(null)}><Text>{t.cancel}</Text></Pressable>
-      </View></View>
+      </View></KeyboardAwareView>
     </Modal>
     <FeedbackDialog language={language} message={deleteId !== null ? t.confirm : ''}
       onClose={() => { if (!busy) setDeleteId(null); }}

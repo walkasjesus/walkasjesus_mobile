@@ -73,7 +73,7 @@ type Props = {
   token: string; groupId: number; language: Language; leader: boolean; treatments: Treatment[]; active: boolean;
   onUnreadChanged?: () => void;
   onThreadChange?: (open: boolean) => void;
-  onRevealThread?: (y: number) => void;
+  onRevealThread?: (y: number, alignment?: 'bottom') => void;
   onMeasureScreen: (callback: (top: number, bottom: number) => void) => void;
 };
 

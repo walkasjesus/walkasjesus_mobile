@@ -6,6 +6,7 @@ import { grantPage, privacyJobs } from './privacyData';
 import { useOffline } from './useOffline';
 import { Text, TextInput } from './ReadableText';
 import FeedbackDialog from './FeedbackDialog';
+import KeyboardAwareView from './KeyboardAwareView';
 import { interactionStyles } from './interactionStyles';
 import { theme } from './theme';
 
@@ -75,7 +76,8 @@ export default function PrivacyAdministration({ token, language }: { token: stri
   return <>
     {button(t.open, () => setOpen(true))}
     <Modal visible={open} animationType="slide" onRequestClose={() => { if (!busy) setOpen(false); }}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareView style={styles.keyboardArea}>
+      <ScrollView contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={styles.heading}>{t.open}</Text>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => setOpen(false)} style={interactionStyles.bar}><Text>{t.close}</Text></Pressable>
         {busy ? <Text>{t.loading}</Text> : null}
@@ -115,12 +117,14 @@ export default function PrivacyAdministration({ token, language }: { token: stri
           {button(t.retry, () => void run(async () => { await apiRequest(token, 'admin/privacy-jobs/', 'POST', { id: job.id }); }))}
         </View>)}
       </ScrollView>
+      </KeyboardAwareView>
       <FeedbackDialog language={language} message={confirmation?.message ?? ''} onClose={() => { if (!busy) setConfirmation(null); }}
         onConfirm={() => { if (confirmation && !busy) { const action = confirmation.action; setConfirmation(null); void run(action); } }} />
     </Modal>
   </>;
 }
 const styles = StyleSheet.create({
+  keyboardArea: { flex: 1 },
   content: { padding: 20, paddingTop: 44, gap: 12, maxWidth: 720, width: '100%', alignSelf: 'center', backgroundColor: theme.surface },
   heading: { color: theme.heading, fontSize: 20, fontWeight: '700' }, error: { color: theme.error },
   card: { borderWidth: 1, borderColor: theme.line, borderRadius: 8, padding: 10, gap: 6 },

@@ -29,7 +29,7 @@ const copy = {
 type Props = {
   token: string; groupId: number | null; language: Language; active: boolean;
   navigationLoading: boolean; navigationError: boolean; onRetryNavigation: () => void;
-  onOpenGroups: () => void; onUnreadChanged: () => void; onRevealMessageThread: (y: number) => void;
+  onOpenGroups: () => void; onUnreadChanged: () => void; onRevealMessageThread: (y: number, alignment?: 'bottom') => void;
   unreadCounts: { channels: number; private: number } | null;
   replyRequest: PrivateReplyRequest | null; onReplyHandled: (request: PrivateReplyRequest) => void;
   onMeasureMessageScreen: (callback: (top: number, bottom: number) => void) => void;
