@@ -232,6 +232,17 @@ TERMS[CURRENT_TERMS]['nl']['sections'].append((
     'Je kunt vóór accountverwijdering een kopie aanvragen van je nu toegankelijke gesprekken, persoonlijke notities en behandelde stappen. Verwijderde berichten zijn uitgesloten. TXT bevat geen afbeeldingen; PDF bevat toegankelijke foto’s. De appserver maakt het bestand zonder het aan de offlinecache toe te voegen. Op een toestel gebruikt delen een tijdelijk bestand dat de app daarna en bij de volgende start probeert te verwijderen. Kopieën die je opslaat of deelt en kopieën van ontvangers kunnen niet op afstand worden gewist. Exports kunnen gegevens van anderen bevatten: bewaar ze veilig en respecteer hun privacy. Zeer grote exports of tekst die PDF niet ondersteunt kunnen TXT of hulp van de beheerder vereisen.',
 ))
 
+TERMS['2026-12-27-draft-16'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-27-draft-16'
+TERMS[CURRENT_TERMS]['en']['sections'].append((
+    'Date poll comments',
+    'Your optional comment on a date is visible with your answer to current group members. You can change or clear it while the poll is open. Your answers and comments in current groups are included in your personal export and removed when your account is deleted. Do not include sensitive information.',
+))
+TERMS[CURRENT_TERMS]['nl']['sections'].append((
+    'Opmerkingen bij datumpolls',
+    'Je optionele opmerking bij een datum is samen met je antwoord zichtbaar voor huidige groepsleden. Je kunt haar wijzigen of wissen zolang de poll openstaat. Je antwoorden en opmerkingen in huidige groepen staan in je persoonlijke export en worden verwijderd bij accountverwijdering. Vermeld geen gevoelige informatie.',
+))
+
 
 def terms_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'

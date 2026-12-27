@@ -2,7 +2,7 @@ from datetime import UTC, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -105,6 +105,7 @@ class AnswerSerializer(serializers.Serializer):
     answer = serializers.ChoiceField(choices=('yes', 'maybe', 'no'))
     option_id = serializers.IntegerField(min_value=1, required=False)
     through = serializers.IntegerField(min_value=1, required=False)
+    comment = serializers.CharField(max_length=250, allow_blank=True, required=False, trim_whitespace=False)
 
 
 class PollAnswerSerializer(serializers.Serializer):
@@ -139,9 +140,10 @@ def entries_for(user):
 def entry_data(entry, user):
     members = {member.user_id for member in entry.group.memberships.all()}
 
-    def answers(items):
+    def answers(items, *, comments=False):
         return [
-            {'user_id': item.user_id, 'name': item.user.first_name or '—', 'answer': item.answer}
+            {'user_id': item.user_id, 'name': item.user.first_name or '—', 'answer': item.answer,
+             **({'comment': item.comment} if comments and item.comment else {})}
             for item in items if item.user_id in members and item.user.is_active
         ]
 
@@ -159,7 +161,7 @@ def entry_data(entry, user):
         }.values()),
         'attendance': answers(entry.attendance.all()),
         'options': [
-            {'id': option.id, 'starts_at': option.starts_at, 'ends_at': option.ends_at, 'votes': answers(option.votes.all())}
+            {'id': option.id, 'starts_at': option.starts_at, 'ends_at': option.ends_at, 'votes': answers(option.votes.all(), comments=True)}
             for option in entry.options.all()
         ],
         'unread': len(notices), 'through': max((notice.id for notice in notices), default=None),
@@ -169,6 +171,18 @@ def entry_data(entry, user):
 def notify(entry, actor):
     recipients = Membership.objects.filter(group=entry.group, ended_at__isnull=True).exclude(user=actor).values_list('user_id', flat=True).distinct()
     CalendarNotice.objects.bulk_create([CalendarNotice(entry=entry, recipient_id=user_id) for user_id in recipients])
+
+
+def attention_poll_count(user):
+    active = Membership.objects.filter(user=user, ended_at__isnull=True)
+    leaders = active.filter(group_id=OuterRef('group_id'), leader=True)
+    votes = CalendarVote.objects.filter(option_id=OuterRef('pk'), user=user)
+    missing = CalendarOption.objects.filter(entry_id=OuterRef('pk')).annotate(voted=Exists(votes)).filter(voted=False)
+    return CalendarEntry.objects.filter(
+        group_id__in=active.values('group_id'), kind='poll', cancelled=False,
+    ).annotate(is_leader=Exists(leaders), has_missing=Exists(missing)).filter(
+        Q(is_leader=True) | Q(has_missing=True),
+    ).count()
 
 
 def planned_occurrences(data, slots, count, interval):
@@ -204,14 +218,16 @@ class CalendarView(APIView):
 
     def get(self, request):
         enabled = not NotificationPreferences.objects.filter(user=request.user, calendar=False).exists()
+        poll_attention = attention_poll_count(request.user) if enabled else 0
         if request.query_params.get('summary') == '1':
             active = Membership.objects.filter(user=request.user, ended_at__isnull=True).values('group_id')
             unread = CalendarNotice.objects.filter(
                 recipient=request.user, read_at__isnull=True, entry__group_id__in=active,
             ).count() if enabled else 0
-            return no_store(Response({'unread': unread}))
+            return no_store(Response({'unread': unread, 'poll_attention': poll_attention}))
         entries = [entry_data(entry, request.user) for entry in entries_for(request.user)]
-        return no_store(Response({'entries': entries, 'unread': sum(entry['unread'] for entry in entries) if enabled else 0}))
+        return no_store(Response({'entries': entries, 'unread': sum(entry['unread'] for entry in entries) if enabled else 0,
+                                  'poll_attention': poll_attention}))
 
 
 class GroupCalendarView(APIView):
@@ -337,13 +353,15 @@ class CalendarAnswerView(CalendarEntryView):
                 raise serializers.ValidationError('Answer all dates from this poll.')
             for answer in data['answers']:
                 CalendarVote.objects.update_or_create(
-                    option_id=answer['option_id'], user=request.user, defaults={'answer': answer['answer']},
+                    option_id=answer['option_id'], user=request.user,
+                    defaults={'answer': answer['answer'], **({'comment': answer['comment']} if 'comment' in answer else {})},
                 )
         elif entry.kind == 'poll':
             option = get_object_or_404(CalendarOption, entry=entry, pk=data.get('option_id'))
-            CalendarVote.objects.update_or_create(option=option, user=request.user, defaults={'answer': data['answer']})
+            CalendarVote.objects.update_or_create(option=option, user=request.user,
+                defaults={'answer': data['answer'], **({'comment': data['comment']} if 'comment' in data else {})})
         else:
-            if 'option_id' in data:
+            if 'option_id' in data or 'comment' in data:
                 raise serializers.ValidationError('This poll is already an event.')
             CalendarAttendance.objects.update_or_create(entry=entry, user=request.user, defaults={'answer': data['answer']})
         if 'through' in data:

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Language, Step } from './catalog';
-import { calendarDate, calendarEntriesOnDay, calendarFile, calendarStep, parseCalendarEntry, pollNeedsAnswer } from './calendar';
+import { calendarDate, calendarEntriesOnDay, calendarFile, calendarStep, createPollSaveQueue, openCalendarPolls, parseCalendarEntry, pollNeedsAnswer } from './calendar';
 import type { CalendarAnswer, CalendarData, CalendarEntry } from './calendar';
 import { GroupRequestError, groupRequest, parseGroups } from './groups';
 import type { Group } from './groups';
@@ -32,9 +32,13 @@ const copy = {
     permission: 'Calendar access was not allowed. You can enable it in your phone settings.',
     conflict: 'This poll or planning request has already changed. Check the refreshed calendar.',
     unavailable: 'This item is no longer available, or you no longer have access to this group.',
+    unsavedLost: 'The poll is no longer available. Your unsaved comment could not be kept.',
     past: 'Past meetings', upcoming: 'Upcoming', showPast: 'Show cancelled meetings', hidePast: 'Hide cancelled meetings',
     dayEmpty: 'Nothing planned on this day.', newEvent: 'New meeting', newPoll: 'New date poll',
     pendingPolls: 'Date polls waiting for your answers', openPolls: 'Open date polls', chooseDate: 'Confirm a date',
+    pollHelp: 'Choose Yes, Maybe or No for each date. Your answers are saved automatically. Current group members can see your optional comments.',
+    pollPending: 'Not fully answered', pollDone: 'Answered', pollDetails: 'Manage this poll', backToPolls: 'Back to polls',
+    noPolls: 'There are no open polls.',
   },
   nl: {
     title: 'Agenda', help: 'Plan een ontmoeting of prik samen een datum. Alle huidige groepsleden kunnen de agenda beheren.',
@@ -51,9 +55,13 @@ const copy = {
     permission: 'Agendatoegang is niet toegestaan. Je kunt dit inschakelen in de instellingen van je telefoon.',
     conflict: 'Deze poll of planning is al gewijzigd. Controleer de vernieuwde agenda.',
     unavailable: 'Dit item is niet meer beschikbaar, of je hebt geen toegang meer tot deze groep.',
+    unsavedLost: 'De poll is niet meer beschikbaar. Je niet-opgeslagen opmerking kon niet worden bewaard.',
     past: 'Eerdere afspraken', upcoming: 'Binnenkort', showPast: 'Geannuleerde afspraken tonen', hidePast: 'Geannuleerde afspraken verbergen',
     dayEmpty: 'Er staat nog niets gepland op deze dag.', newEvent: 'Nieuwe afspraak', newPoll: 'Nieuwe datumpoll',
     pendingPolls: 'Datumpolls die je nog moet invullen', openPolls: 'Open datumpolls', chooseDate: 'Een datum vastleggen',
+    pollHelp: 'Kies voor elke datum Ja, Misschien of Nee. Je antwoorden worden automatisch opgeslagen. Huidige groepsleden kunnen je optionele opmerkingen zien.',
+    pollPending: 'Nog niet volledig ingevuld', pollDone: 'Ingevuld', pollDetails: 'Deze poll beheren', backToPolls: 'Terug naar datumpolls',
+    noPolls: 'Er zijn geen open datumpolls.',
   },
 } as const;
 class CalendarPermissionError extends Error {}
@@ -79,14 +87,18 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
   const [groupError, setGroupError] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const dirtyPolls = useRef(new Set<string>());
+  const [pollDirty, setPollDirty] = useState(false);
+  const pollQueue = useRef(createPollSaveQueue());
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [message, setMessage] = useState<'' | 'error' | 'done' | 'invalid' | 'downloaded' | 'exportOpened' | 'permission' | 'conflict' | 'unavailable'>('');
+  const [message, setMessage] = useState<'' | 'error' | 'done' | 'invalid' | 'downloaded' | 'exportOpened' | 'permission' | 'conflict' | 'unavailable' | 'unsavedLost'>('');
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [month, setMonth] = useState(() => calendarDate(new Date().toISOString(), zone).slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [choosingDay, setChoosingDay] = useState(false);
   const [opened, setOpened] = useState<number | null>(null);
+  const [pollOverview, setPollOverview] = useState<'all' | 'group' | null>(null);
   const [plan, setPlan] = useState<CalendarPlan | null>(null);
   const dialogScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [confirmOption, setConfirmOption] = useState<{ entry: number; option: number } | null>(null);
@@ -130,7 +142,7 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
   }
   const path = (entry: CalendarEntry) => `groups/${entry.group_id}/calendar/${entry.id}/`;
   function begin(entry: CalendarEntry | null, kind: 'event' | 'poll' = 'event') {
-    setPlan({ entry, day: selectedDay, kind }); setChoosingDay(false); setOpened(null); setMessage('');
+    setPlan({ entry, day: selectedDay, kind }); setChoosingDay(false); setOpened(null); setPollOverview(null); setMessage('');
   }
   async function save(body: object) {
     if (groupId === null || !plan) return;
@@ -148,6 +160,24 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
     void perform(async () => { await groupRequest(token, path(entry) + 'answer/', 'POST',
       { answer: value, ...(optionId === undefined ? {} : { option_id: optionId }),
         ...(entry.through === null ? {} : { through: entry.through }) }); });
+  }
+  function setPollOptionDirty(key: string, dirty: boolean, lost = false) {
+    if (dirty) dirtyPolls.current.add(key); else dirtyPolls.current.delete(key);
+    if (mounted.current) {
+      setPollDirty(dirtyPolls.current.size > 0);
+      if (lost) setMessage('unsavedLost');
+    }
+  }
+  function savePoll(entry: CalendarEntry, vote: { option_id: number; answer: CalendarAnswer['answer']; comment?: string }) {
+    return pollQueue.current(() => perform(async () => {
+      const saved = parseCalendarEntry(await groupRequest(token, path(entry) + 'answer/', 'POST', {
+        ...vote, ...(entry.through === null ? {} : { through: entry.through }),
+      }));
+      const actual = saved.options.find((option) => option.id === vote.option_id)?.votes.find((item) => item.user_id === saved.viewer_id);
+      if (!actual || actual.answer !== vote.answer || (vote.comment !== undefined && (actual.comment ?? '') !== vote.comment)) {
+        throw new Error('The server did not save the poll answer or comment');
+      }
+    }));
   }
   function open(entry: CalendarEntry) {
     setGroupId(entry.group_id);
@@ -190,17 +220,20 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
     .map((entry) => preferences?.calendar ? entry : { ...entry, unread: 0 }), [data, groupId, showPast, preferences?.calendar]);
   const dayEntries = selectedDay ? calendarEntriesOnDay(entries, selectedDay, zone) : [];
   const group = groups?.find((item) => item.id === groupId);
-  const failure = ['error', 'invalid', 'permission', 'conflict', 'unavailable'].includes(message) ? t[message || 'error'] : '';
+  const allPolls = useMemo(() => openCalendarPolls(data?.entries ?? []), [data]);
+  const groupPolls = useMemo(() => groupId === null ? [] : openCalendarPolls(data?.entries ?? [], groupId), [data, groupId]);
+  const pendingCount = allPolls.filter(pollNeedsAnswer).length;
+  const failure = ['error', 'invalid', 'permission', 'conflict', 'unavailable', 'unsavedLost'].includes(message) ? t[message || 'error'] : '';
   const dateTime = (value: string) => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(new Date(value));
-  const close = () => { if (!busy) { setPlan(null); setChoosingDay(false); setOpened(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); } };
-  useEffect(() => { dialogScroll.current?.scrollTo({ y: 0, animated: false }); }, [plan, opened, choosingDay, failure]);
+  const close = () => { if (!pending.current && !dirtyPolls.current.size) { setPlan(null); setChoosingDay(false); setOpened(null); setPollOverview(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); } };
+  useEffect(() => { dialogScroll.current?.scrollTo({ y: 0, animated: false }); }, [plan, opened, choosingDay, pollOverview, failure]);
 
   return <View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>{t.title}</Text>
     <Text style={styles.help}>{t.help}</Text>
     {busy ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
-    {message ? <Text accessibilityRole={['error', 'invalid', 'permission', 'conflict', 'unavailable'].includes(message) ? 'alert' : 'status'}
-      style={['error', 'invalid', 'permission', 'conflict', 'unavailable'].includes(message) ? styles.error : styles.help}>{t[message]}</Text> : null}
+    {message ? <Text accessibilityRole={failure ? 'alert' : 'status'}
+      style={failure ? styles.error : styles.help}>{t[message]}</Text> : null}
     {error || groupError ? <View><Text accessibilityRole="alert" style={styles.error}>{t.error}</Text>
       <Button label={t.retry} action={() => { refresh(); setGroupAttempt((value) => value + 1); }} /></View> : null}
     {(!data || !groups) && !error && !groupError ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
@@ -209,16 +242,14 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
     <View style={styles.row}>{groups?.map((group) => <Button key={group.id} label={`${group.name}${
       preferences?.calendar && data ? ` (${data.entries.filter((entry) => entry.group_id === group.id).reduce((sum, entry) => sum + entry.unread, 0)})` : ''}`}
       selected={group.id === groupId} disabled={busy || plan !== null} action={() => { setGroupId(group.id); setMessage(''); setSelectedDay(null); setOpened(null); }} />)}</View>
-    {!error && !groupError && data?.entries.some(pollNeedsAnswer) ? <View style={[styles.card, styles.pollNotice]}>
-      <Text accessibilityRole="header" style={styles.label}>{t.pendingPolls}</Text>
-      {data.entries.filter(pollNeedsAnswer).map((entry) => <Button key={entry.id}
-        label={`${entry.group_name} · ${entry.title}`} disabled={busy} action={() => open(entry)} />)}
+    {!error && !groupError && pendingCount ? <View style={[styles.card, styles.pollNotice]}>
+      <Button label={`${t.pendingPolls} (${pendingCount})`} disabled={busy}
+        action={() => { setPollOverview('all'); setMessage(''); }} />
     </View> : null}
     {groupId !== null && !error && !groupError ? <>
-      {entries.some((entry) => entry.kind === 'poll' && !entry.cancelled && !pollNeedsAnswer(entry)) ? <View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.label}>{t.openPolls}</Text>
-        {entries.filter((entry) => entry.kind === 'poll' && !entry.cancelled && !pollNeedsAnswer(entry)).map((entry) =>
-          <Button key={entry.id} label={entry.title} disabled={busy} action={() => open(entry)} />)}
+      {groupPolls.length ? <View style={styles.card}>
+        <Button label={`${t.openPolls} (${groupPolls.length})`} disabled={busy}
+          action={() => { setPollOverview('group'); setMessage(''); }} />
       </View> : null}
       <CalendarMonth language={language} month={month} selected={selectedDay} timezone={zone}
         entries={entries}
@@ -234,11 +265,13 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
       <Button label={t.create} action={() => begin(null)} disabled={busy} />
       <Button label={showPast ? t.hidePast : t.showPast} action={() => setShowPast((value) => !value)} />
     </> : null}
-    <Modal visible={opened !== null || plan !== null || choosingDay} transparent animationType="fade" onRequestClose={close}
+    <Modal visible={opened !== null || plan !== null || choosingDay || pollOverview !== null} transparent animationType="fade" onRequestClose={close}
       onShow={() => dialogScroll.current?.scrollTo({ y: 0, animated: false })}>
       <KeyboardAwareView style={styles.overlay}>
         <View style={styles.dialog} accessibilityViewIsModal>
-          <Button label={t.close} action={close} disabled={busy} />
+          <Button label={t.close} action={close} disabled={busy || pollDirty} />
+          {pollOverview && opened !== null ? <Button label={t.backToPolls} disabled={busy || pollDirty}
+            action={() => { setOpened(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); }} /> : null}
           <ScrollView ref={dialogScroll} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dialogContent}>
             {busy ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
             {choosingDay && selectedDay ? <View style={styles.card}>
@@ -255,9 +288,24 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
               busy={busy} error={failure} onSave={save} onClose={close} /> : null}
             {failure && !plan ? <Text accessibilityRole="alert" style={styles.error}>{failure}</Text> : null}
             {message && !failure && !plan ? <Text accessibilityRole="status" style={styles.help}>{t[message]}</Text> : null}
-            {opened !== null && (error || !visible.some((entry) => entry.id === opened)) ?
+            {pollOverview ? <View style={[styles.pollList, opened !== null && styles.hidden]}>
+              <Text accessibilityRole="header" style={styles.subheading}>{pollOverview === 'all' ? t.pendingPolls : t.openPolls}</Text>
+              <Text style={styles.help}>{t.pollHelp}</Text>
+              {(pollOverview === 'all' ? allPolls : groupPolls).map((entry) => {
+                const pending = pollNeedsAnswer(entry);
+                return <View key={entry.id} style={[styles.card, pending ? styles.pollPending : styles.pollDone]}>
+                  <Text accessibilityRole="header" style={styles.label}>{entry.group_name} · {entry.title}</Text>
+                  <Text style={styles.label}>{pending ? t.pollPending : t.pollDone}</Text>
+                  <CalendarPoll entry={entry} language={language} busy={busy} compact
+                    onSave={(vote) => savePoll(entry, vote)} onDirty={setPollOptionDirty} />
+                  <Button label={t.pollDetails} disabled={busy || pollDirty} action={() => open(entry)} />
+                </View>;
+              })}
+              {!(pollOverview === 'all' ? allPolls : groupPolls).length ? <Text>{t.noPolls}</Text> : null}
+            </View> : null}
+            {opened !== null && !visible.some((entry) => entry.id === opened) ?
               <Text accessibilityRole="alert" style={styles.error}>{t.unavailable}</Text> : null}
-            {!error ? visible.filter((entry) => entry.id === opened).map((entry) => {
+            {visible.filter((entry) => entry.id === opened).map((entry) => {
         const selectedStep = calendarStep(entry, language);
         return <View key={entry.id} style={styles.card}>
           <Text style={styles.help}>{entry.cancelled ? t.cancelled : entry.kind === 'poll' ? t.poll : past(entry) ? t.past : t.upcoming}</Text>
@@ -277,28 +325,24 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
               <Button label={t.edit} disabled={busy} action={() => begin(entry)} /></View>
           </> : null}
           {entry.kind === 'poll' ? <CalendarPoll key={entry.id} entry={entry} language={language} busy={busy}
-            onSave={(answers) => perform(async () => {
-              parseCalendarEntry(await groupRequest(token, path(entry) + 'answer/', 'POST', {
-                answers, ...(entry.through === null ? {} : { through: entry.through }),
-              }));
-            })} /> : null}
+            onSave={(vote) => savePoll(entry, vote)} onDirty={setPollOptionDirty} /> : null}
           {entry.kind === 'poll' && !entry.cancelled ? <>
             <Text style={styles.label}>{t.chooseDate}</Text>
             {entry.options.map((option) => <View key={option.id} style={styles.slot}>
-              <Button label={`${t.confirm}: ${dateTime(option.starts_at)}`} disabled={busy}
+              <Button label={`${t.confirm}: ${dateTime(option.starts_at)}`} disabled={busy || pollDirty}
                 action={() => setConfirmOption({ entry: entry.id, option: option.id })} />
               {confirmOption?.entry === entry.id && confirmOption.option === option.id ? <View style={styles.slot}>
                 <Text>{t.confirmHelp}</Text><View style={styles.row}>
-                  <Button label={t.confirmAction} disabled={busy} action={() => action(entry, { action: 'confirm', option_id: option.id })} />
+                  <Button label={t.confirmAction} disabled={busy || pollDirty} action={() => action(entry, { action: 'confirm', option_id: option.id })} />
                   <Button label={t.close} disabled={busy} action={() => setConfirmOption(null)} />
                 </View></View> : null}
           </View>)}</> : null}
-          {!entry.cancelled ? <Button label={t.cancel} disabled={busy} action={() => setCancelEntry(entry.id)} /> : null}
+          {!entry.cancelled ? <Button label={t.cancel} disabled={busy || pollDirty} action={() => setCancelEntry(entry.id)} /> : null}
           {cancelEntry === entry.id ? <View style={styles.slot}><Text>{t.cancelConfirm}</Text>
-            <View style={styles.row}><Button label={t.confirmCancel} disabled={busy} action={() => action(entry, { action: 'cancel' })} />
+            <View style={styles.row}><Button label={t.confirmCancel} disabled={busy || pollDirty} action={() => action(entry, { action: 'cancel' })} />
               <Button label={t.close} disabled={busy} action={() => setCancelEntry(null)} /></View></View> : null}
         </View>;
-            }) : null}
+            })}
           </ScrollView>
         </View>
       </KeyboardAwareView>
@@ -316,6 +360,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   card: { position: 'relative', padding: 14, gap: 10, backgroundColor: theme.surface, borderRadius: 12, borderWidth: 1, borderColor: theme.line },
   pollNotice: { backgroundColor: theme.softGold, borderColor: theme.goldDark },
+  pollList: { gap: 12 },
+  hidden: { display: 'none' },
+  pollPending: { backgroundColor: '#fffaf1', borderColor: '#d9bb78' },
+  pollDone: { backgroundColor: '#f4faf5', borderColor: '#a7c3ad' },
   slot: { paddingTop: 10, gap: 8, borderTopWidth: 1, borderTopColor: theme.line },
   button: { minHeight: 44, paddingVertical: 9, paddingHorizontal: 13, borderRadius: 7, borderWidth: 1,
     borderColor: theme.goldDark, backgroundColor: theme.surface, justifyContent: 'center', maxWidth: '100%' },

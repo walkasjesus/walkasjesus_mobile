@@ -1,7 +1,7 @@
 import type { Language } from './catalog';
 import type { Group } from './groups';
 
-export type CalendarAnswer = { user_id: number; name: string; answer: 'yes' | 'maybe' | 'no' };
+export type CalendarAnswer = { user_id: number; name: string; answer: 'yes' | 'maybe' | 'no'; comment?: string };
 export type CalendarSlot = { id: number; starts_at: string; ends_at: string; votes: CalendarAnswer[] };
 export type CalendarEntry = {
   id: number; group_id: number; group_name: string; title: string; location: string; timezone: string;
@@ -25,9 +25,28 @@ function answers(value: unknown): CalendarAnswer[] {
   if (!Array.isArray(value)) throw new Error('Invalid calendar answers');
   return value.map((item: unknown) => {
     if (!object(item) || !integer(item.user_id) || typeof item.name !== 'string' ||
-        (item.answer !== 'yes' && item.answer !== 'maybe' && item.answer !== 'no')) throw new Error('Invalid calendar answer');
-    return { user_id: item.user_id, name: item.name, answer: item.answer };
+        (item.answer !== 'yes' && item.answer !== 'maybe' && item.answer !== 'no') ||
+        (item.comment !== undefined && (typeof item.comment !== 'string' || Array.from(item.comment).length > 250))) {
+      throw new Error('Invalid calendar answer');
+    }
+    return { user_id: item.user_id, name: item.name, answer: item.answer, ...(item.comment === undefined ? {} : { comment: item.comment }) };
   });
+}
+export function calendarPollAttention(value: unknown): number | null {
+  if (!object(value)) throw new Error('Invalid calendar response');
+  if (value.poll_attention === undefined) return null;
+  if (typeof value.poll_attention !== 'number' || !Number.isSafeInteger(value.poll_attention) || value.poll_attention < 0) {
+    throw new Error('Invalid calendar poll notification count');
+  }
+  return value.poll_attention;
+}
+export function createPollSaveQueue() {
+  let previous: Promise<void> = Promise.resolve();
+  return function enqueue<T>(action: () => Promise<T>): Promise<T> {
+    const result = previous.then(action);
+    previous = result.then(() => undefined, () => undefined);
+    return result;
+  };
 }
 export function parseCalendarEntry(value: unknown): CalendarEntry {
   if (!object(value) || !integer(value.id) || !integer(value.group_id) || typeof value.group_name !== 'string' ||
@@ -88,6 +107,13 @@ export function pollResponses(entry: CalendarEntry) {
 export function pollNeedsAnswer(entry: CalendarEntry) {
   return entry.kind === 'poll' && !entry.cancelled &&
     (entry.viewer_id === null || entry.options.some((option) => !option.votes.some((vote) => vote.user_id === entry.viewer_id)));
+}
+
+export function openCalendarPolls(entries: CalendarEntry[], groupId?: number): CalendarEntry[] {
+  return entries.filter((entry) => entry.kind === 'poll' && !entry.cancelled &&
+    (groupId === undefined || entry.group_id === groupId))
+    .sort((a, b) => Math.min(...a.options.map((option) => Date.parse(option.starts_at))) -
+      Math.min(...b.options.map((option) => Date.parse(option.starts_at))) || a.id - b.id);
 }
 export function parseCalendar(value: unknown): CalendarData {
   if (!object(value) || !Array.isArray(value.entries) || typeof value.unread !== 'number' ||

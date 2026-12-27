@@ -40,7 +40,7 @@ COPY = {
         'private_setting': 'Private messages from non-members', 'songs': 'Preferred music service',
         'notifications': 'Notifications', 'submissions': 'My submitted questions',
         'font_notice': 'PDF fonts: Kalam, Copyright 2014 Indian Type Foundry; Noto Emoji, Copyright 2013 Google LLC. SIL Open Font License 1.1: https://openfontlicense.org/open-font-license-official-text/',
-        'question': 'Question', 'comment': 'Comment',
+        'question': 'Question', 'comment': 'Comment', 'maybe': 'Maybe', 'poll_answers': 'My date poll answers',
     },
     'nl': {
         'title': 'Persoonlijke export', 'account': 'Account', 'name': 'Naam', 'email': 'E-mailadres', 'phone': 'Telefoon',
@@ -51,7 +51,7 @@ COPY = {
         'private_setting': 'Privéberichten van niet-groepsleden', 'songs': 'Voorkeursdienst voor muziek',
         'notifications': 'Meldingen', 'submissions': 'Mijn ingestuurde vragen',
         'font_notice': 'PDF-lettertypen: Kalam, Copyright 2014 Indian Type Foundry; Noto Emoji, Copyright 2013 Google LLC. SIL Open Font License 1.1: https://openfontlicense.org/open-font-license-official-text/',
-        'question': 'Vraag', 'comment': 'Reactie',
+        'question': 'Vraag', 'comment': 'Reactie', 'maybe': 'Misschien', 'poll_answers': 'Mijn antwoorden op datumpolls',
     },
 }
 
@@ -170,6 +170,14 @@ def collect_export(user, language, include_images):
 
     group_ids = models.Membership.objects.filter(user=user).values_list('group_id', flat=True).distinct()
     groups = models.StudyGroup.objects.filter(pk__in=group_ids).order_by('id').select_for_update()
+    votes_by_group = {}
+    votes = models.CalendarVote.objects.filter(
+        user=user, option__entry__group_id__in=models.Membership.objects.filter(
+            user=user, ended_at__isnull=True,
+        ).values('group_id'),
+    ).select_related('option__entry').order_by('option__starts_at', 'pk')
+    for vote in votes:
+        votes_by_group.setdefault(vote.option.entry.group_id, []).append(vote)
     for group in groups:
         periods = membership_periods(group.pk, user)
         if not periods:
@@ -179,6 +187,12 @@ def collect_export(user, language, include_images):
             group=group, ended_at__isnull=True,
         ).values_list('user_id', flat=True)) if active else set()
         document.text(f"\n{t['group']}: {group.name}")
+        if active and votes_by_group.get(group.pk):
+            document.text(f"\n{t['poll_answers']}")
+            for vote in votes_by_group[group.pk]:
+                document.text(f"{vote.option.entry.title} · {vote.option.starts_at.isoformat()}: {t[vote.answer]}")
+                if vote.comment:
+                    document.text(f"{t['comment']}: {vote.comment}")
         treatments = list(models.GroupTreatment.objects.filter(
             treatment_visibility(periods), group=group,
         ).select_related('version').order_by('selected_at', 'id'))

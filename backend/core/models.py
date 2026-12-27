@@ -238,6 +238,7 @@ class CalendarVote(models.Model):
     option = models.ForeignKey(CalendarOption, on_delete=models.CASCADE, related_name='votes')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     answer = models.CharField(max_length=5, choices=[('yes', 'Yes'), ('maybe', 'Maybe'), ('no', 'No')])
+    comment = models.CharField(max_length=250, blank=True, default='')
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=('option', 'user'), name='unique_calendar_vote')]

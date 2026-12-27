@@ -65,6 +65,23 @@ class PersonalExportTests(TestCase):
         self.assertNotIn('Later private edit', text)
         self.assertNotIn('Completed:', text)
 
+    def test_poll_export_contains_only_own_answers_in_current_groups(self):
+        poll = models.CalendarEntry.objects.create(
+            group=self.group, title='Fictional poll', location='', timezone='UTC', kind='poll', step={},
+        )
+        option = models.CalendarOption.objects.create(
+            entry=poll, starts_at=timezone.now(), ends_at=timezone.now() + timedelta(hours=1),
+        )
+        models.CalendarVote.objects.create(option=option, user=self.user, answer='maybe', comment='My fictional comment')
+        models.CalendarVote.objects.create(option=option, user=self.other, answer='yes', comment='Other fictional comment')
+        text = self.client.get(self.url).content.decode()
+        self.assertIn('Fictional poll', text)
+        self.assertIn('Maybe', text)
+        self.assertIn('My fictional comment', text)
+        self.assertNotIn('Other fictional comment', text)
+        models.Membership.objects.filter(pk=self.membership.pk).update(ended_at=timezone.now())
+        self.assertNotIn('My fictional comment', self.client.get(self.url).content.decode())
+
     def test_revoked_gap_and_other_media_are_not_exported(self):
         now = timezone.now()
         models.Membership.objects.filter(pk=self.membership.pk).update(ended_at=now - timedelta(days=3))

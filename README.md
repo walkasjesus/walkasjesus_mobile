@@ -13,10 +13,16 @@ expose it to the internet or use real account or group data. See
 [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md) for setup, testing and remaining work.
 
 Date polls appear above the calendar while any date still needs your answer,
-including polls in your other groups. Opening a poll shows all dates together:
-choose Yes/Maybe/No for each and save once. The server validates and saves the
-whole response atomically. The overview shows each current group member's
-answers and distinguishes complete, partial and missing responses. Update both
+including polls in your other groups. One button opens all open polls, with
+answered and unanswered polls distinguished by text and color. The selected
+group also has one button for its open polls. Answers save immediately;
+optional comments save when leaving the field and are visible to current group
+members. Failed comments can be retried or discarded before closing the dialog.
+Your own answers and comments in current groups are included in personal exports.
+The calendar tab indicates unanswered polls for members and all open polls
+for leaders when calendar notifications are enabled. The overview shows each
+current group member's answers and distinguishes complete, partial and missing
+responses. Update both
 the mobile client and backend for this overview; old clients retain their
 single-date voting route. Poll confirmation still creates the meeting in place,
 and attendance is confirmed separately.
@@ -26,7 +32,11 @@ for **new, empty databases only**. Do not apply it to an existing installation:
 preserve its database and matching privacy guard until a separate data
 migration or explicitly authorized reset has been planned. References to
 numbered mobile migrations below describe historical releases, not upgrade
-instructions for this initial migration.
+instructions for this initial migration. The additive `0003_calendarvote_comment`
+is prepared for the new migration history; deployment to an existing installation
+requires an independently approved migration plan. It has not been applied to ACC.
+Terms version `2026-12-27-draft-16` describes poll comments and requires renewed
+acceptance; previous terms and acceptances are retained.
 
 From `backend/`, with Python 3.12 or newer:
 

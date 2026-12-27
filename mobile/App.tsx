@@ -1079,16 +1079,22 @@ export default function App() {
             : 0;
           const welcomeCount = item.id === 'groups' && signedIn ? welcomes.length : 0;
           const calendarCount = item.id === 'calendar' && signedIn && notificationSettings.values?.calendar ? calendar.unread : 0;
+          const calendarPollCount = item.id === 'calendar' && signedIn && notificationSettings.values?.calendar ? calendar.pollAttention ?? 0 : 0;
           const badgeCount = item.id === 'messages' && signedIn ? unreadMessages : requestCount + stepCount + welcomeCount + calendarCount;
-          const badge = badgeCount !== null && badgeCount > 0;
+          const badge = (badgeCount !== null && badgeCount > 0) || calendarPollCount > 0;
           const image = item.id === 'steps' ? selectedStep?.drawing?.url : item.id === 'groups' ? groupDrawing?.url : null;
           return (
             <Pressable key={item.id} accessibilityRole="tab"
               accessibilityLabel={`${item.label}${disabled ? ` (${language === 'nl' ? 'Inloggen vereist' : 'Sign in required'})` : ''}${badge
                 ? `, ${item.id === 'messages' ? badgeCount === 1 ? messages.unreadOne : messages.unreadMany.replace('{count}', String(badgeCount))
-                  : item.id === 'calendar' ? `${calendarCount} ${language === 'nl'
-                    ? calendarCount === 1 ? 'agenda-update' : 'agenda-updates'
-                    : calendarCount === 1 ? 'calendar update' : 'calendar updates'}`
+                  : item.id === 'calendar' ? [
+                    calendarCount ? `${calendarCount} ${language === 'nl'
+                      ? calendarCount === 1 ? 'agenda-update' : 'agenda-updates'
+                      : calendarCount === 1 ? 'calendar update' : 'calendar updates'}` : '',
+                    calendarPollCount ? `${calendarPollCount} ${language === 'nl'
+                      ? calendarPollCount === 1 ? 'open datumpoll' : 'open datumpolls'
+                      : calendarPollCount === 1 ? 'open date poll' : 'open date polls'}` : '',
+                  ].filter(Boolean).join(', ')
                   : [requestCount ? requestCount === 1 ? messages.pendingOne : messages.pendingMany.replace('{count}', String(requestCount)) : '',
                     stepCount ? stepCount === 1 ? messages.stepNoticeOne : messages.stepNoticeMany.replace('{count}', String(stepCount)) : '',
                     welcomeCount ? welcomeCount === 1 ? messages.welcomeNoticeOne
@@ -1112,7 +1118,7 @@ export default function App() {
                       setFailedNavImages((urls) => urls.includes(image) ? urls : [...urls, image]);
                     }} />
                 ) : <Text brand style={styles.navIcon} accessible={false} allowFontScaling={false}>{item.icon}</Text>}
-                {badge ? <Text brand style={styles.navBadge} accessible={false}>{badgeCount}</Text> : null}
+                {badge ? <Text brand style={styles.navBadge} accessible={false}>{badgeCount || '•'}</Text> : null}
               </View>
               <Text style={[styles.navText, active && styles.navTextActive]}>{item.label}</Text>
             </Pressable>

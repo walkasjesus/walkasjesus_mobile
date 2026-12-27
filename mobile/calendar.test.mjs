@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attendanceCounts, calendarDate, calendarEntriesOnDay, calendarFile, calendarInputTime, calendarMonthDays,
-  localCalendarTime, parseCalendar, planningDefaults, pollNeedsAnswer, pollResponses, shiftCalendarDate, shiftCalendarMonth } from './calendar.ts';
+import { attendanceCounts, calendarDate, calendarEntriesOnDay, calendarFile, calendarInputTime, calendarMonthDays, calendarPollAttention, createPollSaveQueue,
+  localCalendarTime, openCalendarPolls, parseCalendar, planningDefaults, pollNeedsAnswer, pollResponses, shiftCalendarDate, shiftCalendarMonth } from './calendar.ts';
 
 const event = {
   id: 8, group_id: 2, group_name: 'Example group', title: 'Meeting, together; today',
@@ -25,6 +25,34 @@ test('calendar parses events and polls and rejects invalid intervals and links',
     { ...event, timezone: 'Invalid/Zone' }, { ...event, step: { en: { title: 'Bad', url: 'javascript:alert(1)' } } },
     { ...poll, options: [] },
   ]) assert.throws(() => parseCalendar({ entries: [invalid], unread: 0 }));
+});
+
+test('poll comments and attention counts validate new and older server responses', () => {
+  const poll = { ...event, kind: 'poll', starts_at: null, ends_at: null, viewer_id: 1,
+    options: [{ id: 1, starts_at: event.starts_at, ends_at: event.ends_at,
+      votes: [{ user_id: 1, name: 'Example', answer: 'yes', comment: 'Fictional comment' }] }] };
+  assert.equal(parseCalendar({ entries: [poll], unread: 0 }).entries[0].options[0].votes[0].comment, 'Fictional comment');
+  poll.options[0].votes[0].comment = '🙂'.repeat(250);
+  assert.equal(Array.from(parseCalendar({ entries: [poll], unread: 0 }).entries[0].options[0].votes[0].comment).length, 250);
+  poll.options[0].votes[0].comment += 'x';
+  assert.throws(() => parseCalendar({ entries: [poll], unread: 0 }));
+  assert.equal(calendarPollAttention({ unread: 0 }), null);
+  assert.equal(calendarPollAttention({ unread: 0, poll_attention: 2 }), 2);
+  for (const count of [-1, 0.5, '2', null]) assert.throws(() => calendarPollAttention({ poll_attention: count }));
+});
+
+test('poll saves are serialized and a failed request does not block later changes', async () => {
+  const enqueue = createPollSaveQueue();
+  const calls = [];
+  let release;
+  const first = enqueue(async () => { calls.push('first'); await new Promise((resolve) => { release = resolve; }); throw new Error('offline'); });
+  const second = enqueue(async () => { calls.push('second'); return 'saved'; });
+  await Promise.resolve();
+  assert.deepEqual(calls, ['first']);
+  release();
+  await assert.rejects(first, /offline/);
+  assert.equal(await second, 'saved');
+  assert.deepEqual(calls, ['first', 'second']);
 });
 
 test('month grid includes leap days and adjacent dates without local DST arithmetic', () => {
@@ -53,6 +81,17 @@ test('poll reminders and overview distinguish unanswered, partial and completed 
   assert.equal(pollNeedsAnswer({ ...poll, viewer_id: null }), true);
   assert.throws(() => parseCalendar({ entries: [{ ...poll, members: [poll.members[0], poll.members[0]] }], unread: 0 }));
   assert.throws(() => parseCalendar({ entries: [{ ...poll, viewer_id: '1' }], unread: 0 }));
+});
+
+test('open poll overview includes answered and unanswered polls in date order without merging groups', () => {
+  const poll = { ...event, kind: 'poll', starts_at: null, ends_at: null, viewer_id: 1, members: [],
+    options: [{ id: 1, starts_at: '2027-03-30T10:00:00Z', ends_at: '2027-03-30T11:00:00Z', votes: [] }] };
+  const earlier = { ...poll, id: 9, group_id: 3,
+    options: [{ ...poll.options[0], starts_at: '2027-03-29T10:00:00Z', votes: [{ user_id: 1, name: 'Example', answer: 'yes' }] }] };
+  const entries = [poll, earlier, { ...poll, id: 10, cancelled: true }, event];
+  assert.deepEqual(openCalendarPolls(entries).map((entry) => entry.id), [9, 8]);
+  assert.deepEqual(openCalendarPolls(entries, 2).map((entry) => entry.id), [8]);
+  assert.deepEqual(entries.map((entry) => entry.id), [8, 9, 10, 8]);
 });
 
 test('month entries use viewer timezone, include overnight meetings and deduplicate poll alternatives', () => {

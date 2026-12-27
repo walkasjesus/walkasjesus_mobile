@@ -8,6 +8,7 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from core.calendar import attention_poll_count
 from core.models import ActiveCatalog, CalendarEntry, CalendarNotice, GroupStepNotice, GroupStepProposal, Membership, StudyGroup
 from core.tests import accept_terms, catalog
 
@@ -83,7 +84,7 @@ class CalendarTests(TestCase):
             if user is None:
                 self.assertIn(response.status_code, (401, 403))
             else:
-                self.assertEqual(response.json(), {'entries': [], 'unread': 0})
+                self.assertEqual(response.json(), {'entries': [], 'unread': 0, 'poll_attention': 0})
 
     def test_dst_gaps_automatic_ambiguity_and_explicit_offsets(self):
         for start, end in (
@@ -219,6 +220,53 @@ class CalendarTests(TestCase):
         self.assertEqual(visible['viewer_id'], self.leader.pk)
         self.assertEqual(visible['members'], [{'id': self.leader.pk, 'name': self.leader.first_name}])
 
+    def test_vote_comments_are_personal_visible_only_to_current_members_and_preserved_when_voting(self):
+        entry = self.create(poll_payload())
+        url = self.base + f'{entry["id"]}/answer/'
+        option = entry['options'][0]['id']
+        self.assertEqual(self.client.post(url, {'option_id': option, 'answer': 'yes', 'comment': 'Fictional comment'}, format='json').status_code, 200)
+        self.assertEqual(self.client.post(url, {'option_id': option, 'answer': 'no'}, format='json').status_code, 200)
+        self.client.force_authenticate(self.leader)
+        vote = self.client.get('/api/v1/calendar/').json()['entries'][0]['options'][0]['votes'][0]
+        self.assertEqual((vote['answer'], vote['comment']), ('no', 'Fictional comment'))
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get('/api/v1/calendar/').json()['entries'], [])
+        self.assertIn(self.client.post(url, {'option_id': option, 'answer': 'yes', 'comment': 'Not allowed'}, format='json').status_code, (403, 404))
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.post(url, {'option_id': option, 'answer': 'yes', 'comment': 'x' * 251}, format='json').status_code, 400)
+        batch = [{'option_id': item['id'], 'answer': 'maybe'} for item in entry['options']]
+        self.assertEqual(self.client.post(url, {'answers': batch}, format='json').status_code, 200)
+        self.assertEqual(self.client.get('/api/v1/calendar/').json()['entries'][0]['options'][0]['votes'][0]['comment'], 'Fictional comment')
+        self.assertEqual(self.client.post(url, {'option_id': option, 'answer': 'no', 'comment': ''}, format='json').status_code, 200)
+        self.assertNotIn('comment', self.client.get('/api/v1/calendar/').json()['entries'][0]['options'][0]['votes'][0])
+        self.client.post(url, {'option_id': option, 'answer': 'no', 'comment': 'Hidden after leaving'}, format='json')
+        self.membership.ended_at = timezone.now()
+        self.membership.save()
+        self.assertEqual(self.client.get('/api/v1/calendar/').json()['entries'], [])
+        self.assertIn(self.client.post(url, {'option_id': option, 'answer': 'yes'}, format='json').status_code, (403, 404))
+        self.client.force_authenticate(self.leader)
+        self.assertEqual(self.client.get('/api/v1/calendar/').json()['entries'][0]['options'][0]['votes'], [])
+
+    def test_poll_attention_differs_for_members_and_leaders_and_respects_preferences(self):
+        entry = self.create(poll_payload())
+        url = self.base + f'{entry["id"]}/answer/'
+        with self.assertNumQueries(1):
+            self.assertEqual(attention_poll_count(self.member), 1)
+        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json()['poll_attention'], 1)
+        for option in entry['options']:
+            self.client.post(url, {'option_id': option['id'], 'answer': 'yes'}, format='json')
+        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json()['poll_attention'], 0)
+        self.client.force_authenticate(self.leader)
+        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json()['poll_attention'], 1)
+        self.client.patch('/api/v1/accounts/notification-preferences/', {'calendar': False}, format='json')
+        self.assertEqual(self.client.get('/api/v1/calendar/').json()['poll_attention'], 0)
+        self.client.patch('/api/v1/accounts/notification-preferences/', {'calendar': True}, format='json')
+        self.client.post(self.base + f'{entry["id"]}/', {'action': 'confirm', 'option_id': entry['options'][0]['id']}, format='json')
+        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json()['poll_attention'], 0)
+        cancelled = self.create(poll_payload())
+        self.client.post(self.base + f'{cancelled["id"]}/', {'action': 'cancel'}, format='json')
+        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json()['poll_attention'], 0)
+
     def test_all_poll_answers_save_together_and_invalid_batches_change_nothing(self):
         first = self.create(poll_payload())
         second = self.create(poll_payload())
@@ -307,7 +355,7 @@ class CalendarTests(TestCase):
         self.client.force_authenticate(self.leader)
         initial = self.client.get('/api/v1/calendar/').json()
         self.assertEqual(initial['unread'], 1)
-        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json(), {'unread': 1})
+        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json(), {'unread': 1, 'poll_attention': 0})
         watermark = initial['entries'][0]['through']
         self.client.force_authenticate(self.member)
         self.client.put(self.base + f'{entry["id"]}/', event_payload(title='Updated'), format='json')
@@ -318,10 +366,10 @@ class CalendarTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.json()['calendar'])
         self.assertEqual(self.client.get('/api/v1/calendar/').json()['unread'], 0)
-        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json(), {'unread': 0})
+        self.assertEqual(self.client.get('/api/v1/calendar/?summary=1').json(), {'unread': 0, 'poll_attention': 0})
         self.assertTrue(CalendarNotice.objects.filter(recipient=self.leader, read_at__isnull=True).exists())
         Membership.objects.filter(user=self.leader).update(ended_at=timezone.now())
-        self.assertEqual(self.client.get('/api/v1/calendar/').json(), {'entries': [], 'unread': 0})
+        self.assertEqual(self.client.get('/api/v1/calendar/').json(), {'entries': [], 'unread': 0, 'poll_attention': 0})
 
 
 @skipUnless(connection.vendor == 'mysql', 'Requires MariaDB/MySQL row locking.')

@@ -219,10 +219,10 @@ export default function StepDetail({
   const mediaKey = (index: number) => progress?.media[index]?.id ?? null;
   const isDone = (key: string) => !!progress?.completed.includes(key);
   const sections: { id: SectionIcon | 'groupMedia'; label: string; remaining: number }[] = [
-    ...(step.references.length ? [{ id: 'references' as const, label: t.references,
-      remaining: progress && !isDone('bible') ? 1 : 0 }] : []),
     ...(step.questions.length || preparation || accountToken ? [{ id: 'questions' as const, label: t.questions,
       remaining: notificationPreferences?.questions ? progress?.questions_unread ?? 0 : 0 }] : []),
+    ...(step.references.length ? [{ id: 'references' as const, label: t.references,
+      remaining: progress && !isDone('bible') ? 1 : 0 }] : []),
     ...(preparation && progress?.can_write ? [{ id: 'groupMedia' as const, label: t.groupMedia,
       remaining: notificationPreferences?.group_media ? groupMediaPending ?? 0 : 0 }] : []),
     ...groups.map(({ type, items }) => ({ id: type.id, label: type[language],
@@ -343,6 +343,25 @@ export default function StepDetail({
               onChangeProgress={(keys, status) => void changeProgress(keys, status)} /> : null}
           </View>
         ) : null}
+        {step.questions.length || (preparation && progress) || accountToken ? (
+          <View style={styles.section} onLayout={(event) => recordPosition('questions', event.nativeEvent.layout.y)}>
+            <Text style={styles.sectionTitle} accessibilityRole="header">{t.questions}</Text>
+            {step.questions.map((question, index) => (
+              <Text key={index} style={styles.bodyText}>
+                • {question.text}{question.fallback ? ` (${t.fallback})` : ''}
+              </Text>
+            ))}
+            {preparation && progress ? <GroupQuestions key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:questions`}
+              context={preparation} language={language} revision={questionRevision}
+              unread={progress.questions_unread} onRead={(unread) => {
+                summaryRevision.current += 1;
+                setProgress((current) => current ? { ...current, questions_unread: unread } : current);
+              }} /> : null}
+            {accountToken ? <QuestionProposals token={accountToken} stepId={step.id} language={language}
+              context={progress?.can_write ? preparation ?? undefined : undefined}
+              onShared={() => setQuestionRevision((value) => value + 1)} /> : null}
+          </View>
+        ) : null}
         {step.references.length ? (
           <View style={styles.section} onLayout={(event) => recordPosition('references', event.nativeEvent.layout.y)}>
             <View style={styles.referencesHeading}>
@@ -392,25 +411,6 @@ export default function StepDetail({
                 </View>
               );
             })}
-          </View>
-        ) : null}
-        {step.questions.length || (preparation && progress) || accountToken ? (
-          <View style={styles.section} onLayout={(event) => recordPosition('questions', event.nativeEvent.layout.y)}>
-            <Text style={styles.sectionTitle} accessibilityRole="header">{t.questions}</Text>
-            {step.questions.map((question, index) => (
-              <Text key={index} style={styles.bodyText}>
-                • {question.text}{question.fallback ? ` (${t.fallback})` : ''}
-              </Text>
-            ))}
-            {preparation && progress ? <GroupQuestions key={`${preparation.token}:${preparation.groupId}:${preparation.treatmentId}:questions`}
-              context={preparation} language={language} revision={questionRevision}
-              unread={progress.questions_unread} onRead={(unread) => {
-                summaryRevision.current += 1;
-                setProgress((current) => current ? { ...current, questions_unread: unread } : current);
-              }} /> : null}
-            {accountToken ? <QuestionProposals token={accountToken} stepId={step.id} language={language}
-              context={progress?.can_write ? preparation ?? undefined : undefined}
-              onShared={() => setQuestionRevision((value) => value + 1)} /> : null}
           </View>
         ) : null}
         {preparation && progress ? (
