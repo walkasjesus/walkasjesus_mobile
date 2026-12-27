@@ -58,8 +58,9 @@ correct so emails contain the reachable origin.
 Shorts & Reels keep the existing `shorts` catalog type and horizontal strip.
 Supported canonical TikTok videos and Instagram Reels show only their player,
 automatically after permission, without autoplay. App accounts accept the new
-terms; guests can enable them in account settings without an extra popup.
-Disable or enable players in account settings. A separate external link appears only on failure.
+terms; guests can enable them in the header settings without an extra popup.
+Signed-in users can change the choice in account settings; guests can do so in
+the header settings. A separate external link appears only on failure.
 TikTok short links remain link cards because they do not contain a video ID.
 Existing group snapshots remain unchanged.
 
@@ -112,6 +113,15 @@ URL reachable by the device, and run `npm start`. `localhost` on a phone refers
 to the phone, not the development Mac. For a physical device, explicitly bind
 the development backend to a private interface and set `DJANGO_ALLOWED_HOSTS`
 to include that address; do not make the development server public.
+
+The header settings button is available on Steps, Groups, Messages, Calendar
+and Account. It opens the same device settings and source-information panels
+without navigating away from the current page.
+
+The app uses `react-native-safe-area-context` for screen insets. After updating
+native dependencies, rebuild custom development or standalone apps; restarting
+Metro alone does not update their native modules. Expo Go includes the module
+supported by the project's Expo SDK.
 
 Run backend tests from `backend/` with `.venv/bin/python manage.py test core`.
 Run the mobile tests and type check from `mobile/` with `npm test` and

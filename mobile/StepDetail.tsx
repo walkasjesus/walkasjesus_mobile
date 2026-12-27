@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { FlatList, Image, ImageBackground, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { FlatList, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { groupReferences } from './catalog';
 import type { Language, Step } from './catalog';
 import BibleSelector from './BibleSelector';
@@ -289,16 +289,18 @@ export default function StepDetail({
           <Text style={[styles.title, fontsLoaded && styles.titleFont]} accessibilityRole="header">{step.title}</Text>
           {step.fallback ? <Text style={styles.fallback}>{t.fallback}</Text> : null}
         </View>
-        <ImageBackground
-          source={step.drawing && !imageFailed ? { uri: step.drawing.url } : undefined}
-          style={styles.illustration}
-          resizeMode="cover"
-          onError={() => setImageFailed(true)}
-        >
+        <View style={styles.illustration}>
+          {step.drawing && !imageFailed ? <Image
+            source={{ uri: step.drawing.url }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            accessible={false}
+            onError={() => setImageFailed(true)}
+          /> : null}
           {step.drawing && imageFailed ? (
             <Text style={styles.imageError}>{t.illustrationUnavailable}</Text>
           ) : null}
-        </ImageBackground>
+        </View>
 
         {contextNotice ? <View style={styles.section}>
           <Text accessibilityRole="alert" style={styles.bodyText}>{contextNotice}</Text>

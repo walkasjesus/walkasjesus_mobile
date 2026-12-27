@@ -675,7 +675,6 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       <Text accessibilityRole="header" style={styles.heading}>
         {session && mode !== 'link' ? t.account : t[mode]}
       </Text>
-      <VideoConsentSettings language={language} />
       <FeedbackDialog language={language}
         message={message === 'registered' ? `${t.registered.replace('{email}', registrationEmail)}${__DEV__ ? `\n\n${t.devMail}` : ''}` : message ? t[message] : ''}
         onClose={() => {
@@ -686,7 +685,10 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
       {busy ? <Text>{t.waiting}</Text> : null}
       {session && mode !== 'link' ? (
         <View style={styles.form}>
-          <Text style={styles.description}>{t.signedIn}</Text>
+          <View style={styles.identity}>
+            <Text style={[styles.description, { flex: 1 }]}>{t.signedIn}</Text>
+            {button(t.logout, logout)}
+          </View>
           {profileLoading ? <Text>{t.profileLoading}</Text> : null}
           {profileError ? (
             <View>
@@ -731,19 +733,19 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
             appearance={appearance} onChange={(value) => {
               if (sessionToken.current === session.token) setAppearance(value);
             }} /> : null}
-          <NotificationSettings language={language} />
-          <SongSettings language={language} />
           {profile ? <ContactSettings token={session.token} language={language} phone={profile.phone}
             onChange={(phone) => {
               if (sessionToken.current === session.token) setProfile((current) => current && { ...current, phone });
             }} /> : null}
           <PrivacySettings token={session.token} language={language} active={section === 'account'} />
+          <NotificationSettings language={language} />
+          <SongSettings language={language} />
+          <VideoConsentSettings language={language} />
           <AccountSafety token={session.token} language={language} onDeleted={async (pending) => {
             if (await clearLocalSession(session.token)) setMessage(pending ? 'deletedPending' : 'deleted');
           }} />
           {offline.appAdmin ? <PrivacyAdministration token={session.token} language={language} /> : null}
           <TermsAgreement language={language} readOnly />
-          {button(t.logout, logout)}
         </View>
       ) : (
         <View style={styles.form}>

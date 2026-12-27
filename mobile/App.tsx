@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import AccountPanel from './AccountPanel';
 import { SongSettingsProvider, useAccountSongSettings } from './SongSettings';
-import { VideoConsentProvider } from './VideoConsent';
+import { VideoConsentProvider, VideoConsentSettings } from './VideoConsent';
 import { readSetting, writeSetting } from './deviceSettings';
 import BibleSelector, { bibleChoices, bibleNames } from './BibleSelector';
 import type { BiblePreference } from './BibleSelector';
@@ -238,6 +239,7 @@ export default function App() {
   const [showFontLicenses, setShowFontLicenses] = useState(false);
   const [showEditorLicense, setShowEditorLicense] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [pageWidth, setPageWidth] = useState(0);
   const [useDyslexic, setUseDyslexic] = useState(false);
   const [bible, setBible] = useState<BiblePreference>(phoneLanguage === 'nl' ? 'openvertaling' : 'asv');
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
@@ -734,7 +736,7 @@ export default function App() {
   };
 
   const brand = (
-    <View style={styles.brand}>
+    <View style={[styles.brand, pageWidth > 0 && { width: pageWidth }]}>
       <Image source={require('./assets/waj-logo.png')} resizeMode="contain" style={styles.brandLogo} accessible={false} />
       <View style={styles.brandText}>
         <FittedText brand heading text={messages.title} lines={1}
@@ -742,17 +744,90 @@ export default function App() {
         <FittedText text={messages.tagline} lines={1} style={styles.tagline} containerStyle={styles.brandFit} />
         {fontError ? <Text accessibilityRole="alert" style={styles.fontError}>{messages.fontError}</Text> : null}
       </View>
-      {section === 'steps' && !selectedStep ? <Pressable onPress={() => setShowSettings((value) => !value)}
+      {!selectedStep ? <Pressable onPress={() => setShowSettings((value) => !value)}
         accessibilityRole="button" accessibilityLabel={showSettings ? messages.hideSettings : messages.settings}
         accessibilityState={{ expanded: showSettings }} style={styles.settingsButton}>
         <View accessible={false} style={styles.sliders}>
-          {[6, 15, 9].map((left, index) => <View key={index} style={styles.sliderLine}>
+          {[4, 12, 7].map((left, index) => <View key={index} style={styles.sliderLine}>
             <View style={[styles.sliderDot, { left }]} />
           </View>)}
         </View>
       </Pressable> : null}
     </View>
   );
+  const settingsPanels = showSettings ? (
+    <>
+      <View style={[styles.section, styles.settingsPanel]}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, styles.panelTitle]}>{messages.settings}</Text>
+        <Text style={styles.sectionTitle}>{messages.language}</Text>
+        {(['en', 'nl'] as const).map((choice) => (
+          <Pressable key={choice} onPress={() => chooseLanguage(choice)} accessibilityRole="radio"
+            aria-checked={language === choice} accessibilityLabel={choice === 'en' ? 'English' : 'Nederlands'}
+            disabled={!settingsReady} accessibilityState={{ checked: language === choice, disabled: !settingsReady }}
+            style={[styles.link, styles.choice]}>
+            <CheckIndicator checked={language === choice} round />
+            <Text style={[styles.linkText, styles.choiceLabel]}>{choice === 'en' ? 'English' : 'Nederlands'}</Text>
+          </Pressable>
+        ))}
+        <Text style={styles.sectionTitle}>{messages.typeface}</Text>
+        {[false, true].map((choice) => (
+          <Pressable key={String(choice)} onPress={() => chooseFont(choice)} accessibilityRole="radio"
+            aria-checked={useDyslexic === choice}
+            accessibilityLabel={choice ? messages.dyslexicFont : messages.systemFont}
+            disabled={!settingsReady || (choice && !dyslexicLoaded)}
+            accessibilityState={{ checked: useDyslexic === choice, disabled: !settingsReady || (choice && !dyslexicLoaded) }}
+            style={[styles.link, styles.choice]}>
+            <CheckIndicator checked={useDyslexic === choice} round />
+            <Text style={[styles.linkText, styles.choiceLabel]}>{choice ? messages.dyslexicFont : messages.systemFont}</Text>
+          </Pressable>
+        ))}
+        <Text style={styles.sectionTitle}>{messages.bibleTranslation}</Text>
+        <BibleSelector bible={bible} language={language} settingsReady={settingsReady}
+          kjvAvailable={kjvAvailable} onChoose={chooseBible} />
+        {!sessionToken && sessionReady ? <VideoConsentSettings language={language} /> : null}
+        {settingsError ? <Text accessibilityRole="alert" style={styles.noticeText}>{messages.settingsError}</Text> : null}
+        {dyslexicError ? <Text accessibilityRole="alert" style={styles.noticeText}>{messages.dyslexicError}</Text> : null}
+      </View>
+      <View style={[styles.section, styles.settingsPanel, styles.informationPanel]}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, styles.panelTitle]}>{messages.information}</Text>
+        <Text style={styles.bodyText}>
+          {messages.illustrator} ·{' '}
+          <Text accessibilityRole="link" onPress={() => openLink('https://jenske.nl/')} style={styles.linkText}>jenske.nl</Text>
+        </Text>
+        <Text style={styles.bodyText}>{messages.mediaPrivacy}</Text>
+        <Text style={styles.bodyText}>{messages.spotifyCredit}</Text>
+        {link(messages.spotifyGuidelines, 'https://developer.spotify.com/documentation/design')}
+        {link(messages.spotifyPrivacy, 'https://www.spotify.com/legal/privacy-policy/')}
+        <Text style={styles.bodyText}>{messages.openBibleCredit}</Text>
+        {link(messages.openBibleLicense, 'https://openvertaling.nl/')}
+        <Text style={styles.bodyText}>{messages.svCredit}</Text>
+        <Text style={styles.bodyText}>{messages.asvCredit}</Text>
+        <Text style={styles.bodyText}>{messages.kjvCredit}</Text>
+        <Text style={styles.bodyText}>{messages.dyslexicCredit}</Text>
+        {link(messages.dyslexicLicense, 'https://openfontlicense.org/open-font-license-official-text/')}
+        <Pressable onPress={() => setShowEditorLicense((value) => !value)} accessibilityRole="button"
+          accessibilityState={{ expanded: showEditorLicense }} style={styles.link}>
+          <Text style={styles.linkText}>{messages.editorLicense}</Text>
+        </Pressable>
+        {showEditorLicense ? <Text style={styles.bodyText}>{webviewLicenses.text}{'\n\n'}{offlineLicenses.text}</Text> : null}
+        <Pressable onPress={() => setShowFontLicenses((value) => !value)} accessibilityRole="button"
+          accessibilityState={{ expanded: showFontLicenses }} style={styles.link}>
+          <Text style={styles.linkText}>{showFontLicenses ? messages.hideFontLicenses : messages.showFontLicenses}</Text>
+        </Pressable>
+        {showFontLicenses ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{messages.dyslexicLicense}</Text>
+            <Text style={styles.bodyText}>{dyslexicLicense.text}</Text>
+            <Text style={styles.sectionTitle}>{messages.fontLicense}</Text>
+            <Text style={styles.bodyText}>{fontLicense.text}</Text>
+            <Text style={styles.sectionTitle}>{messages.kalamLicense}</Text>
+            <Text style={styles.bodyText}>{kalamLicense.text}</Text>
+          </View>
+        ) : null}
+        {linkError ? <Text accessibilityRole="alert" style={styles.noticeText}>{messages.linkError}</Text> : null}
+      </View>
+    </>
+  ) : null;
   const navigationItems = [
     { id: 'steps', label: messages.navSteps, icon: '👣' },
     { id: 'groups', label: messages.navGroups, icon: '👥' },
@@ -762,6 +837,7 @@ export default function App() {
   ] as const;
 
   return (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
     <NotificationProvider value={notificationSettings}>
     <SongSettingsProvider value={songSettings}>
     <VideoConsentProvider>
@@ -799,6 +875,10 @@ export default function App() {
         onClose={() => void acknowledgeWelcome()} />
       <FlatList
         style={[styles.page, (selectedStep || section !== 'steps') && styles.hidden]}
+        onLayout={(event) => {
+          const width = event.nativeEvent.layout.width;
+          if (width > 0 && section === 'steps' && !selectedStep) setPageWidth(width);
+        }}
         contentContainerStyle={styles.content}
         data={error ? [] : searchSteps(steps, query)}
         extraData={{ selected, failedImages, visibleGroupStatus }}
@@ -806,77 +886,7 @@ export default function App() {
         ListHeaderComponent={(
           <View style={styles.header}>
             {brand}
-            {showSettings ? (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>{messages.language}</Text>
-                {(['en', 'nl'] as const).map((choice) => (
-                  <Pressable key={choice} onPress={() => chooseLanguage(choice)} accessibilityRole="radio"
-                    aria-checked={language === choice} accessibilityLabel={choice === 'en' ? 'English' : 'Nederlands'}
-                    disabled={!settingsReady} accessibilityState={{ checked: language === choice, disabled: !settingsReady }}
-                    style={[styles.link, styles.choice]}>
-                    <CheckIndicator checked={language === choice} round />
-                    <Text style={[styles.linkText, styles.choiceLabel]}>{choice === 'en' ? 'English' : 'Nederlands'}</Text>
-                  </Pressable>
-                ))}
-                <Text style={styles.sectionTitle}>{messages.typeface}</Text>
-                {[false, true].map((choice) => (
-                  <Pressable key={String(choice)} onPress={() => chooseFont(choice)} accessibilityRole="radio"
-                    aria-checked={useDyslexic === choice}
-                    accessibilityLabel={choice ? messages.dyslexicFont : messages.systemFont}
-                    disabled={!settingsReady || (choice && !dyslexicLoaded)}
-                    accessibilityState={{ checked: useDyslexic === choice, disabled: !settingsReady || (choice && !dyslexicLoaded) }}
-                    style={[styles.link, styles.choice]}>
-                    <CheckIndicator checked={useDyslexic === choice} round />
-                    <Text style={[styles.linkText, styles.choiceLabel]}>{choice ? messages.dyslexicFont : messages.systemFont}</Text>
-                  </Pressable>
-                ))}
-                <Text style={styles.sectionTitle}>{messages.bibleTranslation}</Text>
-                <BibleSelector bible={bible} language={language} settingsReady={settingsReady}
-                  kjvAvailable={kjvAvailable} onChoose={chooseBible} />
-                {settingsError ? <Text accessibilityRole="alert" style={styles.noticeText}>{messages.settingsError}</Text> : null}
-                {dyslexicError ? <Text accessibilityRole="alert" style={styles.noticeText}>{messages.dyslexicError}</Text> : null}
-              </View>
-            ) : null}
-            {showSettings ? (
-              <View style={styles.section}>
-                <Text accessibilityRole="header" style={styles.sectionTitle}>{messages.information}</Text>
-                <Text style={styles.bodyText}>
-                  {messages.illustrator} ·{' '}
-                  <Text accessibilityRole="link" onPress={() => openLink('https://jenske.nl/')} style={styles.linkText}>jenske.nl</Text>
-                </Text>
-                <Text style={styles.bodyText}>{messages.mediaPrivacy}</Text>
-                <Text style={styles.bodyText}>{messages.spotifyCredit}</Text>
-                {link(messages.spotifyGuidelines, 'https://developer.spotify.com/documentation/design')}
-                {link(messages.spotifyPrivacy, 'https://www.spotify.com/legal/privacy-policy/')}
-                <Text style={styles.bodyText}>{messages.openBibleCredit}</Text>
-                {link(messages.openBibleLicense, 'https://openvertaling.nl/')}
-                <Text style={styles.bodyText}>{messages.svCredit}</Text>
-                <Text style={styles.bodyText}>{messages.asvCredit}</Text>
-                <Text style={styles.bodyText}>{messages.kjvCredit}</Text>
-                <Text style={styles.bodyText}>{messages.dyslexicCredit}</Text>
-                {link(messages.dyslexicLicense, 'https://openfontlicense.org/open-font-license-official-text/')}
-                <Pressable onPress={() => setShowEditorLicense((value) => !value)} accessibilityRole="button"
-                  accessibilityState={{ expanded: showEditorLicense }} style={styles.link}>
-                  <Text style={styles.linkText}>{messages.editorLicense}</Text>
-                </Pressable>
-                {showEditorLicense ? <Text style={styles.bodyText}>{webviewLicenses.text}{'\n\n'}{offlineLicenses.text}</Text> : null}
-                <Pressable onPress={() => setShowFontLicenses((value) => !value)} accessibilityRole="button"
-                  accessibilityState={{ expanded: showFontLicenses }} style={styles.link}>
-                  <Text style={styles.linkText}>{showFontLicenses ? messages.hideFontLicenses : messages.showFontLicenses}</Text>
-                </Pressable>
-                {showFontLicenses ? (
-                  <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>{messages.dyslexicLicense}</Text>
-                    <Text style={styles.bodyText}>{dyslexicLicense.text}</Text>
-                    <Text style={styles.sectionTitle}>{messages.fontLicense}</Text>
-                    <Text style={styles.bodyText}>{fontLicense.text}</Text>
-                    <Text style={styles.sectionTitle}>{messages.kalamLicense}</Text>
-                    <Text style={styles.bodyText}>{kalamLicense.text}</Text>
-                  </View>
-                ) : null}
-                {linkError ? <Text accessibilityRole="alert" style={styles.noticeText}>{messages.linkError}</Text> : null}
-              </View>
-            ) : null}
+            {section === 'steps' ? settingsPanels : null}
             <View style={styles.intro}>
               <Text style={styles.eyebrow}>{messages.scripture}</Text>
               <Text style={styles.scriptureText}>{messages.scriptureText}</Text>
@@ -961,9 +971,14 @@ export default function App() {
         }}
       />
       <ScrollView ref={groupsScroll} style={[styles.page, (selectedStep || section === 'steps') && styles.hidden]}
+        onLayout={(event) => {
+          const width = event.nativeEvent.layout.width;
+          if (width > 0 && section !== 'steps' && !selectedStep) setPageWidth(width);
+        }}
         contentContainerStyle={styles.content} onScroll={(event) => { groupsScrollY.current = event.nativeEvent.contentOffset.y; }}
         scrollEventThrottle={16}>
         {brand}
+        {showSettings && section !== 'steps' ? <View style={styles.header}>{settingsPanels}</View> : null}
         <AccountPanel language={language} steps={steps} onOpenSnapshot={openSnapshot} onGroupDrawingChange={setGroupDrawing}
           replyRequest={privateReply?.token === sessionToken ? privateReply : null} onReplyHandled={privateReplyHandled}
           section={section} groupVisible={section === 'groups' && !selectedStep && foreground && !settingsError && !linkError}
@@ -1060,6 +1075,7 @@ export default function App() {
     </VideoConsentProvider>
     </SongSettingsProvider>
     </NotificationProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -1069,7 +1085,7 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: theme.charcoal },
   notificationError: { padding: 8, backgroundColor: theme.surface },
   notificationErrorText: { color: theme.error },
-  brand: { backgroundColor: theme.charcoal, paddingHorizontal: 20, paddingVertical: 14, marginHorizontal: -18,
+  brand: { backgroundColor: theme.charcoal, paddingHorizontal: 20, paddingVertical: 14, alignSelf: 'center',
     marginTop: -18, marginBottom: 18, flexDirection: 'row', alignItems: 'center', gap: 12 },
   brandLogo: { width: 52, height: 52 },
   brandText: { flex: 1, minWidth: 0 },
@@ -1092,12 +1108,12 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   content: { padding: 18, paddingBottom: 36, width: '100%', maxWidth: 850, alignSelf: 'center' },
   header: { gap: 18, marginBottom: 16 },
-  settingsButton: { width: 44, height: 44, borderRadius: 10, backgroundColor: theme.gold,
-    alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
-  sliders: { width: 24, gap: 7 },
-  sliderLine: { height: 2, backgroundColor: theme.charcoal },
-  sliderDot: { position: 'absolute', top: -3, width: 8, height: 8, borderRadius: 4,
-    backgroundColor: theme.gold, borderWidth: 2, borderColor: theme.charcoal },
+  settingsButton: { width: 44, height: 44, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
+  sliders: { width: 20, gap: 5 },
+  sliderLine: { height: 2, backgroundColor: theme.gold },
+  sliderDot: { position: 'absolute', top: -2, width: 6, height: 6, borderRadius: 3,
+    backgroundColor: theme.gold },
   intro: { alignItems: 'center', paddingHorizontal: 8, paddingTop: 14, gap: 7 },
   eyebrow: { color: theme.goldDark, fontSize: 12, fontWeight: '700', letterSpacing: 2 },
   scriptureText: { color: theme.heading, fontSize: 18, lineHeight: 26, textAlign: 'center' },
@@ -1135,6 +1151,10 @@ const styles = StyleSheet.create({
   completedTick: { color: theme.surface, fontSize: 26, fontWeight: '700', textAlign: 'center' },
   pressed: { opacity: 0.7 },
   section: { gap: 7 },
+  settingsPanel: { padding: 16, borderRadius: 12, borderWidth: 1, borderLeftWidth: 3,
+    borderColor: theme.line, borderLeftColor: theme.gold, backgroundColor: theme.softGold },
+  informationPanel: { borderLeftColor: theme.line, backgroundColor: theme.surface },
+  panelTitle: { fontSize: 18 },
   sectionTitle: { color: theme.heading, fontSize: 16, fontWeight: '700' },
   bodyText: { color: theme.ink, fontSize: 15, lineHeight: 23 },
   link: { minHeight: 36, justifyContent: 'center' },
