@@ -391,10 +391,27 @@ written only when changed, and a fingerprint includes the desired item order.
 Manual runs are unlimited unless `--limit` is supplied.
 Keep command failures visible in the scheduler. HTTP 429 stops immediately and
 respects `Retry-After`. A `QUOTA_EXCEEDED` response blocks subsequent syncs:
-disable the schedule, resolve quota/access in the dashboard and explicitly
-reconnect before resuming; there is no automatic retry loop.
+disable the schedule, wait until `Retry-After` has elapsed and explicitly
+reconnect before testing again; there is no automatic retry loop.
 An account change is refused while existing managed playlists belong to the
 previous owner.
+
+#### Spotify opnieuw verbinden op ACC
+
+1. Laat de Spotify-cron uit en wacht tot `retry_at` is verstreken.
+2. Log op de acceptatiewebsite in als beheerder.
+3. Open [Nederlands verbinden](https://acc.walkasjesus.org/admin_portal/spotify/connect/?language=nl).
+   Log in met het Spotify-account dat de playlists bezit en geef toestemming.
+4. Herhaal dit via [Engels verbinden](https://acc.walkasjesus.org/admin_portal/spotify/connect/?language=en),
+   met hetzelfde Spotify-account.
+5. Controleer als `www-data` in de websitemap:
+
+   ```bash
+   ./venv/bin/python manage.py shell -c "from django.utils import timezone; from walkasjesus_app.models.spotify import SpotifyConnection; print('Nu:', timezone.now()); print(list(SpotifyConnection.objects.values('language', 'last_error', 'retry_at')))"
+   ```
+
+   Bij succes zijn `last_error` en `retry_at` leeg. Opnieuw verbinden wist de
+   lokale blokkade, maar herstelt niet noodzakelijk de Spotify-quota.
 
 Offline reading, browser layout and tests do not prove live Personal API
 permissions, real playlist creation, physical-device playback or production
