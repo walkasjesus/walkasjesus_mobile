@@ -317,16 +317,19 @@ class AccountWorkflowTests(TestCase):
         for language, phrase in (('en', 'corresponding interface language'), ('nl', 'bijbehorende schermtaal')):
             document = self.client.get(url, HTTP_ACCEPT_LANGUAGE=language).data
             self.assertTrue(any(phrase in section['body'] for section in document['sections']))
-            self.assertIn('Instagram', document['sections'][-1]['body'])
+            self.assertTrue(any('Instagram' in section['body'] for section in document['sections']))
         for language, age, blocking, offline in (
-            ('en', '18 or over', 'Reporting contributions through the app is not available.', 'Offline copies and synchronization'),
-            ('nl', 'vanaf 18 jaar', 'Bijdragen melden via de app is niet beschikbaar.', 'Offline kopieën en synchronisatie'),
+            ('en', '18 or over', 'only the selected contribution', 'Offline copies and synchronization'),
+            ('nl', 'vanaf 18 jaar', 'uitsluitend de geselecteerde bijdrage', 'Offline kopieën en synchronisatie'),
         ):
             document = self.client.get(url, HTTP_ACCEPT_LANGUAGE=language).data
             self.assertIn(age, document['sections'][0]['body'])
             self.assertIn(blocking, document['sections'][11]['body'])
             self.assertEqual(document['sections'][10]['title'], offline)
         self.assertEqual(TERMS['2026-12-23-draft-9']['en']['sections'][11][0], 'Reporting and blocking')
+        self.assertIn('Reporting contributions through the app is not available.',
+                      TERMS['2026-12-26-draft-13']['en']['sections'][11][1])
+        self.assertNotIn('Inactivity', [section[0] for section in TERMS['2026-12-26-draft-13']['en']['sections']])
         self.assertNotIn('18 or over', TERMS['2026-12-23-draft-9']['en']['sections'][0][1])
         self.assertEqual(self.client.get('/api/v1/calendar/').status_code, 403)
         self.assertEqual(self.client.patch('/api/v1/accounts/appearance/', {'color': '#abcdef'}, format='json').status_code, 403)

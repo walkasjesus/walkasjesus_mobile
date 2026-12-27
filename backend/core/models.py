@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class ActiveCatalog(models.Model):
@@ -40,6 +41,8 @@ class AccountLifecycle(models.Model):
     storage_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     erased_at = models.DateTimeField(null=True, blank=True)
     erasure_mode = models.CharField(max_length=10, blank=True)
+    last_activity_at = models.DateTimeField(default=timezone.now)
+    inactivity_warning_at = models.DateTimeField(null=True, blank=True)
 
 
 class SyncState(models.Model):

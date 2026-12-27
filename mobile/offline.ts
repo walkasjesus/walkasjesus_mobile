@@ -36,6 +36,7 @@ function metadata(value: unknown): value is Metadata {
     typeof value.syncedAt === 'number' && Number.isFinite(value.syncedAt) && typeof value.appAdmin === 'boolean';
 }
 function cacheable(path: string, token: string | null) {
+  if (/^accounts\/export\/(?:\?|$)/.test(path)) return false;
   if (/^steps\/\d+\/songs\/(?:\?|$)/.test(path)) return false;
   if (/^(?:bible\/|media\/youtube\/|admin\/)/.test(path)) return false;
   if (/^groups\/\d+\/treatments\/\d+\/group-media\/\d+\/youtube\/(?:\?|$)/.test(path)) return false;
@@ -167,9 +168,9 @@ export class OfflineClient {
       throw new NetworkUnavailableError();
     }
   }
-  private async checkResponse(response: Response, scope: Scope, syncResponse = false) {
+  private async checkResponse(response: Response, scope: Scope, syncResponse = false, missingEndpoint = false) {
     if (!response.ok) {
-      if (scope.token && (response.status === 401 || response.status === 403 || response.status === 404)) {
+      if (scope.token && (response.status === 401 || response.status === 403 || (response.status === 404 && !missingEndpoint))) {
         if (response.status === 401) {
           await this.clear(scope.base, scope.token, true);
         } else {
@@ -229,6 +230,27 @@ export class OfflineClient {
     })();
     try { await scope.syncing; }
     finally { scope.syncing = null; scope.syncController = null; }
+  }
+  async withPrivateSession<T>(base: string, token: string,
+    action: (signal: AbortSignal, checkCurrent: () => void) => Promise<T>): Promise<T> {
+    const scope = this.scope(base, token);
+    await scope.ready;
+    await this.synchronize(base, token, true);
+    const epoch = scope.epoch;
+    const controller = new AbortController();
+    scope.controllers.add(controller);
+    const checkCurrent = () => {
+      if (controller.signal.aborted) throw new StaleDataError();
+      this.current(scope, epoch);
+    };
+    try {
+      checkCurrent();
+      const result = await action(controller.signal, checkCurrent);
+      checkCurrent();
+      return result;
+    } finally {
+      scope.controllers.delete(controller);
+    }
   }
   private async saved(scope: Scope, key: string, validate?: (value: unknown) => void): Promise<unknown> {
     if (!scope.readable || scope.closed) throw new NetworkUnavailableError();
@@ -297,7 +319,7 @@ export class OfflineClient {
         this.current(scope, epoch);
         return this.saved(scope, key, options.validate);
       }
-      await this.checkResponse(response, scope);
+      await this.checkResponse(response, scope, false, path === 'accounts/activity/' || path === 'accounts/export/');
       const body: unknown = response.status === 204 ? null : await response.json();
       this.current(scope, epoch);
       if (body !== null) options.validate?.(body);

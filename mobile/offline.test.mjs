@@ -89,6 +89,34 @@ test('HTTP errors and malformed JSON never become success-shaped cached response
   await assert.rejects(client.request(base, token, path), SyntaxError);
 });
 
+test('a missing account capability does not cancel unrelated reads or clear saved history', async () => {
+  const { storage, fetcher, entries } = fixture();
+  let started, release;
+  const waiting = new Promise((resolve) => { started = resolve; });
+  const client = new OfflineClient(storage, async (url, options) => {
+    if (url.endsWith('/accounts/activity/')) return Response.json({}, { status: 404 });
+    if (url.endsWith('/accounts/export/')) return Response.json({}, { status: 404 });
+    if (url.endsWith('/groups/2/')) {
+      started();
+      return new Promise((resolve, reject) => {
+        release = () => resolve(Response.json({ ok: true }));
+        options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    }
+    return fetcher(url, options);
+  });
+  client.activate(base, token);
+  await client.request(base, token, path);
+  const pending = client.request(base, token, 'groups/2/');
+  await waiting;
+  for (const endpoint of ['accounts/activity/', 'accounts/export/']) {
+    await assert.rejects(client.request(base, token, endpoint, 'POST'), (error) => error instanceof GroupRequestError && error.status === 404);
+  }
+  release();
+  assert.deepEqual(await pending, { ok: true });
+  assert.ok([...entries.values()].some((scope) => [...scope.keys()].some((key) => key.startsWith(path))));
+});
+
 test('revocation discovered during a fallback discards old data and resets private consumers', async () => {
   const { client, server } = fixture();
   await client.request(base, token, path);
@@ -186,6 +214,29 @@ test('logout rejects late reads and cannot repopulate cleared storage', async ()
   release(Response.json({ text: 'Late private response' }));
   await assert.rejects(pending, StaleDataError);
   assert.equal(entries.size, 0);
+});
+
+test('private export is cancelled on logout or access revision and cannot finish with stale data', async () => {
+  for (const change of ['logout', 'revision']) {
+    const { client, server } = fixture();
+    let started, release;
+    const waiting = new Promise((resolve) => { started = resolve; });
+    const pending = client.withPrivateSession(base, token, async (signal, checkCurrent) => {
+      started(signal);
+      await new Promise((resolve) => { release = resolve; });
+      checkCurrent();
+      return 'private export';
+    });
+    const signal = await waiting;
+    if (change === 'logout') await client.clear(base, token);
+    else {
+      server.generation = 'instance:2';
+      await client.synchronize(base, token, true);
+    }
+    assert.equal(signal.aborted, true);
+    release();
+    await assert.rejects(pending, StaleDataError);
+  }
 });
 
 test('writes are not queued and restricted content is never persisted', async () => {

@@ -84,7 +84,10 @@ apart vastgelegd en niet door een nieuwe import overschreven.
   en ASV-bestanden vermelden publiek domein. Controleer vóór publicatie de
   herkomst en rechten van juist deze edities en hun afgeleide bestanden;
   de website-README voor de andere Statenvertaling-adapter is niet op zichzelf
-  bewijs voor `stv.json`.
+  bewijs voor `stv.json`. De metadata van `asv.json` noemen Bible Analyzer
+  als importbron; die van `stv.json` noemen The Unbound Bible en een eerdere
+  elektronische editie van coas.nl. Deze vermeldingen bewijzen op zichzelf
+  niet de herkomst en rechten van alle bewerkingen van de huidige bestanden.
 - Verwijzingen worden met de nummers uit de bron direct in iedere editie
   opgezocht, zonder versnummerconversie. Bij ontbrekende of onvolledige
   passages toont de app een melding. Bij de eerdere lokale export ontbraken
@@ -95,9 +98,22 @@ apart vastgelegd en niet door een nieuwe import overschreven.
   Crown-rechten in het VK. Controleer de exacte editie, geografische beperking,
   proxyconfiguratie en rechten vóór publicatie; zie [VERVOLGSTAPPEN.md](VERVOLGSTAPPEN.md).
 - YouTube-previewmetadata komt via de YouTube Data API van de appserver;
-  thumbnails laden rechtstreeks vanaf YouTube en video's openen extern. Andere
-  media zijn gewone links. Toets voorwaarden, privacy, merkgebruik en cache
-  vóór release.
+  thumbnails laden rechtstreeks vanaf YouTube. Spotify, TikTok en Instagram
+  gebruiken ook ingesloten spelers na de toepasselijke toestemming; zie de
+  actuele implementatie en README. Toets voorwaarden, privacy, merkgebruik,
+  toestemming en cache vóór release.
+- Kaarten gebruiken standaard de openbare OSM-tegelserver; de URL is op de
+  server instelbaar en de kaart toont bronvermelding. De actuele
+  [tegelvoorwaarden](https://operations.osmfoundation.org/policies/tiles/)
+  vereisen onder meer geschikte identificatie en caching. Of native WebViews
+  en browsers de vereiste headers en cache daadwerkelijk gebruiken is nog
+  niet vastgesteld. De plaatszoekfunctie gebruikt standaard Nominatim, met
+  serverinstelbare URL, resultaatcache en een gedeelde databasepoort tussen
+  aanvragen. De [Nominatimvoorwaarden](https://operations.osmfoundation.org/policies/nominatim/)
+  beperken het totaal voor de hele app tot maximaal één aanvraag per seconde,
+  verbieden autocomplete en vereisen een bewuste keuze van de ontwikkelaar;
+  controleer ook gedeelde limieten bij meerdere omgevingen, identificatie,
+  attributie en toestemming vóór release.
 - Great Vibes en Kalam Regular komen uit respectievelijk
   [Google Fonts: Great Vibes](https://github.com/google/fonts/tree/main/ofl/greatvibes)
   en [Google Fonts: Kalam](https://github.com/google/fonts/tree/main/ofl/kalam).
@@ -137,8 +153,9 @@ voor zoeken, reacties, bijlagen en synchronisatie.
 Groepssluiting stopt schrijven en deelname, maar behoudt toegestane historie.
 Blokkeren geldt uitsluitend voor nieuwe privéberichten en bijbehorende
 meldingen, in beide richtingen; groepsbijdragen en oude privéberichten blijven
-leesbaar en meldbaar. Een melding deelt alleen de geselecteerde bijdrage,
-bijbehorende foto, reden en toelichting, niet het volledige gesprek.
+leesbaar. Een vernieuwde in-app meldvoorziening deelt na bevestiging alleen de
+geselecteerde bijdrage met eventuele foto en toelichting met de appbeheerder.
+Toestel-, ACC- en gelijktijdigheidstests en de operationele opvolging staan nog open.
 Wissen gaat ook vóór archieftoegang en geïsoleerd back-upherstel.
 
 De offlinecache bevat alleen eerder opgevraagde toegestane inhoud, versleuteld
@@ -148,8 +165,10 @@ WebCrypto-sleutels in IndexedDB. Dit is geen end-to-end-versleuteling en
 beschermt niet tegen een gecompromitteerde app of browserorigin.
 Uitloggen wist lokale accountkopieën. Op een offline toestel kan een serverwijziging
 pas bij opnieuw verbinden doorwerken; screenshots zijn niet op afstand wisbaar.
-De huidige conceptvoorwaarden zijn `2026-12-21-draft-3` in NL en EN en vereisen
-een nieuw expliciet akkoord. Dit is geen juridisch beoordeeld privacybeleid.
+De huidige appvoorwaarden zijn `2026-12-27-draft-15` in NL en EN en vereisen
+expliciet akkoord. Dit is geen juridisch beoordeeld privacybeleid; een
+afzonderlijk [concept voor beoordeling](PRIVACY_EN_VOORWAARDEN_CONCEPT.md)
+is nog niet gepubliceerd.
 
 Nieuwe opensource-opslagdependencies:
 - `expo-crypto` en `expo-file-system`: MIT, oorspronkelijke notices zichtbaar
@@ -158,6 +177,14 @@ Nieuwe opensource-opslagdependencies:
   en `pycparser`: BSD-3-Clause. De originele licenties zijn in de geïnstalleerde
   package-distributies gecontroleerd. Behoud die notices bij herdistributie;
   neem geen virtuele omgeving of recovery-sleutels op in bronbeheer.
+
+Persoonlijke PDF-export gebruikt backendfonts Kalam Regular (dezelfde bron en
+licentie als hierboven) en Noto Emoji 3.002 uit [Google Fonts op commit
+`b979dba422e445492b0eb9951ac52ee0b4d648c3`](https://github.com/google/fonts/tree/b979dba422e445492b0eb9951ac52ee0b4d648c3/ofl/notoemoji),
+beide SIL OFL 1.1. De originele copyright- en licentieteksten staan naast de
+fonts in `backend/core/export_fonts/`; de PDF vermeldt de makers en licentie.
+ReportLab is BSD-gelicentieerd; `expo-sharing` is MIT-gelicentieerd. Controleer
+bij distributie ook de licenties van transitieve afhankelijkheden.
 
 Open vóór release: bewaartermijnen en privacygrondslag, toegestane
 beeld- en citaatrechten voor overige bronnen en vereiste naamsvermelding.

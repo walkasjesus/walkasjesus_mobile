@@ -202,6 +202,36 @@ for language, previous, replacement, setting_before, setting_after in (
         title, body.replace(previous, replacement).replace(setting_before, setting_after),
     )
 
+TERMS['2026-12-27-draft-14'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-27-draft-14'
+TERMS[CURRENT_TERMS]['en']['sections'][11] = (
+    'Reporting and blocking',
+    'After your explicit confirmation, reporting shares only the selected contribution, its attached photo if any, your reason and optional explanation with the app administrator, not the whole conversation. The administrator can dismiss the report or permanently erase that contribution and its historical versions. Reports are subject to account-erasure rules. Blocking stops new private messages and their notifications in both directions; existing private history and shared group contributions remain visible.',
+)
+TERMS[CURRENT_TERMS]['nl']['sections'][11] = (
+    'Melden en blokkeren',
+    'Na je expliciete bevestiging deelt melden uitsluitend de geselecteerde bijdrage, eventuele bijbehorende foto, je reden en optionele toelichting met de appbeheerder, niet het hele gesprek. De beheerder kan de melding afhandelen of die bijdrage met historische versies definitief wissen. Meldingen vallen onder de regels voor accountverwijdering. Blokkeren stopt nieuwe privéberichten en bijbehorende meldingen in beide richtingen; bestaande privégeschiedenis en gedeelde groepsbijdragen blijven zichtbaar.',
+)
+TERMS[CURRENT_TERMS]['en']['sections'].append((
+    'Inactivity',
+    'The app records the last time you used it while signed in and in the foreground. An inactivity warning is emailed after 22 calendar months. After at least two years of inactivity and at least two months after the warning, the administrator may review the account individually and decide whether to erase it; deletion is not automatic. Using the signed-in app again resets the inactivity period. The warning depends on the scheduled task and working email delivery.',
+))
+TERMS[CURRENT_TERMS]['nl']['sections'].append((
+    'Inactiviteit',
+    'De app registreert wanneer je haar voor het laatst ingelogd op de voorgrond gebruikte. Na 22 kalendermaanden wordt een waarschuwing per e-mail verstuurd. Na minstens twee jaar inactiviteit en minstens twee maanden na de waarschuwing kan de beheerder het account afzonderlijk beoordelen en beslissen of het wordt gewist; verwijdering gebeurt niet automatisch. Opnieuw ingelogd gebruik onderbreekt de inactiviteit. De waarschuwing is afhankelijk van de ingeplande taak en werkende e-mailbezorging.',
+))
+
+TERMS['2026-12-27-draft-15'] = deepcopy(TERMS[CURRENT_TERMS])
+CURRENT_TERMS = '2026-12-27-draft-15'
+TERMS[CURRENT_TERMS]['en']['sections'].append((
+    'Personal export',
+    'You can request a copy of your currently accessible conversations, personal notes and treated steps before deleting your account. Deleted messages are excluded. TXT contains no images; PDF includes accessible photos. The app server prepares the file without adding it to the offline cache. On a device, sharing uses a temporary file that the app attempts to remove afterwards and at the next start. Copies you save or share and recipients’ copies cannot be deleted remotely. Exports may contain other people’s information: keep them secure and respect their privacy. Very large exports or text unsupported by PDF may require TXT or help from the administrator.',
+))
+TERMS[CURRENT_TERMS]['nl']['sections'].append((
+    'Persoonlijke export',
+    'Je kunt vóór accountverwijdering een kopie aanvragen van je nu toegankelijke gesprekken, persoonlijke notities en behandelde stappen. Verwijderde berichten zijn uitgesloten. TXT bevat geen afbeeldingen; PDF bevat toegankelijke foto’s. De appserver maakt het bestand zonder het aan de offlinecache toe te voegen. Op een toestel gebruikt delen een tijdelijk bestand dat de app daarna en bij de volgende start probeert te verwijderen. Kopieën die je opslaat of deelt en kopieën van ontvangers kunnen niet op afstand worden gewist. Exports kunnen gegevens van anderen bevatten: bewaar ze veilig en respecteer hun privacy. Zeer grote exports of tekst die PDF niet ondersteunt kunnen TXT of hulp van de beheerder vereisen.',
+))
+
 
 def terms_language(request):
     return 'nl' if request.headers.get('Accept-Language', '').lower().startswith('nl') else 'en'

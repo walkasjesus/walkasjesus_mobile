@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "Wandel als Jezus",
+    "slug": "wandel-als-jezus",
     "scheme": "walkasjesus",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -18,16 +18,17 @@
       ]
     ],
     "ios": {
+      "bundleIdentifier": "nl.wandelalsjezus.app",
       "supportsTablet": true,
       "infoPlist": {
         "NSCalendarsUsageDescription": "Add a group meeting to your calendar / Voeg een groepsafspraak toe aan je agenda"
       }
     },
     "android": {
+      "package": "nl.wandelalsjezus.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false

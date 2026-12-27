@@ -33,7 +33,7 @@ import Avatar from './Avatar';
 import type { AccountAppearance } from './Avatar';
 import CalendarPanel from './CalendarPanel';
 import { useCalendar } from './useCalendar';
-import { apiBase, apiRequest, configureOfflineStorage, offlineClient } from './offline';
+import { apiBase, apiRequest, configureOfflineStorage, GroupRequestError, offlineClient } from './offline';
 import { offlineStorage } from './offlineStorage';
 import { useOffline } from './useOffline';
 import OfflineNotice from './OfflineNotice';
@@ -53,8 +53,8 @@ const translations = {
     scriptureSource: 'American Standard Version (1901)',
     intro: 'Discover the steps of Jesus and prepare to walk them together.',
     loading: 'Loading steps…',
-    error: 'Could not load the steps. Make sure the development backend is running and try again.',
-    configuration: 'Set EXPO_PUBLIC_API_URL to the development backend URL.',
+    error: 'Could not load the steps. Check your connection and try again.',
+    configuration: 'The app server is not configured. Please contact support.',
     retry: 'Try again',
     fallback: 'English text',
     empty: 'No steps available.',
@@ -121,8 +121,8 @@ const translations = {
     scriptureSource: 'OpenVertaling',
     intro: 'Ontdek de stappen van Jezus en bereid je voor om ze samen te zetten.',
     loading: 'Stappen laden…',
-    error: 'De stappen konden niet worden geladen. Controleer of de ontwikkelbackend draait en probeer opnieuw.',
-    configuration: 'Stel EXPO_PUBLIC_API_URL in op het adres van de ontwikkelbackend.',
+    error: 'De stappen konden niet worden geladen. Controleer je verbinding en probeer opnieuw.',
+    configuration: 'De appserver is niet ingesteld. Neem contact op met de beheerder.',
     retry: 'Opnieuw proberen',
     fallback: 'Engelstalige tekst',
     empty: 'Geen stappen beschikbaar.',
@@ -267,6 +267,8 @@ export default function App() {
   const [unreadMessagesError, setUnreadMessagesError] = useState(false);
   const [groupStepStatus, setGroupStepStatus] = useState<{ token: string; value: GroupStepStatus } | null>(null);
   const [groupStatusLoading, setGroupStatusLoading] = useState(false);
+  const [activityError, setActivityError] = useState<'server' | 'other' | null>(null);
+  const [activityAttempt, setActivityAttempt] = useState(0);
 
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
@@ -287,6 +289,32 @@ export default function App() {
     const timer = setInterval(sync, 15000);
     return () => clearInterval(timer);
   }, [sessionToken, foreground]);
+
+  useEffect(() => {
+    if (!sessionToken || !foreground || !process.env.EXPO_PUBLIC_API_URL) {
+      setActivityError(null);
+      return;
+    }
+    let active = true;
+    const recordActivity = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void apiRequest(sessionToken, 'accounts/activity/', 'POST').then(() => {
+        if (active) setActivityError(null);
+      }).catch((cause) => {
+        console.warn('Account activity could not be recorded:', cause);
+        if (active) setActivityError(cause instanceof GroupRequestError && cause.status === 404 ? 'server' : 'other');
+      });
+    };
+    const visible = () => { if (document.visibilityState === 'visible') recordActivity(); };
+    recordActivity();
+    const timer = setInterval(recordActivity, 30 * 60 * 1000);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visible);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visible);
+    };
+  }, [sessionToken, foreground, activityAttempt]);
 
   useEffect(() => {
     setResolution(null); setResolutionAttempt((value) => value + 1);
@@ -858,6 +886,14 @@ export default function App() {
     <KeyboardAwareView style={styles.keyboardArea}>
       <StatusBar style="light" />
       <OfflineNotice language={language} token={sessionToken} />
+      {sessionToken && activityError ? <Pressable accessibilityRole="button"
+        onPress={() => setActivityAttempt((value) => value + 1)} style={styles.notificationError}>
+        <Text accessibilityRole="alert" style={styles.notificationErrorText}>{activityError === 'server'
+          ? (language === 'nl' ? 'De appserver ondersteunt activiteitsregistratie nog niet. Werk de server bij en probeer opnieuw.'
+            : 'The app server does not yet support activity recording. Update the server and try again.')
+          : (language === 'nl' ? 'Je activiteit kon niet worden geregistreerd. Tik om opnieuw te proberen.'
+            : 'Your activity could not be recorded. Tap to retry.')}</Text>
+      </Pressable> : null}
       {sessionToken && notificationSettings.error ? <Pressable accessibilityRole="button"
         onPress={notificationSettings.refresh} style={styles.notificationError}>
         <Text accessibilityRole="alert" style={styles.notificationErrorText}>

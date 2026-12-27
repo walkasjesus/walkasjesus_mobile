@@ -21,6 +21,8 @@ import { useOffline } from './useOffline';
 import ReplyQuote from './ReplyQuote';
 import ForwardPicker from './ForwardPicker';
 import MessagePhoto from './MessagePhoto';
+import ReportContribution from './ReportContribution';
+import type { ReportTarget } from './privacyData';
 
 const copy = {
   en: {
@@ -36,7 +38,7 @@ const copy = {
     readOnly: 'You can read your accessible history.',
     whoReacted: 'Who reacted', hideReactions: 'Hide reactions', loadingReactions: 'Loading reactions…',
     reactionError: 'Could not load reactions. Please try again.', noReactions: 'No reactions yet.',
-    actions: 'Message actions', copy: 'Copy', forward: 'Forward', photo: 'Add photo',
+    actions: 'Message actions', copy: 'Copy', forward: 'Forward', photo: 'Add photo', report: 'Report as objectionable',
     react: 'Choose a reaction',
     photoMessage: 'Photo', avatarError: 'Some avatars could not be loaded.',
     photoError: 'Choose a JPEG, PNG or WebP up to 10 MB. Large photos are reduced automatically.',
@@ -54,7 +56,7 @@ const copy = {
     readOnly: 'Je kunt je toegankelijke geschiedenis lezen.',
     whoReacted: 'Wie reageerde', hideReactions: 'Reacties verbergen', loadingReactions: 'Reacties laden…',
     reactionError: 'Reacties konden niet worden geladen. Probeer opnieuw.', noReactions: 'Nog geen reacties.',
-    actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen', photo: 'Foto toevoegen',
+    actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen', photo: 'Foto toevoegen', report: 'Als ongewenst melden',
     react: 'Kies een reactie',
     photoMessage: 'Foto', avatarError: 'Sommige avatars konden niet worden geladen.',
     photoError: 'Kies een JPEG, PNG of WebP van maximaal 10 MB. Grote foto’s worden automatisch verkleind.',
@@ -106,6 +108,7 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
   const [photos, setPhotos] = useState<Record<Section, string | null>>({ comment: null, question: null });
   const [actionsId, setActionsId] = useState<number | null>(null);
   const [forwardId, setForwardId] = useState<number | null>(null);
+  const [report, setReport] = useState<ReportTarget | null>(null);
   const [expandedMessageEmoji, setExpandedMessageEmoji] = useState<number | null>(null);
   const avatars = useAvatars(context.token, [
     ...(discussion?.messages.map((message) => message.user_id) ?? []),
@@ -360,6 +363,10 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                             ...(canWrite && message.can_delete ? [{ label: t.remove, disabled: busy, onPress: () => {
                               setActionsId(null); setDeleteId(message.id);
                             } }] : []),
+                            ...(!offline.offline ? [{ label: t.report, onPress: () => {
+                              setActionsId(null); setReport({ kind: 'media', id: message.id, text: message.text,
+                                imagePath: message.has_image ? `${discussionPath}${message.id}/image/` : undefined });
+                            } }] : []),
                           ]}>
                             {canWrite ? <ReactionPicker language={language} reactions={{}} ownReaction={message.own_reaction}
                               canWrite disabled={busy} expanded={expandedMessageEmoji === message.id}
@@ -367,6 +374,7 @@ export default function MediaDiscussion({ context, index, language, canWrite: re
                               onReact={(emoji) => { setActionsId(null); void submit({ kind: 'message_reaction',
                                 message_id: message.id, emoji: message.own_reaction === emoji ? '' : emoji }); }} /> : null}
                           </MessageActions> : null}
+                          {report?.id === message.id ? <ReportContribution token={token} language={language} target={report} onClose={() => setReport(null)} /> : null}
                           {forwardId === message.id ? <ForwardPicker token={token} language={language} text={message.text}
                             imagePath={message.has_image ? `${discussionPath}${message.id}/image/` : undefined}
                             onClose={() => setForwardId(null)} /> : null}

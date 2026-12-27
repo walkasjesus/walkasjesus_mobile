@@ -32,6 +32,9 @@ from core.group_places import PlaceSearchView
 from core.group_map import GroupMapView
 from core.kjv import KJVAvailabilityView, KJVStepView
 from core.media_interactions import GroupQuestionShareView, MediaDiscussionView, MediaMessageImageView, MediaReadView, TreatmentProgressView
+from core.moderation import ContentReportView, ReportAdministrationView
+from core.inactivity import AccountActivityView, InactivityAdministrationView
+from core.personal_export import PersonalExportView
 from core.group_step_media import (
     GroupMediaDeleteView, GroupMediaDiscussionView, GroupMediaImageView, GroupMediaMessageImageView, GroupMediaProgressView, GroupMediaReadView,
     GroupMediaYouTubePreviewView, GroupMediaInstagramEmbedView, GroupStepMediaView, MediaSubmissionView,
@@ -50,6 +53,13 @@ urlpatterns = [
     path('account/delete/', account_deletion_page, name='account-deletion-page'),
     path('account/confirm/', account_confirmation_page, name='account-confirmation-page'),
     path('api/v1/sync/', SyncStateView.as_view(), name='sync'),
+    path('api/v1/accounts/activity/', AccountActivityView.as_view(), name='account-activity'),
+    path('api/v1/accounts/export/', PersonalExportView.as_view(), name='personal-export'),
+    path('api/v1/admin/inactive/', InactivityAdministrationView.as_view(), name='inactive-accounts'),
+    path('api/v1/admin/inactive/<int:user_id>/', InactivityAdministrationView.as_view(), name='inactive-account'),
+    path('api/v1/reports/', ContentReportView.as_view(), name='content-reports'),
+    path('api/v1/admin/reports/', ReportAdministrationView.as_view(), name='report-administration'),
+    path('api/v1/admin/reports/<int:report_id>/', ReportAdministrationView.as_view(), name='report-detail'),
     path('api/v1/accounts/deletion/', AccountErasureView.as_view(), name='account-deletion'),
     path('api/v1/accounts/blocks/', AccountBlockView.as_view(http_method_names=['get', 'post', 'head', 'options']), name='account-blocks'),
     path('api/v1/accounts/blocks/<int:user_id>/', AccountBlockView.as_view(http_method_names=['delete', 'options']), name='account-block'),

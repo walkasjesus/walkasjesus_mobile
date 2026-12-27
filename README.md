@@ -5,8 +5,8 @@ Smartphone App for discipelship groups to walk together in their grow to our God
 
 This is not a production-ready app. Development features include groups,
 messages, calendar, former-member archives, encrypted offline reading,
-bounded history grants, account deletion, selected-content moderation,
-private-message blocking and isolated encrypted backup/restore.
+bounded history grants, account deletion, private-message blocking and
+isolated encrypted backup/restore. In-app reporting still needs to be restored.
 Device, MariaDB and publication acceptance remain separate. The backend
 uses a separate SQLite database and development-only Django settings; do not
 expose it to the internet or use real account or group data. See

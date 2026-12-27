@@ -28,6 +28,7 @@ import { apiBase, apiRequest, GroupRequestError, NetworkUnavailableError, offlin
 import { useOffline } from './useOffline';
 import AccountSafety from './AccountSafety';
 import PrivacyAdministration from './PrivacyAdministration';
+import PersonalExport, { cleanupPreviousExports } from './PersonalExport';
 
 type Props = {
   language: Language;
@@ -80,7 +81,7 @@ const messages = {
     confirmed: 'Your email is confirmed. You can now sign in.',
     reset: 'Your password has been changed. You can now sign in.',
     error: 'Could not complete the request. Check the information and try again.',
-    connectionError: 'Could not reach the app server. Make sure the development backend is running.',
+    connectionError: 'Could not reach the app server. Check your connection and try again.',
     storageError: 'Secure session storage is unavailable. Please try again.',
     localLogout: 'Signed out on this device. Server-side sign-out could not be confirmed. When connected, sign in and out again, or reset your password.',
     deleted: 'Your app account has been deleted.',
@@ -119,7 +120,7 @@ const messages = {
     confirmed: 'Je e-mailadres is bevestigd. Je kunt nu inloggen.',
     reset: 'Je wachtwoord is gewijzigd. Je kunt nu inloggen.',
     error: 'De aanvraag is niet gelukt. Controleer de gegevens en probeer opnieuw.',
-    connectionError: 'De appserver is niet bereikbaar. Controleer of de ontwikkelbackend draait.',
+    connectionError: 'De appserver is niet bereikbaar. Controleer je verbinding en probeer opnieuw.',
     storageError: 'Beveiligde sessieopslag is niet beschikbaar. Probeer het opnieuw.',
     localLogout: 'Uitgelogd op dit apparaat. Uitloggen op de server kon niet worden bevestigd. Log met verbinding opnieuw in en uit, of herstel je wachtwoord.',
     deleted: 'Je appaccount is verwijderd.',
@@ -235,6 +236,10 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
   replyRequest, onReplyHandled }: Props) {
   const t = messages[language];
   const offline = useOffline();
+  useEffect(() => {
+    try { cleanupPreviousExports(); }
+    catch (error) { console.warn('Previous temporary exports could not be removed.', error); }
+  }, []);
   const { values: notificationPreferences } = useNotificationSettings();
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
@@ -741,6 +746,7 @@ export default function AccountPanel({ language, steps, onOpenSnapshot, onGroupD
           <NotificationSettings language={language} />
           <SongSettings language={language} />
           <VideoConsentSettings language={language} />
+          <PersonalExport token={session.token} language={language} />
           <AccountSafety token={session.token} language={language} onDeleted={async (pending) => {
             if (await clearLocalSession(session.token)) setMessage(pending ? 'deletedPending' : 'deleted');
           }} />

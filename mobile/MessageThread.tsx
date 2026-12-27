@@ -24,6 +24,8 @@ import ForwardPicker from './ForwardPicker';
 import { Text, TextInput } from './ReadableText';
 import { theme } from './theme';
 import { imageUploadData } from './imageUploads';
+import ReportContribution from './ReportContribution';
+import type { ReportTarget } from './privacyData';
 
 type Props = {
   token: string; path: string; language: Language; active: boolean; firstUnread: number | null;
@@ -52,7 +54,7 @@ const copy = {
     shared: 'Photos and links', backToMessages: 'Back to messages', sharedEmpty: 'No photos or links on this page.',
     moreShared: 'More photos and links', sharedError: 'Photos and links could not be loaded. Try again.',
     linkError: 'The link could not be opened.',
-    actions: 'Message actions', copy: 'Copy', forward: 'Forward',
+    actions: 'Message actions', copy: 'Copy', forward: 'Forward', report: 'Report as objectionable',
     avatarError: 'Some avatars could not be loaded.',
   },
   nl: {
@@ -69,7 +71,7 @@ const copy = {
     shared: 'Foto’s en links', backToMessages: 'Terug naar berichten', sharedEmpty: 'Geen foto’s of links op deze pagina.',
     moreShared: 'Meer foto’s en links', sharedError: 'Foto’s en links konden niet worden geladen. Probeer opnieuw.',
     linkError: 'De link kon niet worden geopend.',
-    actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen',
+    actions: 'Berichtacties', copy: 'Kopiëren', forward: 'Doorsturen', report: 'Als ongewenst melden',
     avatarError: 'Sommige avatars konden niet worden geladen.',
   },
 } as const;
@@ -114,6 +116,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const [reactionPanel, setReactionPanel] = useState<{ id: number; emoji: string | null } | null>(null);
   const [actionsId, setActionsId] = useState<number | null>(null);
   const [forwardId, setForwardId] = useState<number | null>(null);
+  const [report, setReport] = useState<ReportTarget | null>(null);
   const [viewingPhoto, setViewingPhoto] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const earlierPending = useRef(false);
@@ -131,7 +134,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
   const readEnabled = useRef(false);
   readEnabled.current = canMarkRead && (!privateChat || blocked === false) && !confirmBlock &&
     !offline.offline && active && foreground && !keyboardVisible && removeId === null && !loading &&
-    !shared && !menu && !viewingPhoto && actionsId === null && forwardId === null && !pickingPhoto &&
+    !shared && !menu && !viewingPhoto && actionsId === null && forwardId === null && report === null && !pickingPhoto &&
     (typeof document === 'undefined' || document.visibilityState === 'visible');
   const viewport = useRef<ComponentRef<typeof ScrollView>>(null);
   const thread = useRef<ComponentRef<typeof View>>(null);
@@ -603,6 +606,10 @@ export default function MessageThread({ token, path, language, active, firstUnre
           ...(message.own && !offline.offline && (canWrite || privateChat) ? [
             { label: t.remove, onPress: () => { setActionsId(null); setRemoveId(message.id); } },
           ] : []),
+          ...(!offline.offline ? [{ label: t.report, onPress: () => {
+            setActionsId(null); setReport({ kind: privateChat ? 'private' : 'channel', id: message.id, text: message.text,
+              imagePath: message.has_image ? `${path}${message.id}/image/` : undefined });
+          } }] : []),
         ]}>
           {canWrite ? <ReactionPicker language={language} reactions={message.reactions} ownReaction={message.own_reaction}
             canWrite disabled={busy} expanded={expandedEmoji === message.id}
@@ -611,6 +618,7 @@ export default function MessageThread({ token, path, language, active, firstUnre
               id: message.id, emoji: message.own_reaction === reaction ? '' : reaction,
             }).then(() => {})); }} /> : null}
         </MessageActions> : null}
+        {report?.id === message.id ? <ReportContribution token={token} language={language} target={report} onClose={() => setReport(null)} /> : null}
         {forwardId === message.id ? <ForwardPicker token={token} language={language} text={message.text}
           imagePath={message.has_image ? `${path}${message.id}/image/` : undefined}
           onClose={() => setForwardId(null)} /> : null}

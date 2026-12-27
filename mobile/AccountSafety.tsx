@@ -9,6 +9,7 @@ import { Text, TextInput } from './ReadableText';
 import { interactionStyles } from './interactionStyles';
 import KeyboardAwareView from './KeyboardAwareView';
 import { theme } from './theme';
+import PersonalExport from './PersonalExport';
 
 const copy = {
   en: { open: 'Account deletion and blocked accounts', close: 'Close', loading: 'Loading…', retry: 'Refresh',
@@ -20,7 +21,7 @@ const copy = {
     leader: 'You are the last leader of:', closeGroups: 'Close these groups, keeping permitted history read-only. Otherwise appoint another leader first.',
     publication: 'Approved website publications require a separate removal review. Submitter-name cleanup may remain queued for the app administrator.',
     password: 'Current password', confirmed: 'I understand that account deletion cannot be undone.',
-    erase: 'Permanently delete my app account', web: 'Open the development account-deletion website',
+    erase: 'Permanently delete my app account', web: 'Open the account-deletion website',
   },
   nl: { open: 'Account verwijderen en geblokkeerde accounts', close: 'Sluiten', loading: 'Laden…', retry: 'Verversen',
     error: 'De handeling is mislukt. Controleer je wachtwoord, bevestiging en verbinding en probeer opnieuw.',
@@ -31,7 +32,7 @@ const copy = {
     leader: 'Je bent de laatste leider van:', closeGroups: 'Deze groepen sluiten, met toegestane geschiedenis alleen-lezen. Wijs anders eerst een andere leider aan.',
     publication: 'Goedgekeurde websitepublicaties vereisen een aparte verwijderbeoordeling. Het wissen van indienersnamen kan bij de appbeheerder in de wachtrij blijven staan.',
     password: 'Huidig wachtwoord', confirmed: 'Ik begrijp dat accountverwijdering niet ongedaan kan worden gemaakt.',
-    erase: 'Mijn appaccount definitief verwijderen', web: 'De ontwikkelwebsite voor accountverwijdering openen',
+    erase: 'Mijn appaccount definitief verwijderen', web: 'De website voor accountverwijdering openen',
   },
 } as const;
 
@@ -97,6 +98,7 @@ export default function AccountSafety({ token, language, onDeleted }: {
         })) : null}
         <Text accessibilityRole="header" style={styles.heading}>{t.deletion}</Text>
         <Text>{t.warning}</Text><Text>{t.publication}</Text>
+        <PersonalExport token={token} language={language} />
         {groups?.length ? <><Text>{t.leader}</Text>{groups.map((group) => <Text key={group.id}>{group.name}</Text>)}
           {check(t.closeGroups, closeGroups, () => setCloseGroups(!closeGroups))}</> : null}
         {(['wipe', 'retain'] as const).map((value) => <Pressable key={value} accessibilityRole="radio"

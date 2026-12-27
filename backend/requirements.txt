@@ -3,3 +3,4 @@ djangorestframework>=3.16,<4.0
 geoip2>=4.8,<6
 Pillow>=11,<13
 cryptography>=51,<52
+reportlab>=4.4,<5
