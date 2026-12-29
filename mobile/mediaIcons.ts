@@ -1,9 +1,8 @@
-import type { ImageSourcePropType } from 'react-native';
 import type { MediaType } from './mediaGroups';
 
 export type SectionIcon = MediaType | 'references' | 'questions';
 
-export const sectionIcons: Record<SectionIcon, ImageSourcePropType> = {
+export const sectionIcons: Record<SectionIcon, number> = {
   references: require('./assets/media-icons/bible.png'),
   questions: require('./assets/media-icons/questions.png'),
   wajvideo: require('./assets/media-icons/wajvideo.png'),

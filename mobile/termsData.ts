@@ -21,3 +21,9 @@ export function parseTerms(value: unknown): TermsDocument {
   });
   return { version: value.version, title: value.title, notice: value.notice, accepted: value.accepted, sections, links };
 }
+
+export function parseAcceptedTerms(value: unknown, version: string): TermsDocument {
+  const document = parseTerms(value);
+  if (!document.accepted || document.version !== version) throw new Error('Terms acceptance was not confirmed');
+  return document;
+}

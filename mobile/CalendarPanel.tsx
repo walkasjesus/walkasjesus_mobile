@@ -15,6 +15,7 @@ import type { CalendarPlan } from './CalendarPlanner';
 import { CornerBadge } from './StatusIndicators';
 import KeyboardAwareView from './KeyboardAwareView';
 import CalendarPoll from './CalendarPoll';
+import { revealScrollPosition } from './scrollPosition';
 
 const copy = {
   en: {
@@ -104,8 +105,11 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
   const [pollOverview, setPollOverview] = useState<'all' | 'group' | null>(null);
   const [plan, setPlan] = useState<CalendarPlan | null>(null);
   const dialogScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const dateConfirmation = useRef<ComponentRef<typeof View>>(null);
+  const cancelConfirmation = useRef<ComponentRef<typeof View>>(null);
   const [confirmOption, setConfirmOption] = useState<{ entry: number; option: number } | null>(null);
   const [cancelEntry, setCancelEntry] = useState<number | null>(null);
+  const pendingConfirmation = useRef<string | null>(null);
   const [showPast, setShowPast] = useState(false);
 
   useEffect(() => {
@@ -235,8 +239,31 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
   const pendingCount = allPolls.filter(pollNeedsAnswer).length;
   const failure = ['error', 'invalid', 'permission', 'exportError', 'conflict', 'unavailable', 'unsavedLost'].includes(message) ? t[message || 'error'] : '';
   const dateTime = (value: string) => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(new Date(value));
-  const close = () => { if (!pending.current && !dirtyPolls.current.size) { setPlan(null); setChoosingDay(false); setOpened(null); setPollOverview(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); } };
+  const close = () => { if (!pending.current && !dirtyPolls.current.size) { pendingConfirmation.current = null; setPlan(null); setChoosingDay(false); setOpened(null); setPollOverview(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); } };
   useEffect(() => { dialogScroll.current?.scrollTo({ y: 0, animated: false }); }, [plan, opened, choosingDay, pollOverview, failure]);
+
+  function revealConfirmation(key: string, view: ComponentRef<typeof View> | null) {
+    if (pendingConfirmation.current !== key || !view) return;
+    requestAnimationFrame(() => view.measureInWindow((_x, y, width, height) => {
+      dialogScroll.current?.measureInWindow((_sx, top, scrollWidth, scrollHeight) => {
+        dialogScroll.current?.getInnerViewRef()?.measureInWindow((_cx, contentTop) => {
+          if (pendingConfirmation.current !== key || width <= 0 || height <= 0 || scrollWidth <= 0 || scrollHeight <= 0) return;
+          pendingConfirmation.current = null;
+          const alignBottom = height <= scrollHeight - 16;
+          const position = alignBottom ? y + height : y;
+          if (y < top || y + height > top + scrollHeight) {
+            dialogScroll.current?.scrollTo({
+              y: revealScrollPosition(top - contentTop, position, top, scrollHeight, alignBottom), animated: true,
+            });
+          }
+        });
+      });
+    }));
+  }
+  useEffect(() => {
+    const key = pendingConfirmation.current;
+    if (key) revealConfirmation(key, key.startsWith('date:') ? dateConfirmation.current : cancelConfirmation.current);
+  }, [confirmOption, cancelEntry]);
 
   return <View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>{t.title}</Text>
@@ -281,7 +308,7 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
         <View style={styles.dialog} accessibilityViewIsModal>
           <Button label={t.close} action={close} disabled={busy || pollDirty} />
           {pollOverview && opened !== null ? <Button label={t.backToPolls} disabled={busy || pollDirty}
-            action={() => { setOpened(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); }} /> : null}
+            action={() => { pendingConfirmation.current = null; setOpened(null); setMessage(''); setConfirmOption(null); setCancelEntry(null); }} /> : null}
           <ScrollView ref={dialogScroll} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dialogContent}>
             {busy ? <ActivityIndicator accessibilityLabel={t.loading} /> : null}
             {choosingDay && selectedDay ? <View style={styles.card}>
@@ -340,17 +367,27 @@ export default function CalendarPanel({ token, language, steps, data, error, ref
             <Text style={styles.label}>{t.chooseDate}</Text>
             {entry.options.map((option) => <View key={option.id} style={styles.slot}>
               <Button label={`${t.confirm}: ${dateTime(option.starts_at)}`} disabled={busy || pollDirty}
-                action={() => setConfirmOption({ entry: entry.id, option: option.id })} />
-              {confirmOption?.entry === entry.id && confirmOption.option === option.id ? <View style={styles.slot}>
+                action={() => {
+                  const key = `date:${entry.id}:${option.id}`;
+                  pendingConfirmation.current = key;
+                  if (confirmOption?.entry === entry.id && confirmOption.option === option.id) revealConfirmation(key, dateConfirmation.current);
+                  else setConfirmOption({ entry: entry.id, option: option.id });
+                }} />
+              {confirmOption?.entry === entry.id && confirmOption.option === option.id ? <View ref={dateConfirmation} collapsable={false} style={styles.slot}>
                 <Text>{t.confirmHelp}</Text><View style={styles.row}>
                   <Button label={t.confirmAction} disabled={busy || pollDirty} action={() => action(entry, { action: 'confirm', option_id: option.id })} />
-                  <Button label={t.close} disabled={busy} action={() => setConfirmOption(null)} />
+                  <Button label={t.close} disabled={busy} action={() => { pendingConfirmation.current = null; setConfirmOption(null); }} />
                 </View></View> : null}
           </View>)}</> : null}
-          {!entry.cancelled ? <Button label={t.cancel} disabled={busy || pollDirty} action={() => setCancelEntry(entry.id)} /> : null}
-          {cancelEntry === entry.id ? <View style={styles.slot}><Text>{t.cancelConfirm}</Text>
+          {!entry.cancelled ? <Button label={t.cancel} disabled={busy || pollDirty} action={() => {
+            const key = `cancel:${entry.id}`;
+            pendingConfirmation.current = key;
+            if (cancelEntry === entry.id) revealConfirmation(key, cancelConfirmation.current);
+            else setCancelEntry(entry.id);
+          }} /> : null}
+          {cancelEntry === entry.id ? <View ref={cancelConfirmation} collapsable={false} style={styles.slot}><Text>{t.cancelConfirm}</Text>
             <View style={styles.row}><Button label={t.confirmCancel} disabled={busy || pollDirty} action={() => action(entry, { action: 'cancel' })} />
-              <Button label={t.close} disabled={busy} action={() => setCancelEntry(null)} /></View></View> : null}
+              <Button label={t.close} disabled={busy} action={() => { pendingConfirmation.current = null; setCancelEntry(null); }} /></View></View> : null}
         </View>;
             })}
           </ScrollView>

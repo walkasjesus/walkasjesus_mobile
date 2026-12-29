@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
+import { Asset } from 'expo-asset';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import AccountPanel from './AccountPanel';
@@ -39,9 +40,12 @@ import { useOffline } from './useOffline';
 import OfflineNotice from './OfflineNotice';
 import { PrivateReplyNavigation } from './PrivateReplyNavigation';
 import type { PrivateReplyRequest } from './PrivateReplyNavigation';
+import { sectionIcons } from './mediaIcons';
+import type { SectionIcon } from './mediaIcons';
 
 configureOfflineStorage(offlineStorage);
 
+const toolbarImages = { ...sectionIcons, home: require('./assets/waj-logo.png') } satisfies Record<SectionIcon | 'home', number>;
 const phoneLanguage: Language = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('nl') ? 'nl' : 'en';
 const translations = {
   en: {
@@ -50,8 +54,7 @@ const translations = {
     heading: 'The 77 steps',
     scripture: '1 JOHN 2:6',
     scriptureText: 'He that saith he abideth in him ought himself also to walk even as he walked.',
-    scriptureSource: 'American Standard Version (1901)',
-    intro: 'Discover the steps of Jesus and prepare to walk them together.',
+    intro: 'Walk as Jesus is a Christian discipleship app that helps groups grow together into the image of Christ through 77 practical steps taught by Jesus.',
     loading: 'Loading steps…',
     error: 'Could not load the steps. Check your connection and try again.',
     configuration: 'The app server is not configured. Please contact support.',
@@ -118,8 +121,7 @@ const translations = {
     heading: 'De 77 stappen',
     scripture: '1 JOHANNES 2:6',
     scriptureText: 'Die zegt, dat hij in Hem blijft, die moet ook zelf zo wandelen, zoals Hij gewandeld heeft.',
-    scriptureSource: 'OpenVertaling',
-    intro: 'Ontdek de stappen van Jezus en bereid je voor om ze samen te zetten.',
+    intro: 'Walk as Jesus is een christelijke discipelschapsapp die groepen helpt samen te groeien naar het beeld van Christus, door 77 praktische stappen die Jezus ons leert.',
     loading: 'Stappen laden…',
     error: 'De stappen konden niet worden geladen. Controleer je verbinding en probeer opnieuw.',
     configuration: 'De appserver is niet ingesteld. Neem contact op met de beheerder.',
@@ -190,6 +192,7 @@ function historyStep(state: unknown): number | null {
 
 export default function App() {
   const offline = useOffline();
+  const [toolbarImagesLocal, setToolbarImagesLocal] = useState<Partial<Record<SectionIcon | 'home', string>>>({});
   const [fontsLoaded, fontError] = useFonts({
     GreatVibes: require('./assets/GreatVibes-Regular.ttf'),
     Kalam: require('./assets/Kalam-Regular.ttf'),
@@ -197,6 +200,23 @@ export default function App() {
   const [dyslexicLoaded, dyslexicError] = useFonts({ OpenDyslexic: require('./assets/OpenDyslexic-Regular.otf') });
   const [language, setLanguage] = useState<Language>(phoneLanguage);
   const messages = translations[language];
+  useEffect(() => {
+    if (Platform.OS === 'web' || offline.offline) return;
+    let active = true;
+    void Promise.all(Object.entries(toolbarImages).map(async ([name, module]) => {
+      try {
+        const asset = await Asset.fromModule(module).downloadAsync();
+        if (!asset.localUri) throw new Error('Downloaded image has no local URI');
+        return [name, asset.localUri] as const;
+      } catch (error) {
+        console.warn(`Toolbar image could not be cached: ${name}`, error);
+        return null;
+      }
+    })).then((items) => {
+      if (active) setToolbarImagesLocal(Object.fromEntries(items.filter((item) => item !== null)));
+    });
+    return () => { active = false; };
+  }, [offline.offline]);
   const [localizedSteps, setLocalizedSteps] = useState<Record<Language, Step[]>>({ en: [], nl: [] });
   const steps = localizedSteps[language];
   const [loading, setLoading] = useState(false);
@@ -939,7 +959,6 @@ export default function App() {
             <View style={styles.intro}>
               <Text style={styles.eyebrow}>{messages.scripture}</Text>
               <Text style={styles.scriptureText}>{messages.scriptureText}</Text>
-              {language !== 'nl' ? <Text style={styles.scriptureSource}>{messages.scriptureSource}</Text> : null}
               <Text style={styles.heading} accessibilityRole="header">{messages.heading}</Text>
               <Text style={styles.introText}>{messages.intro}</Text>
             </View>
@@ -1055,6 +1074,7 @@ export default function App() {
         </View>
       ) : selectedStep ? (
         <StepDetail key={`${selectedStep.id}:${offline.dataRevision}`} step={selectedStep} language={language} bible={bible}
+          toolbarImagesLocal={toolbarImagesLocal}
           bibleCredit={`${bibleNames[bible]} — ${bibleCredits[bible]}`}
           fontsLoaded={fontsLoaded} linkError={linkError} onHome={goHome} openLink={openLink}
           settingsReady={settingsReady} settingsError={settingsError} onChooseBible={chooseBible}
@@ -1175,7 +1195,6 @@ const styles = StyleSheet.create({
   intro: { alignItems: 'center', paddingHorizontal: 8, paddingTop: 14, gap: 7 },
   eyebrow: { color: theme.goldDark, fontSize: 12, fontWeight: '700', letterSpacing: 2 },
   scriptureText: { color: theme.heading, fontSize: 18, lineHeight: 26, textAlign: 'center' },
-  scriptureSource: { color: theme.muted, fontSize: 12, textAlign: 'center' },
   heading: { color: theme.heading, fontSize: 26, fontWeight: '700', textAlign: 'center' },
   introText: { color: theme.muted, fontSize: 16, lineHeight: 24, textAlign: 'center' },
   search: { backgroundColor: theme.surface, borderColor: theme.line, borderWidth: 1, borderRadius: 8, padding: 14, color: theme.ink, fontSize: 16 },

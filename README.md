@@ -51,6 +51,11 @@ later changes. If a development build reports an unknown Metro module, restart
 Metro and reload the app. Verify saving and cancellation on a physical device;
 the module-loading change alone does not establish the cause of that error.
 
+The app prepares its step-navigation icons for offline use when online. Expo Go
+must first load those assets while connected; if an icon cannot be loaded,
+its navigation button shows a text label instead. External media itself still
+requires a connection.
+
 The mobile migration history has been replaced by a single initial migration
 for **new, empty databases only**. Do not apply it to an existing installation:
 preserve its database and matching privacy guard until a separate data

@@ -52,7 +52,7 @@ const copy = {
     selectBible: 'Change Bible translation',
     settingsError: 'The settings could not be saved or loaded.',
     mediaPrivacy: 'YouTube previews contact YouTube and may share your IP address.',
-    website: 'Explore this stepfurther on\nwalkasjesus.org',
+    website: 'Explore this step further\non walkasjesus.org',
     linkError: 'The link could not be opened.',
     illustrationUnavailable: 'Illustration unavailable',
     progressLoading: 'Loading your progress…',
@@ -114,6 +114,7 @@ type Props = {
   preparation: InteractionContext | null;
   accountToken: string | null;
   groupDrawing: GroupDrawing | null;
+  toolbarImagesLocal: Partial<Record<SectionIcon | 'home', string>>;
   contextNotice?: string;
   contextActionLabel: string;
   onContextAction: () => void;
@@ -122,7 +123,7 @@ type Props = {
 export default function StepDetail({
   step, language, bible, bibleCredit, settingsReady, settingsError, kjvAvailable, onChooseBible,
   kjvPassages, kjvError, fontsLoaded, linkError, onHome, openLink, preparation, groupDrawing,
-  contextNotice, contextActionLabel, onContextAction, accountToken,
+  contextNotice, contextActionLabel, onContextAction, accountToken, toolbarImagesLocal,
 }: Props) {
   const t = copy[language];
   const { dataRevision } = useOffline();
@@ -142,6 +143,7 @@ export default function StepDetail({
   const [groupMediaJump, setGroupMediaJump] = useState(0);
   const [questionRevision, setQuestionRevision] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
+  const [failedToolbarImages, setFailedToolbarImages] = useState<(SectionIcon | 'groupMedia' | 'home')[]>([]);
   const [websiteTextHeight, setWebsiteTextHeight] = useState(48);
   const [websiteWidth, setWebsiteWidth] = useState(0);
   const [websiteNaturalSize, setWebsiteNaturalSize] = useState({ width: 0, height: 0 });
@@ -152,6 +154,8 @@ export default function StepDetail({
   const contentHeight = useRef(0);
   const viewportHeight = useRef(0);
   const summaryRevision = useRef(0);
+
+  useEffect(() => { setFailedToolbarImages([]); }, [toolbarImagesLocal]);
 
   const token = preparation?.token;
   const groupId = preparation?.groupId;
@@ -271,7 +275,10 @@ export default function StepDetail({
         onClose={() => setProgressFeedback(false)} />
       <View style={styles.toolbar}>
         <Pressable onPress={onHome} accessibilityRole="button" accessibilityLabel={t.home} style={styles.home}>
-          <Image source={require('./assets/waj-logo.png')} style={styles.logo} resizeMode="contain" />
+          {failedToolbarImages.includes('home') ? <Text style={styles.homeFallback}>‹</Text> :
+            <Image source={toolbarImagesLocal.home ? { uri: toolbarImagesLocal.home } : require('./assets/waj-logo.png')}
+              style={styles.logo} resizeMode="contain" accessible={false}
+              onError={() => { console.warn('Home toolbar image could not be loaded'); setFailedToolbarImages((current) => [...current, 'home']); }} />}
         </Pressable>
         <ScrollView
           ref={menu} horizontal showsHorizontalScrollIndicator
@@ -286,7 +293,10 @@ export default function StepDetail({
                   ? section.remaining === 1 ? t.unreadMessage : t.unreadMessages
                   : t.pending).replace('{count}', String(section.remaining))}` : ''}`} style={styles.menuButton}>
               {section.id === 'groupMedia' ? <GroupIcon url={groupImage} /> :
-                <Image source={sectionIcons[section.id]} style={styles.menuIcon} accessible={false} resizeMode="contain" />}
+                failedToolbarImages.includes(section.id) ? <Text style={styles.menuFallback} numberOfLines={3}>{section.label}</Text> :
+                <Image source={toolbarImagesLocal[section.id] ? { uri: toolbarImagesLocal[section.id] } : sectionIcons[section.id]}
+                  style={styles.menuIcon} accessible={false} resizeMode="contain"
+                  onError={() => { console.warn(`Toolbar image could not be loaded: ${section.id}`); setFailedToolbarImages((current) => [...current, section.id]); }} />}
               {section.remaining ? <Text style={styles.menuBadge} accessible={false}>{section.remaining}</Text> : null}
             </Pressable>
           ))}
@@ -503,6 +513,8 @@ const styles = StyleSheet.create({
   menu: { flexDirection: 'row-reverse', alignItems: 'center', flexGrow: 1 },
   menuButton: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
   menuIcon: { width: 32, height: 32 },
+  menuFallback: { color: theme.surface, fontSize: 9, lineHeight: 11, textAlign: 'center' },
+  homeFallback: { color: theme.surface, fontSize: 30 },
   menuBadge: { position: 'absolute', top: 0, right: 0, minWidth: 18, borderRadius: 9, overflow: 'hidden',
     backgroundColor: theme.error, color: theme.surface, textAlign: 'center', fontSize: 11, fontWeight: '700', paddingHorizontal: 3 },
   page: { flex: 1, backgroundColor: theme.background },

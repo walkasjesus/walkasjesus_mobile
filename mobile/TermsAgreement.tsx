@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Language } from './catalog';
-import { parseTerms } from './termsData';
+import { parseAcceptedTerms, parseTerms } from './termsData';
 import type { TermsConsent, TermsDocument } from './termsData';
 import { CheckIndicator } from './StatusIndicators';
 import { Text } from './ReadableText';
@@ -55,7 +55,7 @@ export default function TermsAgreement({ language, token, onConsentChange, onAcc
     setBusy(true); setError(false);
     try {
       await request({ terms_version: document.version, terms_accepted: true });
-      await request();
+      parseAcceptedTerms(await request(), document.version);
       onAccepted?.();
     }
     catch (cause) {
@@ -76,9 +76,9 @@ export default function TermsAgreement({ language, token, onConsentChange, onAcc
   return <>
     {!token ? <View style={styles.controls}>{button(t.open, () => { setOpen(true); setAttempt((value) => value + 1); })}
       {!readOnly ? checkbox : null}{!open ? feedback : null}</View> : null}
-    <Modal visible={open} transparent animationType="fade" onRequestClose={() => { if (!token) setOpen(false); }}>
+    <Modal visible={open && (!token || !document?.accepted)} transparent animationType="fade" onRequestClose={() => { if (!token) setOpen(false); }}>
       <View style={styles.backdrop}><View style={styles.dialog} accessibilityViewIsModal>
-        {token ? <Text>{t.required}</Text> : null}
+        {token && document && !document.accepted ? <Text>{t.required}</Text> : null}
         <ScrollView style={styles.scroll} contentContainerStyle={styles.controls}>
           {feedback}
           {document ? <>
@@ -93,7 +93,8 @@ export default function TermsAgreement({ language, token, onConsentChange, onAcc
             }}><Text style={styles.link}>{link.title}</Text></Pressable>)}
           </> : null}
         </ScrollView>
-        {token ? <>{checkbox}{button(t.accept, () => void accept(), !checked || !document)}{button(t.decline, () => onDecline?.())}</>
+        {token ? <>{document && !document.accepted ? <>{checkbox}{button(t.accept, () => void accept(), !checked)}</> : null}
+          {button(t.decline, () => onDecline?.())}</>
           : button(t.close, () => setOpen(false))}
       </View></View>
     </Modal>
