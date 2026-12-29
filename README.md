@@ -473,7 +473,13 @@ full logo is reused with the same branding/provenance noted above.
 
 Discovery includes spoken language, audience, city, current member count and
 optional group capacity filters. The lazy map uses Leaflet 1.9.4 from jsDelivr
-and attributed OpenStreetMap tiles. Leaders explicitly search for and confirm
+and attributed OpenStreetMap tiles. Nearby pins are clustered according to zoom,
+with counts representing groups; selecting a cluster zooms in or expands its
+locations. Groups at the same location remain individually selectable.
+Clustering uses [Leaflet.markercluster 1.5.3](https://github.com/Leaflet/Leaflet.markercluster/tree/v1.5.3)
+from jsDelivr, copyright 2012 David Leaver, under its
+[MIT license](https://github.com/Leaflet/Leaflet.markercluster/blob/v1.5.3/MIT-LICENCE.txt).
+Leaders explicitly search for and confirm
 a city location; existing groups are not geocoded automatically and hidden
 groups never appear on the map. Nominatim searches are button-triggered,
 server-rate-limited across processes and temporarily cached. No offline map

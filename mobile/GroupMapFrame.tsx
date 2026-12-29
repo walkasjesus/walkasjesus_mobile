@@ -6,7 +6,8 @@ import type { MapFrameProps } from './groupMapData';
 export default function GroupMapFrame({ url, onMessage, onError }: MapFrameProps) {
   function navigate(target: string) {
     if (target === url) return true;
-    if (/^https:\/\/(www\.openstreetmap\.org|leafletjs\.com)\//.test(target)) {
+    if (/^https:\/\/(www\.openstreetmap\.org|leafletjs\.com)\//.test(target) ||
+        target === 'https://github.com/Leaflet/Leaflet.markercluster/blob/v1.5.3/MIT-LICENCE.txt') {
       void Linking.openURL(target).catch((cause) => { console.warn('Map source link failed:', cause); onError(); });
     }
     return false;

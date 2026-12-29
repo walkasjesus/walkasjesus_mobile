@@ -28,7 +28,7 @@
   },
   "scripts": {
     "start": "expo start",
-    "test": "node --experimental-strip-types --test catalog.test.mjs mediaPreview.test.mjs kjv.test.mjs mediaGroups.test.mjs groups.test.mjs fitText.test.mjs scrollPosition.test.mjs calendar.test.mjs avatarColors.test.mjs termsData.test.mjs richNotes.test.mjs offline.test.mjs",
+    "test": "node --experimental-strip-types --test catalog.test.mjs mediaPreview.test.mjs kjv.test.mjs mediaGroups.test.mjs groups.test.mjs groupMap.test.mjs fitText.test.mjs scrollPosition.test.mjs calendar.test.mjs avatarColors.test.mjs termsData.test.mjs richNotes.test.mjs offline.test.mjs",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web"

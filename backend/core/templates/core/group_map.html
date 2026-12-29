@@ -14,6 +14,8 @@
     #status[hidden] { display: none; }
     .pin { border-radius: 50%; background: #806322; color: white; border: 2px solid white; box-sizing: border-box;
       box-shadow: 0 1px 5px #55452b; text-align: center; line-height: 40px; font-size: 15px; font-weight: bold; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+      clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .group-choice { display: block; min-height: 44px; margin-top: 6px; padding: 6px 10px;
       border: 1px solid #806322; border-radius: 8px; background: #faf2dd; color: #493b20; text-align: left; cursor: pointer; }
     .leaflet-container .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
@@ -44,8 +46,11 @@
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"
     nonce="{{ nonce }}"></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"
+    integrity="sha256-Hk4dIpcqOSb0hZjgyvFOP+cEmDXUKKNE/tT542ZbNQg=" crossorigin="anonymous"
+    nonce="{{ nonce }}"></script>
   <script nonce="{{ nonce }}">
-    if (!window.L) mapFailed();
+    if (!window.L || !L.markerClusterGroup) mapFailed();
     else {
       const groups = JSON.parse(document.getElementById('groups').textContent);
       const copy = JSON.parse(document.getElementById('copy').textContent);
@@ -55,7 +60,28 @@
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
       }).addTo(map);
+      map.attributionControl.addAttribution(
+        '<a href="https://github.com/Leaflet/Leaflet.markercluster/blob/v1.5.3/MIT-LICENCE.txt" target="_blank" rel="noopener">Leaflet.markercluster</a>'
+      );
       tiles.on('tileerror', mapFailed);
+      const pinSize = 44;
+      const clusters = L.markerClusterGroup({
+        maxClusterRadius: pinSize / 2,
+        showCoverageOnHover: false,
+        animate: false,
+        iconCreateFunction: cluster => {
+          const count = cluster.getAllChildMarkers().reduce((total, marker) => total + marker.options.groupCount, 0);
+          const content = document.createElement('span');
+          const number = document.createElement('span');
+          number.textContent = String(count);
+          number.setAttribute('aria-hidden', 'true');
+          const label = document.createElement('span');
+          label.className = 'visually-hidden';
+          label.textContent = copy.cluster.replace('{count}', String(count));
+          content.append(number, label);
+          return L.divIcon({ className: 'pin', html: content, iconSize: [pinSize, pinSize] });
+        }
+      });
       const locations = new Map();
       for (const group of groups) {
         const key = group.map_latitude + ',' + group.map_longitude;
@@ -77,9 +103,10 @@
           popup.append(button);
         }
         const marker = L.marker([first.map_latitude, first.map_longitude], {
-          icon: L.divIcon({ className: 'pin', html: String(atLocation.length), iconSize: [44, 44] }),
-          title: atLocation.map(group => group.name).join(', ')
-        }).addTo(map).bindPopup(popup, { maxWidth: 250 }).on('click', () => {
+          icon: L.divIcon({ className: 'pin', html: String(atLocation.length), iconSize: [pinSize, pinSize] }),
+          title: atLocation.map(group => group.name).join(', '),
+          groupCount: atLocation.length
+        }).bindPopup(popup, { maxWidth: 250 }).on('click', () => {
           if (atLocation.length === 1) notify({ type: 'group', id: first.id });
         });
         marker.on('add', () => marker.getElement().setAttribute('aria-label', atLocation.map(group => group.name).join(', ')));
@@ -88,7 +115,9 @@
           close.setAttribute('aria-label', copy.close);
           close.title = copy.close;
         });
+        clusters.addLayer(marker);
       }
+      clusters.addTo(map);
       if (groups.length) map.fitBounds(groups.map(group => [group.map_latitude, group.map_longitude]), { padding: [35, 35], maxZoom: 11 });
       else {
         map.setView([25, 0], 2);

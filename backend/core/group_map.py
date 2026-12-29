@@ -15,10 +15,12 @@ from core.media_interactions import no_store
 COPY = {
     'en': {'title': 'Find groups on the map', 'open': 'Show group details', 'zoom_in': 'Zoom in',
            'zoom_out': 'Zoom out', 'close': 'Close popup', 'error': 'The map could not be loaded. The group list remains available.',
-           'empty': 'No matching groups have a confirmed city location yet.'},
+           'empty': 'No matching groups have a confirmed city location yet.',
+           'cluster': '{count} groups, zoom in or expand'},
     'nl': {'title': 'Zoek groepen op de kaart', 'open': 'Toon groepsinformatie', 'zoom_in': 'Inzoomen',
            'zoom_out': 'Uitzoomen', 'close': 'Sluit popup', 'error': 'De kaart kon niet worden geladen. De groepenlijst blijft beschikbaar.',
-           'empty': 'Nog geen passende groepen met een bevestigde plaatslocatie.'},
+           'empty': 'Nog geen passende groepen met een bevestigde plaatslocatie.',
+           'cluster': '{count} groepen, zoom in of klap uit'},
 }
 
 
